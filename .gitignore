@@ -1,0 +1,14 @@
+/external
+.venv/
+node_modules/
+frontend/dist/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+# Weather files are data: only committed fixtures are allowed.
+*.epw
+*.ddy
+!tests/fixtures/**/*.epw
+!tests/fixtures/**/*.ddy

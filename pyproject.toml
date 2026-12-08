@@ -1,0 +1,51 @@
+[project]
+name = "meteoman"
+version = "0.1.0"
+description = "Weather file tool: AMY, TMY and design-day files for building energy simulation."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi",
+    "starlette",
+    "pydantic",
+    "uvicorn",
+    "python-multipart",
+    "httpx",
+    "numpy",
+    "pandas",
+    "pvlib",
+    "cdsapi",
+    "timezonefinder",
+]
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "ruff",
+    "psychrolib",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/meteoman"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not live and not external'"
+markers = [
+    "live: talks to live network services (never run in CI)",
+    "external: needs data on the external drive (never run in CI)",
+    "eplus: needs an EnergyPlus install (ENERGYPLUS_DIR)",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+# Markdown docs hold illustrative code blocks; do not reformat them.
+extend-exclude = ["*.md"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

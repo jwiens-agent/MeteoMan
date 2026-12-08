@@ -1,0 +1,15 @@
+# Python licence overrides for scripts/check_licenses.py.
+# Each entry needs a one-line `reason`. Every entry is flagged in the PR body for the architect.
+# Keys are distribution names (case and -/_ insensitive).
+
+[override.cffi]
+reason = "MIT-0 (MIT No Attribution) is strictly more permissive than MIT; transitive via timezonefinder."
+
+[override.numpy]
+reason = "numpy's expression adds Zlib to BSD-3-Clause/0BSD/MIT/CC0-1.0 for bundled code; Zlib is permissive and allows commercial use."
+
+[override.timezonefinder]
+reason = "Licence field is the full MIT licence text (no SPDX field); PLAN section 5 lists it as MIT."
+
+[override.timezonefinder-data]
+reason = "Bundled time-zone boundary data is ODbL-1.0 (PLAN section 5); allows commercial use with attribution, shown in report and UI."
