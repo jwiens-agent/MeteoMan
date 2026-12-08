@@ -32,4 +32,4 @@ behaviour is asserted by the tests above. Not tested: `Settings.ensure_dirs` par
 (covered by the developer's tests only).
 
 ## Exact-head CI results
-CI_PLACEHOLDER
+Head 18a6336 (developer 1485e17 + tester tests and report), run 48190503486: job `ci` conclusion success (140 tests). The final head differs from 18a6336 only by this line; its run id and conclusion are in the PR body Verification section and the card summary.
