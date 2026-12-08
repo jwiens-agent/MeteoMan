@@ -1,6 +1,8 @@
 # MeteoMan — Specification
 
-Status: draft for owner approval.
+Status: approved by the owner (2026-12-08).
+
+Decided: cooling-day solar is plain clear sky (§4.5 D4); heating days use the month's typical daily range (§4.5 D3).
 
 ## 1. Problem
 
@@ -91,12 +93,12 @@ MeteoMan is a web tool that downloads public weather data, cleans it, and produc
   - Percentile sets are configurable per request.
 - D3. Daily profile:
   - Cooling days use the monthly mean daily DB range, taken from the days that contain the exceedance hours, together with the EnergyPlus default ASHRAE daily range multipliers.
-  - Heating days use a zero or near-zero daily range (ASHRAE convention) unless configured otherwise.
+  - Heating days likewise use the month's typical daily DB range, taken from the days that contain the exceedance hours (owner decision; not the ASHRAE zero-range convention), with the same multipliers.
   - Wind speed and direction: mean coincident values.
 - D4. Solar:
   - Cooling days use a clear-sky model (default ASHRAEClearSky, clearness configurable, default 1.0).
   - Heating days use zero solar (clearness 0).
-  - Fitting ASHRAE tau coefficients from data is an open question (§9), not a v1 requirement.
+  - Plain clear sky is the owner's v1 decision. Fitting ASHRAE tau coefficients is out of scope (§8).
 - D5. Output is a DDY file of `Site:Location` plus one `SizingPeriod:DesignDay` per month × type × percentile:
   - Day type is SummerDesignDay or WinterDesignDay, with the month's representative day of month (21st).
   - Humidity condition type is WetBulb for DB days and Enthalpy for enthalpy days.
@@ -166,13 +168,11 @@ Commercial public use is required.
 - Production hosting and deployment. v1 runs locally or in a container. Hosting is a later decision.
 - Future-climate morphing.
 - ISO 15927-4 or other TMY variants (the method interface should allow adding them later).
-- Fitting ASHRAE tau solar coefficients (unless the owner moves it in; §9).
+- Fitting ASHRAE tau solar coefficients.
 - Sub-hourly data, and file formats other than EPW, DDY, CSV and the report.
 - Annual (non-monthly) design conditions. They are cheap to add later on the same statistics.
 
 ## 9. Open questions
 
 1. **Data licensing for commercial use:** confirm NASA POWER's terms, and confirm whether any GHCNh station data (non-US sources) is restricted for commercial redistribution. If it is, those stations fall back to reanalysis mode or are excluded. This must be resolved before public release, not before development.
-2. **Cooling-day solar:** is clear-sky with clearness 1.0 acceptable for v1, or should tau coefficients be fitted from data per month?
-3. **Heating-day daily range:** zero (ASHRAE convention), or the monthly mean coincident range?
-4. **Hosting target** (later): where the public service will run, and any limits on job size or retention.
+2. **Hosting target** (later): where the public service will run, and any limits on job size or retention.
