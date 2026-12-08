@@ -38,11 +38,13 @@ Handoff cases (TEST_HANDOFF.md) and my automated coverage:
 | 14 | Lock current | PASS | manual |
 | - | Ruff config (100, E,F,I,B,UP) | PASS | test_ruff_config |
 
-Not testable locally: "a `.md`/`docs`-only PR does not start CI". Verified by reading the `paths-ignore` config only (and it is observable here: my docs-only final commit starts no run).
+Not verified end to end: "a `.md`/`docs`-only PR does not start CI". Only the `paths-ignore` config was read. GitHub evaluates `paths-ignore` on a pull request against the whole PR diff, so a docs-only commit pushed to a PR that also changes code still starts a run (observed on this PR). The rule only skips PRs whose entire diff is Markdown or docs.
 
 ## 2. Exact-head CI results
 
-See the end of this file (filled in after the CI run on my test commit).
+- `cfae22b` (developer c4e8db6 + tester tests and report): run 48186907070, job `ci` conclusion `success` (Lint "All checks passed!", Licence "OK: 46 packages checked, 4 via overrides.", Tests "50 passed, 1 warning").
+- `4d24940` (adds a CI section to this report): run 48187039006, job `ci` conclusion `success`.
+- The final head (the commit that corrects this report) and its run id are in the PR body Verification section and the Kanban verdict. Earlier developer run 48186465878 (c4e8db6) also `success`. No empty or retrigger commits were pushed.
 
 ## 3. Acceptance criteria coverage
 
@@ -54,8 +56,4 @@ All seven T1 acceptance bullets are covered (triggers, paths-ignore, concurrency
 - Extra developer additions to note: the `extend-exclude = ["*.md"]` ruff setting and a `tests/conftest.py` hook turning pytest's exit 5 into 0 for empty `-m` selections (the hook is what makes `-m live` exit 0; plain pytest would exit 5).
 - Four licence overrides (cffi, numpy, timezonefinder, timezonefinder-data) are flagged for the architect, each with a reason.
 
-## CI results (exact head)
 
-- Tested sha `cfae22bd1b695323a59f5ff4ce3b92f64ed6e2f1` (developer c4e8db6 + tester tests and report): CI run 48186907070, event pull_request, job `ci` conclusion `success`. Log: Lint "All checks passed!", Licence check "OK: 46 packages checked, 4 via overrides.", Tests "50 passed, 1 warning".
-- `gh pr checks 4`: `ci pass`. Earlier run 48186465878 (c4e8db6) also `success`.
-- The final commit after this run only adds this CI section to `docs/tasks/t_089fe141/TEST_REPORT.md`; `paths-ignore` (docs/**) correctly starts no run for it, which also shows the ignore rule working. No empty or retrigger commits were pushed.
