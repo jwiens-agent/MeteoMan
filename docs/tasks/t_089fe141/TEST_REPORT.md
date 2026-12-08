@@ -53,3 +53,9 @@ All seven T1 acceptance bullets are covered (triggers, paths-ignore, concurrency
 - Handoff was accurate and followable. Minor: setup says `git checkout feat/t1-ci-skeleton`; in a worktree the branch is already checked out under another name, so I used the existing worktree at the same commit.
 - Extra developer additions to note: the `extend-exclude = ["*.md"]` ruff setting and a `tests/conftest.py` hook turning pytest's exit 5 into 0 for empty `-m` selections (the hook is what makes `-m live` exit 0; plain pytest would exit 5).
 - Four licence overrides (cffi, numpy, timezonefinder, timezonefinder-data) are flagged for the architect, each with a reason.
+
+## CI results (exact head)
+
+- Tested sha `cfae22bd1b695323a59f5ff4ce3b92f64ed6e2f1` (developer c4e8db6 + tester tests and report): CI run 48186907070, event pull_request, job `ci` conclusion `success`. Log: Lint "All checks passed!", Licence check "OK: 46 packages checked, 4 via overrides.", Tests "50 passed, 1 warning".
+- `gh pr checks 4`: `ci pass`. Earlier run 48186465878 (c4e8db6) also `success`.
+- The final commit after this run only adds this CI section to `docs/tasks/t_089fe141/TEST_REPORT.md`; `paths-ignore` (docs/**) correctly starts no run for it, which also shows the ignore rule working. No empty or retrigger commits were pushed.
