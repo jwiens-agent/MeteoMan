@@ -58,14 +58,20 @@ def test_row_below_tolerance_is_still_night():
     assert res.model.iloc[0] == "night"
 
 
-@pytest.mark.parametrize(("lat", "lon"), [(89.5, 179.5), (88.74769, -5.0)])
-def test_no_false_night_property(lat, lon):
-    grid = pd.date_range("2024-03-14 01:00", "2024-03-17 00:00", freq="h", tz="UTC")
+@pytest.mark.parametrize(
+    ("lat", "lon", "start", "end"),
+    [
+        (89.5, 179.5, "2024-03-10 01:00", "2024-03-25 00:00"),  # window crosses the horizon
+        (88.74769, -5.0, "2024-03-14 01:00", "2024-03-17 00:00"),
+    ],
+)
+def test_no_false_night_property(lat, lon, start, end):
+    grid = pd.date_range(start, end, freq="h", tz="UTC")
     sun = interval_sun(grid, lat, lon)
     scan = pd.date_range(grid[0] - _HOUR, grid[-1], freq="60s")
     pos = solarposition.get_solarposition(scan, lat, lon, method="nrel_numpy")
     elev = pd.Series(90.0 - pos["apparent_zenith"].to_numpy(), index=scan)
-    for end in grid:
-        mx = elev.loc[end - _HOUR : end].max()
-        if mx > 0:
-            assert bool(sun.loc[end, "sun_up"]), (end, mx)
+    positive = [end for end in grid if elev.loc[end - _HOUR : end].max() > 0]
+    assert positive, "independent scan found no positive-elevation hours"
+    for end in positive:
+        assert bool(sun.loc[end, "sun_up"]), end
