@@ -350,3 +350,19 @@ def test_failure_counted_once_and_in_local_month():
     assert set(c["check"]) == {"range"}
     assert dict(zip(c["month"], c["count"], strict=True)) == {1: 15 + 1}
     assert stats.n_failed == int(out.qc_failed.to_numpy().sum())
+
+
+@pytest.mark.parametrize("bad", [-0.1, float("nan"), float("inf"), float("-inf")])
+def test_dp_correction_band_must_be_finite_and_non_negative(bad):
+    with pytest.raises(ValueError, match="dp_correction_band_k"):
+        QcConfig(dp_correction_band_k=bad)
+
+
+def test_dp_correction_band_edge_is_exact():
+    hd = _hd(48)
+    _put(hd, v.DRY_BULB, 5, 10.0)
+    _put(hd, v.DEW_POINT, 5, 10.5)  # exactly the band: corrected, not failed
+    out, _ = qc(hd, SITE, QcConfig())
+    assert 5 not in _failed(out, v.DEW_POINT)
+    assert out.values[v.DEW_POINT].iloc[5] == 10.0
+    assert QcConfig(dp_correction_band_k=0.0).dp_correction_band_k == 0.0

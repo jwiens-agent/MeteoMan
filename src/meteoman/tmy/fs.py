@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 from meteoman.core import variables as v
+from meteoman.timegrid import to_lst
 from meteoman.tmy.method import INDEX_NAMES
 
 
@@ -26,7 +27,7 @@ def daily_indices(values: pd.DataFrame, tz_offset_h: float) -> pd.DataFrame:
     (Wilcox & Marion 2008, Table 2-1, p. 13: the daily indices.)
     """
     lst = values.copy()
-    lst.index = (values.index + pd.Timedelta(hours=tz_offset_h)).tz_localize(None)
+    lst.index = to_lst(values.index, tz_offset_h)
     day = (lst.index - pd.Timedelta(hours=1)).normalize()
     g = lst.groupby(day)
     n = g[v.DRY_BULB].count()

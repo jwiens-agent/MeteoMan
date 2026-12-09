@@ -38,6 +38,7 @@ import pandas as pd
 from meteoman import psychro
 from meteoman.core import variables as v
 from meteoman.core.model import Flag, HourlyData
+from meteoman.timegrid import to_lst
 
 __all__ = [
     "CSV_COLUMNS",
@@ -242,7 +243,7 @@ def _hour_table(
         wdir = np.full(int(ok.sum()), np.nan)
     # The hour covered by an interval ending at t: local time of (t - 1 h).
     idx = data.values.index[ok]
-    local = idx.tz_convert("UTC").tz_localize(None) + pd.to_timedelta(tz_offset_h - 1.0, unit="h")
+    local = to_lst(idx, tz_offset_h) - pd.Timedelta(hours=1)
     w = psychro.w_from_dew_point(cols[v.DEW_POINT], cols[v.PRESSURE])
     return pd.DataFrame(
         {

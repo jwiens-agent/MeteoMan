@@ -34,6 +34,7 @@ __all__ = [
     "align_interval",
     "epw_fields",
     "lst_grid",
+    "to_lst",
     "power_stamp_to_interval_end",
     "utc_years_needed",
 ]
@@ -72,6 +73,16 @@ def lst_grid(
         raise ValueError("end_lst_date must not precede start_lst_date")
     lst = pd.date_range(start + _HOUR, end + pd.Timedelta(days=1), freq="h")
     return (lst - off).tz_localize("UTC")
+
+
+def to_lst(index: pd.DatetimeIndex, tz_offset_h: float) -> pd.DatetimeIndex:
+    """Naive LST hour-ending timestamps of UTC instants (``utc + offset``).
+
+    The offset is rounded to whole seconds exactly as in ``lst_grid``, so fractional
+    offsets that are inexact in binary (5.1) never land a nanosecond off the hour.
+    Subtract one hour to get the hour an interval covers (``epw_fields`` does).
+    """
+    return index.tz_convert("UTC").tz_localize(None) + _offset(tz_offset_h)
 
 
 def _check_utc(index: pd.DatetimeIndex, what: str) -> None:
