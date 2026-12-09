@@ -14,7 +14,7 @@ g = lst_grid(dt.date(2023,1,1), dt.date(2023,12,31), 5.75)
 print(len(g), g[0], g[-1])
 y, m, d, h = epw_fields(g, 5.75)
 print((y[0], m[0], d[0], h[0]), (y[-1], m[-1], d[-1], h[-1]))
-print(utc_years_needed([2023], 5.75), utc_years_needed([2023], -6))
+print(utc_years_needed([2023], 5.75, keyed_by="interval_start"), utc_years_needed([2023], 0, keyed_by="valid_time"))
 EOF
 ```
 
@@ -30,5 +30,5 @@ EOF
 ## Notes and limits
 - The "mean" and "sum" modes use the same arithmetic. For one-hour source intervals the overlap-weighted mean and sum are the same formula; the argument records intent and is validated.
 - PLAN says `f` is "the fractional part of the offset"; the code uses `g = (−tz) mod 1`, the fractional part of the UTC instant, which is the mathematically correct overlap (for +5.75, g = 0.25).
-- `utc_years_needed` counts a source interval by its start year (POWER stamp year). Tz range is limited to −14…+14.
+- `utc_years_needed` needs `keyed_by`: `"interval_start"` counts a source interval by its start year (POWER); `"valid_time"` (ERA5, GHCNh) returns the years of every timestamp read, floor(first grid instant) to ceil(last), widened by `margin_h` (GHCNh passes 0.5). Tz range is limited to −14…+14.
 - Not here: zeroing solar when the sun is below the horizon all hour (needs solar geometry, later task). Not tested against real source data (no network).

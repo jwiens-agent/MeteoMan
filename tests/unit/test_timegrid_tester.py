@@ -52,16 +52,16 @@ def test_utc_instants_are_lst_minus_tz(tz):
 
 @pytest.mark.parametrize("tz", [1, 5.5, 5.75, 12, 14])
 def test_utc_years_positive_includes_previous(tz):
-    assert utc_years_needed([2023], tz) == [2022, 2023]
+    assert utc_years_needed([2023], tz, keyed_by="interval_start") == [2022, 2023]
 
 
 @pytest.mark.parametrize("tz", [-10, -6, -3.5])
 def test_utc_years_negative_includes_next(tz):
-    assert utc_years_needed([2023], tz) == [2023, 2024]
+    assert utc_years_needed([2023], tz, keyed_by="interval_start") == [2023, 2024]
 
 
 def test_utc_years_zero():
-    assert utc_years_needed([2023], 0) == [2023]
+    assert utc_years_needed([2023], 0, keyed_by="interval_start") == [2023]
 
 
 def _profile_hours(start, end):

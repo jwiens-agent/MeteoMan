@@ -105,27 +105,27 @@ def test_duplicate_source_timestamps_rejected():
 
 @pytest.mark.parametrize("tz", [1, 5.5, 5.75, 12, 14])
 def test_utc_years_positive_offset_includes_previous_year(tz):
-    assert utc_years_needed([2023], tz) == [2022, 2023]
+    assert utc_years_needed([2023], tz, keyed_by="interval_start") == [2022, 2023]
 
 
 @pytest.mark.parametrize("tz", [-10, -6, -3.5])
 def test_utc_years_negative_offset_includes_next_year(tz):
-    assert utc_years_needed([2023], tz) == [2023, 2024]
+    assert utc_years_needed([2023], tz, keyed_by="interval_start") == [2023, 2024]
 
 
 def test_utc_years_zero_offset_is_same_year_only():
-    assert utc_years_needed([2023], 0) == [2023]
+    assert utc_years_needed([2023], 0, keyed_by="interval_start") == [2023]
 
 
 def test_utc_years_multiple_years_merged_and_sorted():
-    assert utc_years_needed([2023, 2021], -6) == [2021, 2022, 2023, 2024]
-    assert utc_years_needed([2021, 2022], 5.5) == [2020, 2021, 2022]
+    assert utc_years_needed([2023, 2021], -6, keyed_by="interval_start") == [2021, 2022, 2023, 2024]
+    assert utc_years_needed([2021, 2022], 5.5, keyed_by="interval_start") == [2020, 2021, 2022]
 
 
 @pytest.mark.parametrize("tz", OFFSETS)
 def test_utc_years_cover_all_source_intervals_used(tz):
     """Every source interval used by the blend starts in a returned year, and no extras."""
-    years = set(utc_years_needed([2023], tz))
+    years = set(utc_years_needed([2023], tz, keyed_by="interval_start"))
     g = year_grid(2023, tz)
     u0 = g.floor("h")
     starts = set((u0 - HOUR).year)  # interval ending at u0
@@ -289,3 +289,55 @@ def test_wrong_stamp_convention_would_shift_hour():
     _, _, _, h_right = epw_fields(end, -6)
     _, _, _, h_wrong = epw_fields(stamp, -6)
     assert h_right[0] == 12 and h_wrong[0] == 11
+
+
+# ---- utc_years_needed: valid_time keying (round 1) ---------------------------
+
+
+@pytest.mark.parametrize(
+    ("tz", "margin", "expected"),
+    [
+        (0, 0.0, [2023, 2024]),
+        (1, 0.0, [2023]),
+        (1, 0.5, [2022, 2023]),
+        (-6, 0.0, [2023, 2024]),
+        (5.75, 0.0, [2022, 2023]),
+        (0.5, 0.0, [2023, 2024]),
+        (14, 0.0, [2022, 2023]),
+    ],
+)
+def test_utc_years_valid_time(tz, margin, expected):
+    assert utc_years_needed([2023], tz, keyed_by="valid_time", margin_h=margin) == expected
+
+
+@pytest.mark.parametrize("tz", [0, 5.75])
+def test_valid_time_years_cover_instantaneous_alignment(tz):
+    years = utc_years_needed([2023], tz, keyed_by="valid_time")
+    idx = pd.date_range(f"{years[0]}-01-01", f"{years[-1] + 1}-01-01", freq="h", tz="UTC")[:-1]
+    series = pd.Series(np.arange(len(idx), dtype=float), index=idx)
+    out = align_instantaneous(series, year_grid(2023, tz))
+    assert not out.isna().any()
+
+
+@pytest.mark.parametrize("bad", ["start", "", None])
+def test_utc_years_rejects_bad_keyed_by(bad):
+    with pytest.raises(ValueError):
+        utc_years_needed([2023], 0, keyed_by=bad)
+
+
+@pytest.mark.parametrize("bad", [-0.5, math.nan, math.inf])
+def test_utc_years_rejects_bad_margin(bad):
+    with pytest.raises(ValueError):
+        utc_years_needed([2023], 0, keyed_by="valid_time", margin_h=bad)
+
+
+def test_utc_years_keyed_by_is_required():
+    with pytest.raises(TypeError):
+        utc_years_needed([2023], 0)  # type: ignore[call-arg]
+
+
+@pytest.mark.parametrize("func", [align_instantaneous, align_interval])
+def test_off_grid_source_index_raises(func):
+    idx = pd.date_range("2023-01-01 00:30", periods=10, freq="h", tz="UTC")
+    with pytest.raises(ValueError, match="whole UTC hours"):
+        func(pd.Series(1.0, index=idx), year_grid(2023, 0))

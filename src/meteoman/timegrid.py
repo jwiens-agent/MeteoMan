@@ -7,9 +7,10 @@ interval ending at 00:00 LST of the next day.
 
 Source conventions handled here:
 
-* GHCNh: instantaneous, UTC (``align_instantaneous``).
-* ERA5: instantaneous fields at the instant; accumulations labelled at the
-  interval end (``align_interval``).
+* GHCNh: instantaneous, UTC. It is regularised to the nearest report within
+  +-30 min of each grid instant (PLAN 3.2, T14), not by ``align_instantaneous``.
+* ERA5: instantaneous fields at the instant (``align_instantaneous``);
+  accumulations labelled at the interval end (``align_interval``).
 * NASA POWER: the stamp ``HH`` marks the *start* of the hour, so the value is
   the interval ending at ``HH + 1`` UTC (``power_stamp_to_interval_end``).
 
@@ -84,6 +85,8 @@ def _hourly_blend[T: (pd.Series, pd.DataFrame)](data: T, grid: pd.DatetimeIndex)
     """``(1-g)*x(u0) + g*x(u0+1h)`` for grid instants ``u0 + g`` (u0 whole UTC hour)."""
     _check_utc(data.index, "source data")
     _check_utc(grid, "grid")
+    if (data.index != data.index.floor("h")).any():
+        raise ValueError("source data must be on whole UTC hours")
     if data.index.has_duplicates:
         raise ValueError("source data has duplicate timestamps")
     u0 = grid.floor("h")
@@ -152,19 +155,42 @@ def power_stamp_to_interval_end(
     raise TypeError("stamps must be a DatetimeIndex or a datetime Series")
 
 
-def utc_years_needed(lst_years: Iterable[int], tz_offset_h: float) -> list[int]:
+def utc_years_needed(
+    lst_years: Iterable[int],
+    tz_offset_h: float,
+    *,
+    keyed_by: Literal["interval_start", "valid_time"],
+    margin_h: float = 0.0,
+) -> list[int]:
     """UTC calendar years of source data needed to cover the given LST years.
 
-    A source interval is attributed to the year of its *start* (that is how POWER
-    stamps and per-year cache files are keyed). Positive offsets reach into the
-    previous UTC year, negative ones into the next; fractional offsets also need the
-    following source hour (see ``align_interval``). The result is sorted.
+    ``keyed_by`` says how the source files are keyed by year and is required:
+
+    * ``"interval_start"`` (NASA POWER): a source interval is attributed to the
+      year of its *start*. Positive offsets reach into the previous UTC year,
+      negative ones into the next; fractional offsets also need the following
+      source hour (see ``align_interval``).
+    * ``"valid_time"`` (ERA5 instantaneous and accumulations, GHCNh): the UTC years
+      of every source timestamp the alignment reads, i.e. ``floor(first grid
+      instant)`` through ``ceil(last grid instant)``, widened by ``margin_h`` hours
+      on both sides (GHCNh callers pass 0.5 for the +-30 min window).
+
+    ``margin_h`` must be finite and non-negative. The result is sorted.
     """
+    if keyed_by not in ("interval_start", "valid_time"):
+        raise ValueError(f"keyed_by must be 'interval_start' or 'valid_time', got {keyed_by!r}")
+    if not math.isfinite(margin_h) or margin_h < 0:
+        raise ValueError(f"margin_h must be finite and >= 0, got {margin_h!r}")
     _offset(tz_offset_h)
+    margin = pd.Timedelta(hours=margin_h)
     years: set[int] = set()
     for y in lst_years:
         grid = lst_grid(dt.date(y, 1, 1), dt.date(y, 12, 31), tz_offset_h)
         first, last = grid[0], grid[-1]
+        if keyed_by == "valid_time":
+            years.add((first.floor("h") - margin).year)
+            years.add((last.ceil("h") + margin).year)
+            continue
         # source intervals needed end at floor(t) and, if t is fractional, floor(t)+1h
         lo_end = first.floor("h")
         hi_end = last.floor("h")
