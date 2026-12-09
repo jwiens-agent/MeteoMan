@@ -7,7 +7,7 @@ GHI, DNI and DHI agree with each other, a split of GHI into DNI and DHI (pvlib D
 Erbs where DIRINT gives nothing), night zeroing, a clear-sky model, horizontal infrared
 (Clark and Allen, as in the EnergyPlus Engineering Reference), and Perez (1990)
 illuminance and zenith luminance written in-house (pvlib has none). GHI stays the master
-value (D12). T14 and T17 build on this.
+value (D12). T15 (QC limits) and T17 (derivations) build on this.
 
 ## Run it
 ```
@@ -52,8 +52,10 @@ Expect GHI around 900 near local noon with DNI and DHI filled, and `model` `diri
 
 ## Decisions worth knowing
 * Position is taken at the interval midpoint; ETR and the sun-up fraction average six
-  sub-steps, so sunrise and sunset hours are not zeroed wrongly. An interval is "night"
-  only if the sun is below the horizon for all of it.
+  sub-steps. An interval is "night" (everything zeroed) only if the sun is below the horizon
+  throughout `[end - 1 h, end]`: both endpoints and the six interior samples are tested with
+  the same apparent-elevation rule, so a sunrise or sunset in the first or last minutes keeps
+  the hour (`sun_up` column of `interval_sun`). `sun_up_fraction` stays sample-based.
 * Closure tolerance: max(5 % of GHI, 10 Wh/m2), checked only where zenith < 85 degrees.
 * When DNI/DHI are replaced they are flagged `MODELLED` (the `modelled` series); DHI is set to
   GHI - DNI cos z so closure is exact afterwards. DNI is capped by I0 and by GHI / cos z.
@@ -66,5 +68,5 @@ Expect GHI around 900 near local noon with DNI and DHI filled, and `model` `diri
   hours with zenith < 60).
 * Perez coefficients are the original 1990 Table 4 set, not later recalibrations. Zenith
   luminance is least reliable for Z < 17 or Z > 85 degrees, as the paper warns.
-* The package is not wired into the pipeline yet (T14 and T17 do that). pvlib emits
+* The package is not wired into the pipeline yet (T15 and T17 do that). pvlib emits
   pandas deprecation warnings (`dayofyear`); they are harmless.

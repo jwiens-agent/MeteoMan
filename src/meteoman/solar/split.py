@@ -73,6 +73,21 @@ def decompose(
     or ``"erbs"``. DNI is not yet limited or closed; see ``split_irradiance``.
     """
     mid = ghi.index - pd.Timedelta(minutes=30)
+
+    def aligned(x):
+        # Series on the hour-ending grid are reindexed to ghi.index (like GHI), then
+        # positional values are used on the midpoint index.
+        if isinstance(x, pd.Series):
+            return x.reindex(ghi.index).to_numpy(dtype=float)
+        return x
+
+    if pressure_pa is None:
+        pressure_pa = 101325.0
+    pressure_pa = aligned(pressure_pa)
+    dew_point_c = aligned(dew_point_c)
+    if isinstance(pressure_pa, np.ndarray):
+        # Missing pressure falls back to the standard-atmosphere default.
+        pressure_pa = np.where(np.isnan(pressure_pa), 101325.0, pressure_pa)
     z = pd.Series(np.asarray(zenith_deg, dtype=float), index=mid)
     g = pd.Series(ghi.astype(float).fillna(0.0).clip(lower=0.0).to_numpy(), index=mid)
     dew = None
@@ -82,7 +97,12 @@ def decompose(
         if dew.isna().any():
             dew = None
     try:
-        raw = irradiance.dirint(g, z, mid, pressure=pressure_pa, temp_dew=dew)
+        press = (
+            pd.Series(pressure_pa, index=mid)
+            if isinstance(pressure_pa, np.ndarray)
+            else pressure_pa
+        )
+        raw = irradiance.dirint(g, z, mid, pressure=press, temp_dew=dew)
         dni = pd.Series(np.asarray(raw, dtype=float), index=ghi.index)
     except Exception:  # DIRINT can fail on degenerate input; Erbs then takes over
         dni = pd.Series(np.nan, index=ghi.index)
@@ -145,11 +165,14 @@ def split_irradiance(
         sun = interval_sun(grid, lat, lon, elevation_m)
     z = sun["zenith"]
     cosz = sun["cos_zenith"]
-    night = sun["sun_up_fraction"] == 0
+    night = ~sun["sun_up"].astype(bool)
     missing = g_in.isna() & ~night
 
+    default_p = float(atmosphere.alt2pres(elevation_m))
     if pressure_pa is None:
-        pressure_pa = float(atmosphere.alt2pres(elevation_m))
+        pressure_pa = default_p
+    elif isinstance(pressure_pa, pd.Series):
+        pressure_pa = pressure_pa.reindex(grid).astype(float).fillna(default_p)
     ok = closure_ok(g_in, n_in, h_in, z) & ~(n_in.isna() | h_in.isna())
 
     dni_dec, dec_model = decompose(g_in, z, sun["etr_dni"], pressure_pa, dew_point_c)

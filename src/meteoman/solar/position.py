@@ -91,8 +91,10 @@ def interval_sun(
 
     Columns: ``zenith`` and ``apparent_zenith`` at the midpoint (degrees),
     ``cos_zenith`` (cosine of the midpoint zenith), ``sun_up_fraction`` (share of
-    the interval with apparent elevation above 0), ``etr_dni`` (I0 in Wh/m2 when the
-    sun is up at any time in the interval, else 0) and ``etr_horiz`` (I0 times the
+    the interval with apparent elevation above 0, sample-based), ``sun_up`` (True
+    unless the sun is below the horizon throughout ``[end - 1 h, end]``; both
+    endpoints and the interior samples are tested), ``etr_dni`` (I0 in Wh/m2 when
+    ``sun_up``, else 0) and ``etr_horiz`` (I0 times the
     mean of ``max(cos z, 0)`` over the interval, Wh/m2).
     """
     out = solar_position(grid, lat, lon, elevation_m, pressure_pa, temperature_c)
@@ -106,15 +108,30 @@ def interval_sun(
         method="nrel_numpy",
     )
     n = len(grid)
+    # Endpoint test: the sun is up at the start or end of the interval (same apparent
+    # elevation criterion), so a sunrise/sunset in the first or last minutes is caught.
+    edge_times = (grid - _HOUR).append(grid[-1:])
+    edge = solarposition.get_solarposition(
+        edge_times,
+        lat,
+        lon,
+        altitude=elevation_m,
+        pressure=pressure_pa,
+        temperature=temperature_c,
+        method="nrel_numpy",
+    )
+    edge_up = edge["apparent_zenith"].to_numpy() < 90.0
     cosz = np.cos(np.radians(sub["zenith"].to_numpy())).reshape(n, substeps)
     up = (sub["apparent_zenith"].to_numpy() < 90.0).reshape(n, substeps)
     i0 = irradiance.get_extra_radiation(
         grid - _HOUR / 2, solar_constant=SOLAR_CONSTANT, method="spencer"
     ).to_numpy()
     fraction = up.mean(axis=1)
+    any_up = up.any(axis=1) | edge_up[:-1] | edge_up[1:]
     out["cos_zenith"] = np.cos(np.radians(out["zenith"].to_numpy()))
     out["sun_up_fraction"] = fraction
-    out["etr_dni"] = np.where(fraction > 0, i0, 0.0)
+    out["sun_up"] = any_up
+    out["etr_dni"] = np.where(any_up, i0, 0.0)
     out["etr_horiz"] = i0 * np.clip(cosz, 0.0, None).mean(axis=1)
     return out
 

@@ -156,8 +156,9 @@ def _illuminance(g, i, d, zdeg, td, i0, index) -> pd.DataFrame:
     gh = g * (ag + bg * w + cg * cosz + dg * ln_delta)
     dn = np.maximum(0.0, i * (ai + bi * w + ci * np.exp(5.73 * z - 5.0) + di * delta))
     dh = d * (ad + bd * w + cd * cosz + dd * ln_delta)
+    # Perez Eq. (10), bin 1: Z' = max(Z, 0.6 rad) replaces Z in cos Z and exp(-3 Z).
     z_lum = np.where(k == 0, np.maximum(z, 0.6), z)
-    lz = d * (az + cz * cosz + czp * np.exp(-3.0 * z_lum) + dz * delta)
+    lz = d * (az + cz * np.cos(z_lum) + czp * np.exp(-3.0 * z_lum) + dz * delta)
 
     out = np.column_stack([gh, dn, dh, lz])
     dark = (zdeg >= 90.0) | (g <= 0.0)

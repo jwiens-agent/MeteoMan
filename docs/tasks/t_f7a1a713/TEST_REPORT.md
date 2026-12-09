@@ -4,7 +4,7 @@
 Commands: `uv sync --locked`; `uv run ruff check .`; `uv run ruff format --check .`;
 `uv run python scripts/check_licenses.py`; `uv run pytest -q`; `uv run pytest tests/unit/solar/test_solar_tester.py -q`.
 - Lint, format, licence check: clean. Full suite on ed46b96: 583 passed (200 s).
-- Tester file (12 cases): 12 passed. Full-suite count with it is read from CI below.
+- Tester file (12 cases): 12 passed. Full-suite count with it is read from the exact-head CI run on PR #12.
 
 ## Tester cases (tests/unit/solar/test_solar_tester.py, independent scalar code, not reusing the developer's tests)
 | Case | Result |
@@ -22,4 +22,4 @@ AC7 (3 longitudes + 5.5), DNI within 10 % of pvlib, closure after split, 5 IR ca
 Handoff was accurate and followable. It says "do not rely on a fixed count", fine.
 
 ## Exact-head CI
-See final section appended after the CI run.
+The exact-head CI evidence is recorded on PR #12 (https://github.com/jwiens-agent/MeteoMan/pull/12), in the Verification section of the PR body and in the `ci` run for the branch head; the round-1 fix card (t_680128c0) repeats it.
