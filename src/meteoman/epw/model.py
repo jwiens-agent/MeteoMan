@@ -45,9 +45,9 @@ class GroundTemperatureLayer:
     """One depth of the GROUND TEMPERATURES record (12 monthly means, January first)."""
 
     depth_m: float
-    conductivity: float  # W/m-K
-    density: float  # kg/m3
-    specific_heat: float  # J/kg-K
+    conductivity: float | None  # W/m-K; None when the file leaves it blank
+    density: float | None  # kg/m3
+    specific_heat: float | None  # J/kg-K
     monthly_c: tuple[float, ...]
 
     def __post_init__(self) -> None:

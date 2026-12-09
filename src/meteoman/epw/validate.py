@@ -11,6 +11,7 @@ NaN; it is not range-checked.
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Iterator, Sequence
 from datetime import date, timedelta
@@ -75,6 +76,9 @@ RANGES: dict[str, tuple[float, float]] = {
     f.PRECIP_QUANTITY: (0, 99),
 }
 
+#: Most hourly rows one file may span: a leap year.
+_MAX_HOURS = 8784
+
 #: Columns that cannot be missing (they locate the row in time).
 _TIME_COLUMNS = (f.YEAR, f.MONTH, f.DAY, f.HOUR, f.MINUTE)
 
@@ -90,7 +94,12 @@ def parse_number(token: str, fld: f.EpwField, line: int) -> float:
         raise EpwValidationError(
             f"{token.strip()!r} is not a number", line=line, field=field_label(fld)
         )
-    return float(text)
+    x = float(text)
+    if not math.isfinite(x):
+        raise EpwValidationError(
+            f"{text!r} is not a finite number", line=line, field=field_label(fld)
+        )
+    return x
 
 
 def parse_data_row(tokens: Sequence[str], line: int) -> list[float | str]:
@@ -118,6 +127,10 @@ def parse_data_row(tokens: Sequence[str], line: int) -> list[float | str]:
         if fld.column not in _TIME_COLUMNS and x == float(fld.missing):
             out.append(float("nan"))
             continue
+        if fld.column in _TIME_COLUMNS and x != int(x):
+            raise EpwValidationError(
+                f"{tok.strip()!r} is not a whole number", line=line, field=field_label(fld)
+            )
         lo, hi = RANGES[fld.column]
         if not lo <= x <= hi:
             raise EpwValidationError(
@@ -149,12 +162,26 @@ def check_sequence(
     leap: bool,
     *,
     last_line: int,
+    period_line: int | None = None,
 ) -> None:
     """Check the (month, day, hour) of every row against the data periods, in order.
 
     ``keys[i]`` is row ``i``'s (month, day, hour) and ``lines[i]`` its 1-based line number.
     Reports the first duplicate hour, missing hour, out-of-order row, extra rows or truncation.
     """
+    total_days = 0
+    for p in periods:
+        try:
+            total_days += p.n_days(leap)
+        except ValueError:  # e.g. a period starting on Feb 29 in a non-leap calendar
+            total_days += p.n_days(True)
+    if total_days * 24 > _MAX_HOURS:
+        raise EpwValidationError(
+            f"the data periods cover {total_days} days ({total_days * 24} hourly rows), more "
+            f"than one year (at most {_MAX_HOURS} rows)",
+            line=period_line,
+            field="data periods",
+        )
     expected = [(m, d, h) for (m, d) in expected_days(periods, leap) for h in range(1, 25)]
     position = {k: i for i, k in enumerate(expected)}
     seen: set[tuple[int, int, int]] = set()

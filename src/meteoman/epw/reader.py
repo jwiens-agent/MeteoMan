@@ -65,7 +65,18 @@ def _tokens(line: str) -> list[str]:
 def _num(tok: str, what: str, line: int) -> float:
     if not _NUMBER.fullmatch(tok.strip()):
         raise EpwValidationError(f"{tok.strip()!r} is not a number", line=line, field=what)
-    return float(tok)
+    x = float(tok)
+    if not math.isfinite(x):
+        raise EpwValidationError(f"{tok.strip()!r} is not a finite number", line=line, field=what)
+    return x
+
+
+def _int(tok: str, what: str, line: int) -> int:
+    """A finite whole number; ``1`` and ``1.0`` are accepted, ``1.5`` and ``1e999`` are not."""
+    x = _num(tok, what, line)
+    if x != int(x):
+        raise EpwValidationError(f"{tok.strip()!r} is not a whole number", line=line, field=what)
+    return int(x)
 
 
 def _location(toks: list[str], line: int) -> EpwLocation:
@@ -97,7 +108,7 @@ def _location(toks: list[str], line: int) -> EpwLocation:
 def _ground(toks: list[str], line: int) -> list[GroundTemperatureLayer]:
     if len(toks) < 2:
         return []
-    n = int(_num(toks[1], "number of ground layers", line))
+    n = _int(toks[1], "number of ground layers", line)
     if n < 0 or len(toks) < 2 + 16 * n:
         raise EpwValidationError(
             f"GROUND TEMPERATURES announces {n} layer(s) of 16 values each but has "
@@ -108,20 +119,20 @@ def _ground(toks: list[str], line: int) -> list[GroundTemperatureLayer]:
     for i in range(n):
         raw = toks[2 + 16 * i : 2 + 16 * (i + 1)]
         # Real files leave conductivity/density/specific heat (fields 2-4) blank; EnergyPlus
-        # ignores them, so a blank reads as 0.0. Depth and the 12 monthly means are required.
-        v = [
-            0.0 if (not t.strip() and 1 <= j <= 3) else _num(t, f"ground layer {i + 1}", line)
+        # ignores them, so a blank reads as None. Depth and the 12 monthly means are required.
+        v: list[float | None] = [
+            None if (not t.strip() and 1 <= j <= 3) else _num(t, f"ground layer {i + 1}", line)
             for j, t in enumerate(raw)
         ]
-        layers.append(GroundTemperatureLayer(v[0], v[1], v[2], v[3], tuple(v[4:])))
+        layers.append(GroundTemperatureLayer(v[0], v[1], v[2], v[3], tuple(v[4:])))  # type: ignore[arg-type]
     return layers
 
 
 def _periods(toks: list[str], line: int) -> tuple[list[DataPeriod], int]:
     if len(toks) < 3:
         raise EpwValidationError("DATA PERIODS needs a count and records per hour", line=line)
-    n = int(_num(toks[1], "number of data periods", line))
-    rph = int(_num(toks[2], "records per hour", line))
+    n = _int(toks[1], "number of data periods", line)
+    rph = _int(toks[2], "records per hour", line)
     if n < 1 or len(toks) < 3 + 4 * n:
         raise EpwValidationError(
             f"DATA PERIODS announces {n} period(s) of 4 values each but has "
@@ -247,7 +258,7 @@ def read_epw(source: str | bytes, *, check_rows: bool = True) -> EpwFile:
             )
         )
         last_line = row_lines[-1]
-        check_sequence(keys, row_lines, periods, leap, last_line=last_line)
+        check_sequence(keys, row_lines, periods, leap, last_line=last_line, period_line=period_line)
 
     header = EpwHeader(
         location=location,
