@@ -25,3 +25,42 @@ Uncovered criteria: none. Handoff: accurate and followable; no problems found.
 
 ## CI (exact head)
 See the PR #29 checks and the card handoff for the exact-head `ci` run; it is not repeated here.
+
+## Round 1 (tester, developer head d274cfc + tests/unit/sources/test_ghcnh_tester_r1.py)
+
+### Sandbox results (fresh `uv sync --locked`)
+- ruff check clean, `ruff format --check` clean, `check_licenses.py` OK (46 packages).
+- `uv run pytest -q tests/unit/sources/test_ghcnh_tester_r1.py`: **35 passed, 1 FAILED**.
+- Full suite: **1904 passed, 1 failed, 8 skipped, 5 deselected** (the one failure is mine, below).
+- Live: `uv run pytest -m live tests/live/test_ghcnh_live.py -s -q` -> `2 passed` (not skipped; USW00094846 2025: 13532 reports).
+
+### Items (own inputs, built PSV rows from the fixture header; no real sleeping, `sleep` injected)
+| Item | Tests | Result |
+|---|---|---|
+| 1 HTML 200 not cached; then valid 200 cached | test_html_200_not_cached_and_valid_retry_is_cached | pass |
+| 1 pre-seeded bad cache entry, complete year 2022, refetched, then real hit | test_bad_cache_entry_for_complete_year_is_refetched | pass |
+| 2 Measurement_Code 4 for 220/221/222/223/347/348 -> NaN + counted; code 2 kept | test_accumulation_code_4_*, test_non_accumulation_code_kept | pass |
+| 2 source 382 hours != 1 and QC `A` -> dropped, counted, not in qc_failed; 1 hour kept | test_382_hour_counts_and_quality_a, test_accumulation_meta_via_adapter | pass |
+| 3 sky max incl. sky_condition, winner's source code | test_sky_max_picks_* | pass |
+| 4 okta code 2 over code 1 (both orders) | test_sky_summation_okta_code_2_wins_over_1 | pass |
+| 5 `FM12:...` -> FM12 (+ FM-15, METAR, SPECI, SYNOP, unknown) | test_report_types, test_report_type_in_parsed_frame | pass |
+| 6 500,429,200 -> 3 attempts, 2 increasing sleeps; transport errors x3; 503 x3 raises; 404 -> empty, 1 call; 400/401/403/410 raise at once; created client closed, injected client left open | 8 tests | pass |
+| 7 calm direction source = wind_speed source; non-calm keeps own | 2 tests | pass |
+| NEW regression: sky parse when no summation has a `;` second code | test_sky_parses_when_no_summation_has_a_second_code | **FAIL** |
+
+### Defect found (blocks PASS)
+`parse_psv` raises `AttributeError: Can only use .str accessor with string values, not floating` from
+`_sky_tenths` (ghcnh.py ~L293, summation branch of the okta-code-2 change): `text.str.split(";").str[1]`
+is all-NaN (float dtype) whenever no row of a summation column contains `;`, and `.str.extract` then fails.
+Repro: any PSV whose `sky_cover_summation_*` columns are empty or absent (a station-year without
+summations), default variables. Input: one row with only `sky_cover_layer_1=BKN:06`, variables `{total_sky}` -> crash;
+expected 7.5. It is not an unparsable-file case, so it is not caught as GhcnhFormatError. The fixture and the live
+file both have `;` values in every summation column, so existing tests miss it. Fix: coerce to string (e.g.
+`.astype("string")` / `.str.split(";", expand=True)` with column check) before `.str.extract`.
+To keep other items independently checked, my sky tests fill every summation with `CLR:00;00`.
+
+### Handoff
+Followable and accurate except the missed crash above.
+
+### CI (exact head)
+Recorded in the card verdict.
