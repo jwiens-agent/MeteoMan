@@ -57,3 +57,13 @@ A symlinked job dir is unlinked, its target untouched.
 * `expires` is set when a job finishes (finish time + retention days). `METEOMAN_RETENTION_DAYS=0`
   expires finished jobs at the next retention pass.
 * Added beyond the plan text: `queued` jobs left by a previous process are re-run at startup.
+
+## Round 1 (architect fixes)
+
+Setup: `uv sync --locked`. Full suite: `uv run pytest -q` (expected: 1179 passed on the developer's run; the jobs folder alone: `uv run pytest -q tests/unit/jobs` = 50 passed).
+
+1. **`running` is durable before the product starts** — `test_running_is_committed_before_the_product_starts`: 24 jobs submitted at once, 4 workers; the dummy product reads the store from inside the worker. Expected: every job saw `running` with `started` set, ends `succeeded`, and `started < finished`. Repeat the jobs folder ≥ 5 times (spawn is always used). Criterion: no product result is written from `queued`.
+2. **Dispatch failure is contained** — `test_dispatch_failure_fails_only_that_job`: two queued rows, a plain file at job 1's directory path. Expected: `start()` does not raise, job 1 `failed` with error `could not prepare job directory`, job 2 `succeeded`.
+3. **`submit()` strands nothing** — `test_submit_does_not_strand_a_queued_row`: job dir cannot be created; expected id returned, job `failed` with the same message, no `queued` rows.
+4. **Failed `start()` unwinds** — `test_failed_start_unwinds_so_start_can_retry`: store listing raises; expected the exception propagates, `_gen`/`_retention` are `None`, and a second `start()` works and runs a job.
+5. Re-run the original acceptance cases (`test_jobs_*.py`). Retention no longer has the redundant `parent.resolve()` check; the UUID check and symlink handling are unchanged.

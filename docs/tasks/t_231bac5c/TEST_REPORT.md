@@ -42,4 +42,4 @@ All four criteria (lifecycle with monotonic progress, failure without traceback 
 * Not tested: Windows, ExFAT.
 
 ## Exact-head CI
-See the final section appended after the CI run (pushed head sha, `ci` conclusion).
+See the pull request checks (`ci` job) for the pushed head; the tester records the exact sha and conclusion in the Round 1 section.

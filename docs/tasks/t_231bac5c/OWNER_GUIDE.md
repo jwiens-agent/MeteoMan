@@ -67,3 +67,9 @@ Tests only use temporary directories, never your real jobs directory.
 * No setting was missing in `core/config.py`.
 * Not tested: Windows itself (the code uses only the portable `spawn` start method); the real
   external drive (SQLite on ExFAT).
+
+## Round 1 changes
+
+* The worker process itself now marks a job `running` (committed to the database) before the product code starts, so a finished result is always written after a real `running` state. The old "started" message through the queue is gone; progress still uses the queue.
+* If one job's folder cannot be created (or it cannot be handed to the pool), only that job fails, with the message "could not prepare job directory"; the rest carry on. A `start()` that fails halfway undoes itself so it can be called again.
+* Check: `uv run pytest -q tests/unit/jobs` → 50 passed. Changed files: `src/meteoman/jobs/runner.py`, `retention.py`, and the new tests in `tests/unit/jobs/test_jobs_runner.py`.

@@ -35,3 +35,11 @@ def raises(ctx):
 
 def hard_exit(ctx):
     os._exit(3)
+
+
+def observe_state(ctx):
+    """Record the state and ``started`` the store shows for this job, from inside the worker."""
+    from meteoman.jobs.store import JobStore
+
+    job = JobStore(ctx.job_dir.parent).get(ctx.job_id)
+    (ctx.job_dir / "seen.txt").write_text(f"{job.state.value}|{job.started is not None}")

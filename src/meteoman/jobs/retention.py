@@ -26,10 +26,7 @@ def _safe_job_dir(jobs_dir: Path, job_id: str) -> Path | None:
             return None
     except ValueError:
         return None
-    target = jobs_dir / job_id
-    if target.parent.resolve() != jobs_dir.resolve():
-        return None
-    return target
+    return jobs_dir / job_id
 
 
 def purge_expired(store: JobStore, now: datetime | None = None) -> list[str]:

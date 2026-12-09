@@ -31,6 +31,7 @@ log = logging.getLogger(__name__)
 
 _CTX = multiprocessing.get_context("spawn")
 CRASH_MESSAGE = "worker process terminated unexpectedly"
+DISPATCH_MESSAGE = "could not prepare job directory"
 
 
 @dataclass
@@ -58,9 +59,20 @@ def _init_worker(q: Any) -> None:
     _worker_queue = q
 
 
-def _run_job(fn: ProductFn, job_id: str, request: dict[str, Any], job_dir: str) -> tuple[Any, ...]:
-    """Runs in the worker. Never raises: returns ("ok", warnings) or ("error", msg, tb)."""
-    _worker_queue.put(("started", job_id))
+def _run_job(
+    fn: ProductFn, job_id: str, request: dict[str, Any], job_dir: str, jobs_dir: str
+) -> tuple[Any, ...]:
+    """Runs in the worker. Never raises.
+
+    Commits ``running`` to the store *before* the product starts, so a terminal write always
+    follows a durable ``running`` row. Returns ("ok", warnings), ("error", msg, tb) or
+    ("skipped",) when the job is no longer queued (nothing was run).
+    """
+    try:
+        if not JobStore(Path(jobs_dir)).mark_running(job_id):
+            return ("skipped",)
+    except Exception as exc:
+        return ("error", "could not start job", f"{exc!r}\n{traceback.format_exc()}")
     try:
         warnings = fn(JobContext(job_id, request, Path(job_dir), _worker_queue))
         return ("ok", list(warnings or []))
@@ -93,9 +105,7 @@ class _Generation:
             except (EOFError, OSError, ValueError):
                 return
             try:
-                if msg[0] == "started":
-                    self._store.mark_running(msg[1])
-                elif msg[0] == "progress":
+                if msg[0] == "progress":
                     self._store.update_progress(msg[1], msg[2], msg[3])
             except Exception:
                 log.exception("could not record progress message %r", msg)
@@ -140,11 +150,29 @@ class JobRunner:
             if interrupted:
                 log.warning("marked %d interrupted job(s) as failed", interrupted)
             self._gen = _Generation(self.max_workers, self.store)
-            self._retention = RetentionThread(self.store, self._retention_interval)
-            self._retention.start()
-            leftovers = self.store.list(JobState.QUEUED)
-        for job in leftovers:  # queued by a previous process: run them now
-            self._dispatch(job.id)
+            try:
+                self._retention = RetentionThread(self.store, self._retention_interval)
+                self._retention.start()
+                leftovers = self.store.list(JobState.QUEUED)
+            except BaseException:
+                self._unwind()
+                raise
+        try:
+            for job in leftovers:  # queued by a previous process: run them now
+                self._dispatch(job.id)
+        except BaseException:
+            with self._lock:
+                self._unwind()
+            raise
+
+    def _unwind(self) -> None:
+        """Undo a failed start (caller holds the lock) so a later start() retries."""
+        gen, self._gen = self._gen, None
+        retention, self._retention = self._retention, None
+        if retention:
+            retention.stop()
+        if gen:
+            gen.close(False)
 
     def shutdown(self, wait: bool = True) -> None:
         with self._lock:
@@ -167,6 +195,17 @@ class JobRunner:
         return job.id
 
     def _dispatch(self, job_id: str) -> None:
+        """Hand one queued job to the pool; any failure fails that job only."""
+        try:
+            self._dispatch_inner(job_id)
+        except Exception:
+            log.exception("job %s: could not be dispatched", job_id)
+            try:
+                self.store.mark_failed(job_id, DISPATCH_MESSAGE)
+            except Exception:
+                log.exception("job %s: could not record the dispatch failure", job_id)
+
+    def _dispatch_inner(self, job_id: str) -> None:
         job = self.store.get(job_id)
         if job is None or job.state is not JobState.QUEUED:
             return
@@ -176,7 +215,7 @@ class JobRunner:
             return
         job_dir = self.store.job_dir(job_id)
         job_dir.mkdir(exist_ok=True)
-        args = (_run_job, fn, job_id, job.request, str(job_dir))
+        args = (_run_job, fn, job_id, job.request, str(job_dir), str(self.store.jobs_dir))
         with self._lock:
             gen = self._gen
             if gen is None:
@@ -209,6 +248,8 @@ class JobRunner:
             else:
                 log.error("job %s: not completed: %r", job_id, exc)
                 self.store.mark_failed(job_id, type(exc).__name__)
+            return
+        if result[0] == "skipped":
             return
         if result[0] == "ok":
             self.store.mark_succeeded(job_id, result[1])

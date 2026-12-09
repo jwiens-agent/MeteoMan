@@ -163,3 +163,70 @@ def test_from_settings_uses_jobs_dir_and_retention(tmp_path):
     assert r.store.jobs_dir == data / "jobs"
     assert r.store.retention_days == 3
     assert (data / "jobs" / "jobs.sqlite").is_file()
+
+
+def test_running_is_committed_before_the_product_starts(tmp_path):
+    store = JobStore(tmp_path / "jobs", retention_days=7)
+    r = JobRunner(store, {"observe": dummy.observe_state}, max_workers=4)
+    r.start()
+    try:
+        ids = [r.submit("observe", {}) for _ in range(24)]
+        for jid in ids:
+            wait_state(store, jid, JobState.SUCCEEDED, JobState.FAILED)
+        for jid in ids:
+            job = store.get(jid)
+            assert job.state is JobState.SUCCEEDED
+            assert (store.job_dir(jid) / "seen.txt").read_text() == "running|True"
+            assert job.started < job.finished
+    finally:
+        r.shutdown()
+
+
+def test_dispatch_failure_fails_only_that_job(tmp_path):
+    store = JobStore(tmp_path / "jobs", retention_days=7)
+    bad = store.create("instant", {})
+    good = store.create("instant", {})
+    store.job_dir(bad.id).write_text("not a directory")  # mkdir will fail
+    r = JobRunner(store, PRODUCTS, max_workers=1)
+    r.start()  # must not raise
+    try:
+        failed = wait_state(store, bad.id, JobState.FAILED)
+        assert failed.error == "could not prepare job directory"
+        assert wait_state(store, good.id, JobState.SUCCEEDED, JobState.FAILED).state is (
+            JobState.SUCCEEDED
+        )
+    finally:
+        r.shutdown()
+
+
+def test_submit_does_not_strand_a_queued_row(tmp_path, monkeypatch):
+    store = JobStore(tmp_path / "jobs", retention_days=7)
+    r = JobRunner(store, PRODUCTS, max_workers=1)
+    r.start()
+    try:
+        monkeypatch.setattr(r.store, "job_dir", lambda jid: tmp_path / "missing" / jid)
+        jid = r.submit("instant", {})
+        job = store.get(jid)
+        assert job.state is JobState.FAILED
+        assert job.error == "could not prepare job directory"
+        assert not store.list(JobState.QUEUED)
+    finally:
+        r.shutdown()
+
+
+def test_failed_start_unwinds_so_start_can_retry(tmp_path, monkeypatch):
+    store = JobStore(tmp_path / "jobs", retention_days=7)
+    r = JobRunner(store, PRODUCTS, max_workers=1)
+    monkeypatch.setattr(store, "list", lambda *a: (_ for _ in ()).throw(RuntimeError("boom")))
+    with pytest.raises(RuntimeError):
+        r.start()
+    assert r._gen is None and r._retention is None
+    monkeypatch.undo()
+    r.start()
+    try:
+        jid = r.submit("instant", {})
+        assert wait_state(store, jid, JobState.SUCCEEDED, JobState.FAILED).state is (
+            JobState.SUCCEEDED
+        )
+    finally:
+        r.shutdown()
