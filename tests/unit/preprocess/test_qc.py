@@ -350,3 +350,70 @@ def test_failure_counted_once_and_in_local_month():
     assert set(c["check"]) == {"range"}
     assert dict(zip(c["month"], c["count"], strict=True)) == {1: 15 + 1}
     assert stats.n_failed == int(out.qc_failed.to_numpy().sum())
+
+
+@pytest.mark.parametrize("bad", [-0.1, float("nan"), float("inf"), float("-inf")])
+def test_dp_correction_band_must_be_finite_and_non_negative(bad):
+    with pytest.raises(ValueError, match="dp_correction_band_k"):
+        QcConfig(dp_correction_band_k=bad)
+
+
+def test_dp_correction_band_edge_is_exact():
+    hd = _hd(48)
+    _put(hd, v.DRY_BULB, 5, 10.0)
+    _put(hd, v.DEW_POINT, 5, 10.5)  # exactly the band: corrected, not failed
+    out, _ = qc(hd, SITE, QcConfig())
+    assert 5 not in _failed(out, v.DEW_POINT)
+    assert out.values[v.DEW_POINT].iloc[5] == 10.0
+    assert QcConfig(dp_correction_band_k=0.0).dp_correction_band_k == 0.0
+
+
+# ---- band endpoint over decimal-resolution inputs -------------------------------------------
+
+_SPOT_DB = ["0.6", "31.7", "-1.1", "-8.3", "-32.2", "-0.4", "-0.8"]
+# DP = DB + 0.6 must stay <= the 35 degC dew-point range limit, so the sweep stops at 34.4.
+_SWEEP_DB = [f"{i}e-1" for i in range(-600, 345)]
+
+
+def _band_case(db_text: list[str], offset_tenths: int):
+    """Run the real qc() with DB parsed from text and DP = DB + offset (also parsed from text)."""
+    n_sweep = len(db_text)
+    n = (n_sweep // 24 + 1) * 24
+    db = np.array([float(t) for t in db_text])
+    dp = np.array([float(f"{round(float(t) * 10) + offset_tenths}e-1") for t in db_text])
+    # Pad by mirroring the tail so no step or stuck failure can reach the checked rows.
+    pad = n - n_sweep
+    assert pad <= n_sweep
+    db_full = np.concatenate([db, db[::-1][:pad]])
+    dp_full = np.concatenate([dp, dp[::-1][:pad]])
+    hd = _hd(n=n, **{v.DRY_BULB: db_full, v.DEW_POINT: dp_full})
+    out, stats = qc(hd, SITE)
+    return db, dp, out, stats, n_sweep, n
+
+
+@pytest.mark.parametrize("db_text", [[t] * 1 for t in _SPOT_DB])
+def test_band_endpoint_spot_values(db_text):
+    # A short ramp around the spot value so the real qc() sees plausible neighbours.
+    base = round(float(db_text[0]) * 10)
+    ramp = [f"{base + k}e-1" for k in range(-24, 25)]
+    db, _dp, out, stats, n, n_all = _band_case(ramp, 5)
+    assert stats.total("consistency_corrected", v.DEW_POINT) == n_all
+    assert np.allclose(out.values[v.DEW_POINT].to_numpy()[:n], db)
+
+
+def test_band_endpoint_full_sweep_inclusive():
+    db, _dp, out, stats, n, n_all = _band_case(_SWEEP_DB, 5)
+    got = out.values[v.DEW_POINT].to_numpy()[:n]
+    assert (got == db).all()  # corrected to DB exactly
+    assert not out.qc_failed[v.DEW_POINT].to_numpy()[:n].any()
+    assert (out.flags[v.DEW_POINT].to_numpy()[:n] == Flag.OBSERVED).all()
+    assert stats.total("consistency_corrected", v.DEW_POINT) == n_all
+    assert stats.total("consistency", v.DEW_POINT) == 0
+
+
+def test_band_endpoint_full_sweep_just_outside_fails():
+    _db, _dp, out, stats, n, n_all = _band_case(_SWEEP_DB, 6)
+    assert np.isnan(out.values[v.DEW_POINT].to_numpy()[:n]).all()
+    assert out.qc_failed[v.DEW_POINT].to_numpy()[:n].all()
+    assert stats.total("consistency", v.DEW_POINT) == n_all
+    assert stats.total("consistency_corrected", v.DEW_POINT) == 0

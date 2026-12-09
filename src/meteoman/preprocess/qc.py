@@ -12,13 +12,18 @@ Interpretation choices where 3.3 is silent (all documented in the task's OWNER_G
   same direction (a spike). A sustained jump or a steep monotonic ramp does not flag the
   middle hour, and a value with a missing neighbour cannot be compared, so it passes.
 * Stuck: runs of at least ``stuck_hours`` consecutive non-null, exactly equal values
-  (tolerance ``stuck_tolerance``, default 0). Every hour of the run fails.
+  (stuck means exactly equal; calm wind, speed exactly 0, is excluded). Every hour of the
+  run fails.
 * Consistency: DP above DB by more than the band fails; DP within (DB, DB + band] is set to
   DB, stays observed and is counted under ``consistency_corrected`` (not as a failure).
+  Provenance is unchanged after a correction (the value keeps its observed flag). The
+  consistency check compares only pairs of values that survived the range, step and stuck
+  checks.
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -27,8 +32,13 @@ import pandas as pd
 from meteoman.core import variables as v
 from meteoman.core.model import Flag, HourlyData, Site
 from meteoman.solar.position import interval_sun
+from meteoman.timegrid import to_lst
 
 __all__ = ["CHECKS", "QcConfig", "QcStats", "qc"]
+
+# Absorbs binary rounding (e.g. 31.7 + 0.5 - 31.7 > 0.5 in floats), so that the inclusive
+# DB + band endpoint holds for decimal-resolution inputs.
+_BAND_TOL_K = 1e-9
 
 #: Check names as they appear in ``QcStats.counts``.
 CHECKS: tuple[str, ...] = ("range", "step", "stuck", "consistency", "consistency_corrected")
@@ -52,7 +62,6 @@ class QcConfig:
     step_dew_point_k: float = 10.0
     step_pressure_pa: float = 1_000.0
     stuck_hours: int = 12
-    stuck_tolerance: float = 0.0
     #: Wind speed values equal to this are never "stuck" (calm spells are real).
     stuck_excluded_wind_speed: float = 0.0
     dp_correction_band_k: float = 0.5
@@ -60,6 +69,8 @@ class QcConfig:
     def __post_init__(self) -> None:
         if self.stuck_hours < 2:
             raise ValueError("stuck_hours must be at least 2")
+        if not math.isfinite(self.dp_correction_band_k) or self.dp_correction_band_k < 0.0:
+            raise ValueError("dp_correction_band_k must be finite and >= 0")
 
 
 @dataclass
@@ -105,11 +116,11 @@ def _stuck(x: np.ndarray, cfg: QcConfig, exclude: float | None) -> np.ndarray:
     valid = ~np.isnan(x)
     equal_prev = np.zeros(len(x), dtype=bool)
     with np.errstate(invalid="ignore"):
-        equal_prev[1:] = np.abs(x[1:] - x[:-1]) <= cfg.stuck_tolerance
+        equal_prev[1:] = x[1:] == x[:-1]
     mask = _run_mask(equal_prev, valid, cfg.stuck_hours)
     if exclude is not None:
         with np.errstate(invalid="ignore"):
-            mask &= ~(np.abs(x - exclude) <= cfg.stuck_tolerance)
+            mask &= ~(x == exclude)
     return mask
 
 
@@ -138,7 +149,7 @@ def qc(
     idx = values.index
     cols = set(values.columns)
 
-    local = idx.tz_convert(None) + pd.Timedelta(hours=site.tz_offset_h - 1)
+    local = to_lst(idx, site.tz_offset_h) - pd.Timedelta(hours=1)
     years, months = local.year.to_numpy(), local.month.to_numpy()
 
     hits: dict[tuple[str, str], np.ndarray] = {}  # (variable, check) -> bool mask
@@ -208,7 +219,7 @@ def qc(
         dp[claimed[v.DEW_POINT]] = np.nan
         diff = dp - db
         with np.errstate(invalid="ignore"):
-            above = diff > cfg.dp_correction_band_k + 1e-9
+            above = diff > cfg.dp_correction_band_k + _BAND_TOL_K
             corrected = (diff > 0.0) & ~above
         record(v.DEW_POINT, "consistency", above)
         if corrected.any():

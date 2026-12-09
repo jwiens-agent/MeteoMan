@@ -18,6 +18,7 @@ from meteoman.epw.model import (
     GroundTemperatureLayer,
     weekday_name,
 )
+from meteoman.timegrid import to_lst
 
 
 def local_fields(index: pd.DatetimeIndex, tz_offset_h: float) -> pd.DataFrame:
@@ -25,10 +26,8 @@ def local_fields(index: pd.DatetimeIndex, tz_offset_h: float) -> pd.DataFrame:
 
     Hour ``h`` of day ``d`` is the interval ending at ``d h:00`` local standard time, so the
     interval END minus one hour gives the (date, hour-1) the row belongs to.
-
-    Private stand-in for ``timegrid.epw_fields`` (T4, not yet merged); to be replaced by it.
     """
-    local = index.tz_convert(None) + pd.Timedelta(hours=tz_offset_h - 1)
+    local = to_lst(index, tz_offset_h) - pd.Timedelta(hours=1)
     return pd.DataFrame(
         {
             f.YEAR: local.year.to_numpy(),
