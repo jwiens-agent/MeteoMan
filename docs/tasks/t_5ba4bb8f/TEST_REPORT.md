@@ -29,4 +29,5 @@ Uncovered criteria: none.
 Handoff was accurate and followable. Its expected total 1592 matches the pre-tester count.
 
 ## Exact-head CI
-(see section below, filled after push)
+Round 0 head d804529: `ci` run 48422154504, success.
+Round 1 code head 0a5a91d: `ci` run 48425919029, job `ci` conclusion success. The head after it only changes this report; the tester records the final-head run in the Round 1 section.
