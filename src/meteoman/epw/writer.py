@@ -63,9 +63,9 @@ def _ground_line(layers: list[GroundTemperatureLayer]) -> str:
     for layer in layers:
         parts += [
             _trim(layer.depth_m, 2),
-            _trim(layer.conductivity, 3),
-            _trim(layer.density, 1),
-            _trim(layer.specific_heat, 1),
+            "" if layer.conductivity is None else _trim(layer.conductivity, 3),
+            "" if layer.density is None else _trim(layer.density, 1),
+            "" if layer.specific_heat is None else _trim(layer.specific_heat, 1),
             *(f"{t:.2f}" for t in layer.monthly_c),
         ]
     return ",".join(parts)

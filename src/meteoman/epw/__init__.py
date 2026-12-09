@@ -1,6 +1,7 @@
 """EPW weather files: data model and writer (the reader arrives with T6)."""
 
 from meteoman.epw.build import from_hourly
+from meteoman.epw.convert import to_hourly
 from meteoman.epw.model import (
     DataPeriod,
     EpwFile,
@@ -18,5 +19,6 @@ __all__ = [
     "GroundTemperatureLayer",
     "from_hourly",
     "sanitise",
+    "to_hourly",
     "write_epw",
 ]
