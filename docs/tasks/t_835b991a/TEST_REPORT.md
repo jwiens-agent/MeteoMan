@@ -55,3 +55,5 @@ Tests: `tests/unit/test_lst_tester_r1.py` (28 cases, all PASS). Commands:
 
 ## CI (exact head)
 Filled in below after the push.
+
+CI note: my first push (db29ab0) failed in CI only: `test_reverse_import_untouched` ran `git diff origin/main...HEAD`, and the CI checkout has no `origin/main` (git exit 128). That was a flaw in my test, not in the code. The test now skips when `origin/main` is unavailable; it still runs in the sandbox (PASS).
