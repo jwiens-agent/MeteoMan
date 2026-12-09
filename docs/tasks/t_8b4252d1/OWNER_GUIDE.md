@@ -12,6 +12,7 @@ Decisions you may want to know about (all documented in the module docstring):
 - **Eligibility (D23)** is a parameter. The default accepts only `OBSERVED` values. T24 can pass
   another set of flags or a rule function for uploaded EPW files; the policy itself is not decided here.
   An hour counts only if dry bulb, dew point, wind speed and pressure are all eligible and finite.
+  Wind direction is eligible on its own flag, and an hour whose direction is ineligible still counts for all other statistics.
 - **Heating percentile** is reported as the level (99.6), cooling as the exceedance (0.4).
 - **Band widening:** ±0.5 K (DB) or ±1000 J/kg (enthalpy), doubled up to 4 times while under 10 hours.
   The final band is in the CSV; `band_widenings` on the row says how many doublings.

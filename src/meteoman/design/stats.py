@@ -199,7 +199,8 @@ def pcwd(directions: np.ndarray, speeds: np.ndarray) -> float:
     Only hours with speed > 0.5 m/s count. Sectors are centred on multiples of 10
     (sector k covers 10k-5 <= d < 10k+5); the result is the sector centre, with
     north reported as 360 (0 means calm in EPW). Ties go to the lowest sector
-    (north first). NaN when no hour qualifies.
+    (north first). NaN when no hour qualifies. Wind direction is eligible on its own
+    flag, and an hour whose direction is ineligible still counts for all other statistics.
     """
     d = np.asarray(directions, dtype=float)
     s = np.asarray(speeds, dtype=float)
@@ -232,11 +233,13 @@ def _hour_table(
     ok = ok_mask[list(CORE_VARIABLES)].to_numpy(dtype=bool).all(axis=1)
     ok &= np.isfinite(vals.to_numpy()).all(axis=1)
     cols = {c: vals[c].to_numpy()[ok] for c in CORE_VARIABLES}
-    wdir = (
-        data.values[v.WIND_DIR].to_numpy(dtype=float)[ok]
-        if v.WIND_DIR in data.values.columns
-        else np.full(int(ok.sum()), np.nan)
-    )
+    # Direction votes only on its own eligibility flag; the hour itself stays in the pool.
+    if v.WIND_DIR in data.values.columns and v.WIND_DIR in ok_mask.columns:
+        wd_all = data.values[v.WIND_DIR].to_numpy(dtype=float)
+        wd_ok = ok_mask[v.WIND_DIR].to_numpy(dtype=bool)
+        wdir = np.where(wd_ok, wd_all, np.nan)[ok]
+    else:
+        wdir = np.full(int(ok.sum()), np.nan)
     # The hour covered by an interval ending at t: local time of (t - 1 h).
     idx = data.values.index[ok]
     local = idx.tz_convert("UTC").tz_localize(None) + pd.to_timedelta(tz_offset_h - 1.0, unit="h")
@@ -304,7 +307,8 @@ def compute_design_stats(
     filling); ``years`` restricts the years pooled (default: all in the data).
     Cooling percentiles are exceedance percentages, heating percentiles are
     levels (99.6 means the 0.4 % coldest value). Months with no eligible hours
-    produce no rows.
+    produce no rows. Wind direction is eligible on its own flag, and an hour whose
+    direction is ineligible still counts for all other statistics.
     """
     rule: Eligibility = (
         eligibility if callable(eligibility) else flags_eligibility(eligibility)  # type: ignore[arg-type]

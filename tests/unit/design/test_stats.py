@@ -461,3 +461,63 @@ def test_csv_round_trip_and_file(tmp_path):
     rows = list(csv.DictReader(io.StringIO(text)))
     assert rows[0]["wind_dir_deg"] == ""  # all calm: no PCWD, NaN is empty
     assert DesignStats().to_csv().strip() == SPEC_HEADER
+
+
+# --- wind direction eligibility (round 1) ---------------------------------------------
+
+
+def _mixed_direction_data():
+    """24 h; nine at 30 C with observed core values. Four have an observed direction of
+    90 degrees, five an interpolated direction of 270 degrees."""
+    db = np.r_[np.full(9, 30.0), np.full(15, 10.0)]
+    wd = np.r_[np.full(4, 90.0), np.full(5, 270.0), np.full(15, 90.0)]
+    data = make(db, wd=wd, ws=3.0)
+    data.flags.loc[data.flags.index[4:9], v.WIND_DIR] = np.uint8(Flag.INTERPOLATED)
+    return data
+
+
+def test_pcwd_votes_only_on_wind_dir_eligibility_through_public_api():
+    data = _mixed_direction_data()
+    default = only(compute_design_stats(data, 0.0), type="cooling", metric="DB", percentile=0.4)
+    wide = only(
+        compute_design_stats(data, 0.0, eligibility={Flag.OBSERVED, Flag.INTERPOLATED}),
+        type="cooling",
+        metric="DB",
+        percentile=0.4,
+    )
+    assert default.value == pytest.approx(30.0)
+    assert default.wind_dir_deg == 90.0
+    assert wide.wind_dir_deg == 270.0
+    assert default.n_coincident_hours == wide.n_coincident_hours == 9
+    assert default.n_hours == wide.n_hours == 24
+    assert default.wind_speed_ms == wide.wind_speed_ms == pytest.approx(3.0)
+
+
+def test_mask_without_wind_dir_column_gives_no_votes_but_keeps_other_stats():
+    data = _mixed_direction_data()
+    default = only(compute_design_stats(data, 0.0), type="cooling", metric="DB", percentile=0.4)
+
+    def core_only(d):
+        return OBSERVED_ONLY(d)[[v.DRY_BULB, v.DEW_POINT, v.WIND_SPEED, v.PRESSURE]]
+
+    r = only(
+        compute_design_stats(data, 0.0, eligibility=core_only),
+        type="cooling",
+        metric="DB",
+        percentile=0.4,
+    )
+    assert np.isnan(r.wind_dir_deg)
+    for f in (
+        "value",
+        "coincident_db_c",
+        "coincident_wb_c",
+        "coincident_dp_c",
+        "coincident_h_j_kg",
+        "wind_speed_ms",
+        "daily_range_k",
+        "band",
+        "n_coincident_hours",
+        "n_hours",
+    ):
+        a, b = getattr(r, f), getattr(default, f)
+        assert a == pytest.approx(b) or (np.isnan(a) and np.isnan(b)), f
