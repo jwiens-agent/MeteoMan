@@ -1,8 +1,12 @@
 """TMY3 month selection: FS pre-selection, mean/median ranking, persistence.
 
 Reference: Wilcox & Marion 2008, NREL/TP-581-43156 (TMY3 method, reusing the
-steps of Marion & Urban 1995, TMY2). Page numbers are not cited because the
-report was not available offline when this was written.
+steps of Marion & Urban 1995, TMY2): FS statistic eq. 1 p. 11, weights Table 2-1
+p. 13, persistence criteria section 2.2 p. 14 (runs of daily mean dry bulb above the
+pooled 67th and below the 33rd percentile, and of daily GHI and DNI below the 33rd
+percentile) and candidate exclusion section 2.3 p. 14: a candidate is dropped if it
+holds the longest run, if it has the unique maximum number of runs (a tie for the
+most runs excludes nobody), or if it has zero runs.
 """
 
 from __future__ import annotations
@@ -16,7 +20,7 @@ import pandas as pd
 from meteoman.tmy.fs import fs_statistic, weighted_sum
 from meteoman.tmy.method import INDEX_NAMES, InsufficientHistory, TmyConfig
 
-CRITERIA: tuple[str, ...] = ("db_hot", "db_cold", "ghi_low")
+CRITERIA: tuple[str, ...] = ("db_hot", "db_cold", "ghi_low", "dni_low")
 
 
 @dataclass(frozen=True)
@@ -81,18 +85,20 @@ def persistence_exclusions(
 ) -> dict[int, tuple[str, ...]]:
     """Reasons each candidate year is excluded by the persistence criteria.
 
-    For each criterion, among the candidates: the one(s) with the longest run
-    (only if that is > 0), the one(s) with the most runs (only if > 0) and any
-    with zero runs are excluded (PLAN §3.6; Wilcox & Marion 2008).
+    For each criterion, among the candidates (Wilcox & Marion 2008, section 2.3,
+    p. 14): the one(s) with the longest run (only if > 0), the single candidate with
+    strictly more runs than every other (none when several tie for the most, or when
+    the maximum is 0) and any with zero runs are excluded.
     """
     out: dict[int, list[str]] = {y: [] for y in runs}
     for c in CRITERIA:
         longest = max(r[c].longest for r in runs.values())
-        most = max(r[c].n_runs for r in runs.values())
+        counts = sorted((r[c].n_runs for r in runs.values()), reverse=True)
+        unique_most = counts[0] > 0 and (len(counts) == 1 or counts[0] > counts[1])
         for y, r in runs.items():
             if longest > 0 and r[c].longest == longest:
                 out[y].append(f"longest_run:{c}")
-            if most > 0 and r[c].n_runs == most:
+            if unique_most and r[c].n_runs == counts[0]:
                 out[y].append(f"most_runs:{c}")
             if r[c].n_runs == 0:
                 out[y].append(f"zero_runs:{c}")
@@ -151,6 +157,7 @@ def _select_month(month: int, frame: pd.DataFrame, config: TmyConfig) -> MonthSe
     hot = float(np.quantile(long_term["db_mean"], 0.67))
     cold = float(np.quantile(long_term["db_mean"], 0.33))
     ghi_lo = float(np.quantile(long_term["ghi"], 0.33))
+    dni_lo = float(np.quantile(long_term["dni"], 0.33))
     runs: dict[int, dict[str, RunStats]] = {}
     for y in pre:
         f = by_year[y]
@@ -159,6 +166,7 @@ def _select_month(month: int, frame: pd.DataFrame, config: TmyConfig) -> MonthSe
             "db_hot": run_stats((f["db_mean"] > hot).tolist(), dates),
             "db_cold": run_stats((f["db_mean"] < cold).tolist(), dates),
             "ghi_low": run_stats((f["ghi"] < ghi_lo).tolist(), dates),
+            "dni_low": run_stats((f["dni"] < dni_lo).tolist(), dates),
         }
     excl = persistence_exclusions(runs)
 

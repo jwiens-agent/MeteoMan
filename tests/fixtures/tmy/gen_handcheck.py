@@ -111,22 +111,25 @@ def main():
     hot = quantile(pooled["db_mean"], 0.67)
     cold = quantile(pooled["db_mean"], 0.33)
     lo = quantile(pooled["ghi"], 0.33)
+    dlo = quantile(pooled["dni"], 0.33)
     st = {}
     for y in pre:
         st[y] = {
             "db_hot": runs([x > hot for x in years[y]["db_mean"]]),
             "db_cold": runs([x < cold for x in years[y]["db_mean"]]),
             "ghi_low": runs([x < lo for x in years[y]["ghi"]]),
+            "dni_low": runs([x < dlo for x in years[y]["dni"]]),
         }
     excl = {y: [] for y in pre}
-    for c in ("db_hot", "db_cold", "ghi_low"):
+    for c in ("db_hot", "db_cold", "ghi_low", "dni_low"):
         mx_l = max(st[y][c][1] for y in pre)
-        mx_n = max(st[y][c][0] for y in pre)
+        ns = sorted((st[y][c][0] for y in pre), reverse=True)
+        mx_n = ns[0] if ns[0] > 0 and ns[0] > ns[1] else None  # unique maximum only
         for y in pre:
             n, longest = st[y][c]
             if mx_l > 0 and longest == mx_l:
                 excl[y].append(f"longest_run:{c}")
-            if mx_n > 0 and n == mx_n:
+            if mx_n is not None and n == mx_n:
                 excl[y].append(f"most_runs:{c}")
             if n == 0:
                 excl[y].append(f"zero_runs:{c}")

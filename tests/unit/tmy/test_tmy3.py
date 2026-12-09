@@ -119,7 +119,7 @@ def test_protocol_conformance():
 
 def _base() -> dict[int, dict[str, RunStats]]:
     # four candidates with distinct run counts and lengths (year y: y+1 runs, longest y+1)
-    crit = ("db_hot", "db_cold", "ghi_low")
+    crit = ("db_hot", "db_cold", "ghi_low", "dni_low")
     return {y: dict.fromkeys(crit, RunStats(y + 1, y + 1)) for y in range(4)}
 
 
@@ -151,10 +151,59 @@ def test_persistence_excludes_zero_runs():
 
 
 def test_persistence_all_zero_runs_not_longest():
-    r = {y: dict.fromkeys(("db_hot", "db_cold", "ghi_low"), RunStats(0, 0)) for y in range(2)}
+    r = {
+        y: dict.fromkeys(("db_hot", "db_cold", "ghi_low", "dni_low"), RunStats(0, 0))
+        for y in range(2)
+    }
     ex = persistence_exclusions(r)
     assert all(not any(s.startswith(("longest", "most")) for s in e) for e in ex.values())
-    assert all(len(e) == 3 for e in ex.values())
+    assert all(len(e) == 4 for e in ex.values())
+
+
+def test_persistence_most_runs_tie_excludes_nobody_on_that_ground():
+    # architect probe: runs (3, 3, 1); the third candidate holds the longest run
+    r = _base()
+    del r[3]
+    r[0]["db_hot"] = RunStats(3, 1)
+    r[1]["db_hot"] = RunStats(3, 1)
+    r[2]["db_hot"] = RunStats(1, 5)
+    ex = persistence_exclusions(r)
+    assert not any("most_runs:db_hot" in ex[y] for y in r)
+    assert "longest_run:db_hot" in ex[2]
+
+
+def test_persistence_most_runs_unique_maximum_excluded():
+    r = _base()
+    r[0]["dni_low"] = RunStats(7, 1)
+    r[1]["dni_low"] = RunStats(3, 1)
+    r[2]["dni_low"] = RunStats(3, 1)
+    r[3]["dni_low"] = RunStats(1, 1)
+    ex = persistence_exclusions(r)
+    assert [y for y in r if "most_runs:dni_low" in ex[y]] == [0]
+
+
+def test_dni_low_persistence_alone_changes_chosen_year(monkeypatch):
+    # Known answer (random.Random(8) history, 8 years x 30 June days): without the
+    # dni_low criterion year 2000 is chosen; with it 2000 is excluded for its DNI runs
+    # and 2005 is chosen. The other three criteria do not exclude 2000.
+    import random
+
+    from meteoman.tmy import tmy3
+
+    rng = random.Random(8)
+    frames = []
+    for y in range(2000, 2008):
+        d = {k: [round(rng.gauss(10, 4), 1) for _ in range(30)] for k in INDEX_NAMES}
+        frames.append(pd.DataFrame(d, index=pd.date_range(f"{y}-06-01", periods=30)))
+    hist = pd.concat(frames)
+    full = Tmy3Method().select_month(hist, 6, TmyConfig())
+    monkeypatch.setattr(tmy3, "CRITERIA", ("db_hot", "db_cold", "ghi_low"))
+    without = Tmy3Method().select_month(hist, 6, TmyConfig())
+    assert without.chosen_year == 2000 and not without.fallback
+    assert full.chosen_year == 2005 and not full.fallback
+    by = {c.year: c for c in full.candidates}
+    assert any(e.endswith(":dni_low") for e in by[2000].exclusions)
+    assert not any(not e.endswith(":dni_low") for e in by[2000].exclusions)
 
 
 def test_run_stats_counts_consecutive_days_only():
@@ -291,7 +340,8 @@ def test_invalid_n_candidates():
 
 
 def test_daily_indices_lst_days_and_totals():
-    idx = pd.date_range("2020-06-01 00:00", periods=48, freq="h", tz="UTC")
+    # interval-END instants: 01:00 Jun 1 .. 00:00 Jun 3 UTC is two complete days
+    idx = pd.date_range("2020-06-01 01:00", periods=48, freq="h", tz="UTC")
     vals = pd.DataFrame(
         {
             v.DRY_BULB: np.arange(48.0),
@@ -311,3 +361,30 @@ def test_daily_indices_lst_days_and_totals():
     d6 = daily_indices(vals, tz_offset_h=-6)
     assert list(d6.index) == [pd.Timestamp("2020-06-01")]
     assert list(d.columns) == list(INDEX_NAMES)
+
+
+@pytest.mark.parametrize("tz", [0.0, 4.5, -6.0])
+def test_daily_indices_hour_24_belongs_to_earlier_day(tz):
+    # Two complete interval-ending days in local standard time: 01:00 LST day 1 to
+    # 00:00 LST day 3. The interval ending 00:00 LST is hour 24 of the previous day.
+    lst = pd.date_range("2023-06-01 01:00", periods=48, freq="h")
+    utc = (lst - pd.Timedelta(hours=tz)).tz_localize("UTC")
+    ghi = np.ones(48)
+    ghi[23] = 1000.0  # ends 00:00 Jun 2 LST: hour 24 of Jun 1
+    ghi[47] = 2000.0  # ends 00:00 Jun 3 LST: hour 24 of Jun 2
+    vals = pd.DataFrame(
+        {
+            v.DRY_BULB: np.arange(48.0),
+            v.DEW_POINT: np.arange(48.0),
+            v.WIND_SPEED: np.ones(48),
+            v.GHI: ghi,
+            v.DNI: ghi,
+        },
+        index=utc,
+    )
+    d = daily_indices(vals, tz_offset_h=tz)
+    assert list(d.index) == [pd.Timestamp("2023-06-01"), pd.Timestamp("2023-06-02")]
+    assert d.loc["2023-06-01", "ghi"] == 23 + 1000.0
+    assert d.loc["2023-06-02", "ghi"] == 23 + 2000.0
+    assert d.loc["2023-06-01", "db_max"] == 23  # hour 24 sits with Jun 1
+    assert d.loc["2023-06-02", "db_min"] == 24

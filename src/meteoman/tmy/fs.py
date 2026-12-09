@@ -1,7 +1,7 @@
 """Daily indices, empirical CDFs, Finkelstein-Schafer statistic and weighted sum.
 
-Reference: Wilcox & Marion 2008, NREL/TP-581-43156, the FS and weighting sections and
-Table 2 (page numbers not verified offline); the FS statistic is from
+Reference: Wilcox & Marion 2008, NREL/TP-581-43156: the FS statistic (eq. 1, p. 11),
+the daily indices and weights (Table 2-1, p. 13). The FS statistic is from
 Finkelstein & Schafer 1971 as used by Marion & Urban 1995 (TMY2).
 """
 
@@ -19,13 +19,15 @@ from meteoman.tmy.method import INDEX_NAMES
 def daily_indices(values: pd.DataFrame, tz_offset_h: float) -> pd.DataFrame:
     """Daily indices per local standard-time day from hourly values.
 
-    ``values`` has a UTC DatetimeIndex and the core variable columns. Days with
-    fewer than 24 hours are dropped. Returns a frame indexed by naive dates.
-    (Wilcox & Marion 2008, Table 2: the daily indices.)
+    ``values`` has a UTC DatetimeIndex of interval-END instants and the core variable
+    columns. The interval ending 00:00 LST is hour 24 of the previous day, so days are
+    grouped by ``(lst_index - 1 h).normalize()``, the rule of ``timegrid.epw_fields``.
+    Days with fewer than 24 hours are dropped. Returns a frame indexed by naive dates.
+    (Wilcox & Marion 2008, Table 2-1, p. 13: the daily indices.)
     """
     lst = values.copy()
     lst.index = (values.index + pd.Timedelta(hours=tz_offset_h)).tz_localize(None)
-    day = lst.index.normalize()
+    day = (lst.index - pd.Timedelta(hours=1)).normalize()
     g = lst.groupby(day)
     n = g[v.DRY_BULB].count()
     out = pd.DataFrame(
@@ -58,7 +60,7 @@ def ecdf(sample: Sequence[float] | np.ndarray, x: float | np.ndarray) -> np.ndar
 def fs_statistic(candidate: Sequence[float], long_term: Sequence[float]) -> float:
     """FS = mean over the candidate's days of |CDF_cand(x_i) - CDF_long(x_i)|.
 
-    Finkelstein-Schafer statistic (Wilcox & Marion 2008, FS definition). 0 for
+    Finkelstein-Schafer statistic (Wilcox & Marion 2008, eq. 1, p. 11). 0 for
     identical distributions. Distributions with disjoint supports (every candidate
     day below the smallest, or above the largest, long-term value) are defined to
     have FS = 1, the maximum: the literal formula would give (n+1)/2n, (n-1)/2n or
@@ -74,5 +76,5 @@ def fs_statistic(candidate: Sequence[float], long_term: Sequence[float]) -> floa
 
 
 def weighted_sum(fs: Mapping[str, float], weights: Mapping[str, float]) -> float:
-    """WS = sum of weight * FS over the daily indices (Wilcox & Marion 2008, weighted sum)."""
+    """WS = sum of weight * FS over the daily indices (Wilcox & Marion 2008, Table 2-1, p. 13)."""
     return float(sum(weights[k] * fs[k] for k in INDEX_NAMES))

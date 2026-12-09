@@ -62,6 +62,7 @@ def oracle(per_year, weights):
     rm, rd = rk(dm), rk(dd)
     ranked = sorted(pre, key=lambda y: (rm[y] + rd[y], ws[y], y))
     hot, cold, lo = quant(lt["db_mean"], 0.67), quant(lt["db_mean"], 0.33), quant(lt["ghi"], 0.33)
+    dlo = quant(lt["dni"], 0.33)
     r = {}
     for y in pre:
         d = per_year[y]
@@ -69,10 +70,12 @@ def oracle(per_year, weights):
             "hot": runs([v > hot for v in d["db_mean"]]),
             "cold": runs([v < cold for v in d["db_mean"]]),
             "ghi": runs([v < lo for v in d["ghi"]]),
+            "dni": runs([v < dlo for v in d["dni"]]),
         }
     excl = {y: set() for y in pre}
-    for c in ("hot", "cold", "ghi"):
-        most = max(r[y][c][0] for y in pre)
+    for c in ("hot", "cold", "ghi", "dni"):
+        ns = sorted((r[y][c][0] for y in pre), reverse=True)
+        most = ns[0] if ns[0] > 0 and (len(ns) == 1 or ns[0] > ns[1]) else None  # unique max
         longest = max(r[y][c][1] for y in pre)
         for y in pre:
             if r[y][c][0] == 0 or r[y][c][0] == most or r[y][c][1] == longest:
