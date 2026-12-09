@@ -15,3 +15,5 @@
 **Also found:** PLAN.md §2.2 cites the wrong ERA5 DOI for the time-series dataset (doc §3 item 4).
 
 **Limits:** the current official NCEI Res. 40 page and the CDS dataset web page could not be read directly; those points are marked unverified in the document.
+
+Kanban card: t_24ced613
