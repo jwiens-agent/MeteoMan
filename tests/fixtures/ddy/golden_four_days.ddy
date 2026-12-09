@@ -1,0 +1,129 @@
+! Design days written by MeteoMan.
+! Location: Chicago Ohare Intl Ap; 4 design days.
+! Format: EnergyPlus IDF (Site:Location, SizingPeriod:DesignDay).
+Site:Location,
+    Chicago Ohare Intl Ap,                      !- Name
+    41.98,                                      !- Latitude {deg}
+    -87.92,                                     !- Longitude {deg}
+    -6.0,                                       !- Time Zone {hr}
+    201.8;                                      !- Elevation {m}
+
+SizingPeriod:DesignDay,
+    MeteoMan Jul Cooling DB 0.4% MCWB,          !- Name
+    7,                                          !- Month
+    21,                                         !- Day of Month
+    SummerDesignDay,                            !- Day Type
+    33.3,                                       !- Maximum Dry-Bulb Temperature {C}
+    10.2,                                       !- Daily Dry-Bulb Temperature Range {deltaC}
+    DefaultMultipliers,                         !- Dry-Bulb Temperature Range Modifier Type
+    ,                                           !- Dry-Bulb Temperature Range Modifier Day Schedule Name
+    WetBulb,                                    !- Humidity Condition Type
+    23.8,                                       !- Wetbulb or DewPoint at Maximum Dry-Bulb {C}
+    ,                                           !- Humidity Condition Day Schedule Name
+    ,                                           !- Humidity Ratio at Maximum Dry-Bulb {kgWater/kgDryAir}
+    ,                                           !- Enthalpy at Maximum Dry-Bulb {J/kg}
+    ,                                           !- Daily Wet-Bulb Temperature Range {deltaC}
+    98900.0,                                    !- Barometric Pressure {Pa}
+    4.6,                                        !- Wind Speed {m/s}
+    230.0,                                      !- Wind Direction {deg}
+    No,                                         !- Rain Indicator
+    No,                                         !- Snow Indicator
+    No,                                         !- Daylight Saving Time Indicator
+    ASHRAEClearSky,                             !- Solar Model Indicator
+    ,                                           !- Beam Solar Day Schedule Name
+    ,                                           !- Diffuse Solar Day Schedule Name
+    ,                                           !- ASHRAE Clear Sky Optical Depth for Beam Irradiance (taub) {dimensionless}
+    ,                                           !- ASHRAE Clear Sky Optical Depth for Diffuse Irradiance (taud) {dimensionless}
+    1.0,                                        !- Sky Clearness
+    ,                                           !- Maximum Number Warmup Days
+    ;                                           !- Begin Environment Reset Mode
+
+SizingPeriod:DesignDay,
+    MeteoMan Jul Cooling Enthalpy 0.4% MCDB,    !- Name
+    7,                                          !- Month
+    21,                                         !- Day of Month
+    SummerDesignDay,                            !- Day Type
+    30.5,                                       !- Maximum Dry-Bulb Temperature {C}
+    9.1,                                        !- Daily Dry-Bulb Temperature Range {deltaC}
+    DefaultMultipliers,                         !- Dry-Bulb Temperature Range Modifier Type
+    ,                                           !- Dry-Bulb Temperature Range Modifier Day Schedule Name
+    Enthalpy,                                   !- Humidity Condition Type
+    ,                                           !- Wetbulb or DewPoint at Maximum Dry-Bulb {C}
+    ,                                           !- Humidity Condition Day Schedule Name
+    ,                                           !- Humidity Ratio at Maximum Dry-Bulb {kgWater/kgDryAir}
+    78500.0,                                    !- Enthalpy at Maximum Dry-Bulb {J/kg}
+    ,                                           !- Daily Wet-Bulb Temperature Range {deltaC}
+    98900.0,                                    !- Barometric Pressure {Pa}
+    3.9,                                        !- Wind Speed {m/s}
+    210.0,                                      !- Wind Direction {deg}
+    No,                                         !- Rain Indicator
+    No,                                         !- Snow Indicator
+    No,                                         !- Daylight Saving Time Indicator
+    ASHRAEClearSky,                             !- Solar Model Indicator
+    ,                                           !- Beam Solar Day Schedule Name
+    ,                                           !- Diffuse Solar Day Schedule Name
+    ,                                           !- ASHRAE Clear Sky Optical Depth for Beam Irradiance (taub) {dimensionless}
+    ,                                           !- ASHRAE Clear Sky Optical Depth for Diffuse Irradiance (taud) {dimensionless}
+    1.0,                                        !- Sky Clearness
+    ,                                           !- Maximum Number Warmup Days
+    ;                                           !- Begin Environment Reset Mode
+
+SizingPeriod:DesignDay,
+    MeteoMan Jan Heating DB 99.6% MCWB,         !- Name
+    1,                                          !- Month
+    21,                                         !- Day of Month
+    WinterDesignDay,                            !- Day Type
+    -12.2,                                      !- Maximum Dry-Bulb Temperature {C}
+    8.4,                                        !- Daily Dry-Bulb Temperature Range {deltaC}
+    DefaultMultipliers,                         !- Dry-Bulb Temperature Range Modifier Type
+    ,                                           !- Dry-Bulb Temperature Range Modifier Day Schedule Name
+    WetBulb,                                    !- Humidity Condition Type
+    -13.5,                                      !- Wetbulb or DewPoint at Maximum Dry-Bulb {C}
+    ,                                           !- Humidity Condition Day Schedule Name
+    ,                                           !- Humidity Ratio at Maximum Dry-Bulb {kgWater/kgDryAir}
+    ,                                           !- Enthalpy at Maximum Dry-Bulb {J/kg}
+    ,                                           !- Daily Wet-Bulb Temperature Range {deltaC}
+    98900.0,                                    !- Barometric Pressure {Pa}
+    4.1,                                        !- Wind Speed {m/s}
+    270.0,                                      !- Wind Direction {deg}
+    No,                                         !- Rain Indicator
+    No,                                         !- Snow Indicator
+    No,                                         !- Daylight Saving Time Indicator
+    ASHRAEClearSky,                             !- Solar Model Indicator
+    ,                                           !- Beam Solar Day Schedule Name
+    ,                                           !- Diffuse Solar Day Schedule Name
+    ,                                           !- ASHRAE Clear Sky Optical Depth for Beam Irradiance (taub) {dimensionless}
+    ,                                           !- ASHRAE Clear Sky Optical Depth for Diffuse Irradiance (taud) {dimensionless}
+    0.0,                                        !- Sky Clearness
+    ,                                           !- Maximum Number Warmup Days
+    ;                                           !- Begin Environment Reset Mode
+
+SizingPeriod:DesignDay,
+    MeteoMan Jan Heating Enthalpy 99.6% MCDB,   !- Name
+    1,                                          !- Month
+    21,                                         !- Day of Month
+    WinterDesignDay,                            !- Day Type
+    -13.7,                                      !- Maximum Dry-Bulb Temperature {C}
+    8.4,                                        !- Daily Dry-Bulb Temperature Range {deltaC}
+    DefaultMultipliers,                         !- Dry-Bulb Temperature Range Modifier Type
+    ,                                           !- Dry-Bulb Temperature Range Modifier Day Schedule Name
+    Enthalpy,                                   !- Humidity Condition Type
+    ,                                           !- Wetbulb or DewPoint at Maximum Dry-Bulb {C}
+    ,                                           !- Humidity Condition Day Schedule Name
+    ,                                           !- Humidity Ratio at Maximum Dry-Bulb {kgWater/kgDryAir}
+    -9650.0,                                    !- Enthalpy at Maximum Dry-Bulb {J/kg}
+    ,                                           !- Daily Wet-Bulb Temperature Range {deltaC}
+    98900.0,                                    !- Barometric Pressure {Pa}
+    4.3,                                        !- Wind Speed {m/s}
+    280.0,                                      !- Wind Direction {deg}
+    No,                                         !- Rain Indicator
+    No,                                         !- Snow Indicator
+    No,                                         !- Daylight Saving Time Indicator
+    ASHRAEClearSky,                             !- Solar Model Indicator
+    ,                                           !- Beam Solar Day Schedule Name
+    ,                                           !- Diffuse Solar Day Schedule Name
+    ,                                           !- ASHRAE Clear Sky Optical Depth for Beam Irradiance (taub) {dimensionless}
+    ,                                           !- ASHRAE Clear Sky Optical Depth for Diffuse Irradiance (taud) {dimensionless}
+    0.0,                                        !- Sky Clearness
+    ,                                           !- Maximum Number Warmup Days
+    ;                                           !- Begin Environment Reset Mode
