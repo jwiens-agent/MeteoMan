@@ -101,7 +101,7 @@ MeteoMan is a web tool that downloads public weather data, cleans it, and produc
   - Plain clear sky is the owner's v1 decision. Fitting ASHRAE tau coefficients is out of scope (§8).
 - D5. Output is a DDY file of `Site:Location` plus one `SizingPeriod:DesignDay` per month × type × percentile:
   - Day type is SummerDesignDay or WinterDesignDay, with the month's representative day of month (21st).
-  - Humidity condition type is WetBulb for DB days and Enthalpy for enthalpy days.
+  - Humidity condition type is WetBulb for DB days. Enthalpy days use type Enthalpy where EnergyPlus accepts the value (0 to 130000 J/kg). Outside that range, the day is written with the equivalent HumidityRatio = W(max DB, h), plus a DDY comment line that gives the original enthalpy. EnergyPlus simulates the same air state either way. The object name and the CSV value keep the enthalpy. Values are never clamped and days are never skipped (owner decision, option A, 2026-12-09).
   - Object names state month, type and percentile, for example `MeteoMan Jul Cooling DB 0.4% MCWB`.
 - D6. The DDY must pass EnergyPlus input processing (see AC4).
 - D7. The design-day statistics (percentile values, coincident values, number of years and hours used) are also exported as CSV for traceability.
