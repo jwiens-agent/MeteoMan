@@ -23,3 +23,5 @@ All covered and passing: round trip on goldens; TMYx-layout fixture typical with
 
 ## CI results on the exact head
 Filled in below after the push.
+
+Head c5835b7 (= PR headRefOid): run 48204200052, job `ci` conclusion success. Previous head 9dc9e21: run 48203806683 success.
