@@ -45,15 +45,15 @@ Tests: `tests/unit/test_lst_tester_r1.py` (28 cases, all PASS). Commands:
 | OWNER_GUIDE: no suite count, no "integer", says EPW-to-UTC import, fractional offsets, out of scope | PASS |
 | `epw/convert.py` unchanged vs origin/main | PASS |
 | Earlier round LST checks (`test_lst_tester.py`, 9 cases) | PASS |
-| Mutation: `_BAND_TOL_K = 0.0` | 7 of my +0.5 spot cases fail (as intended); restored |
+| Mutation: `_BAND_TOL_K = 0.0` (tolerance removed) | both the 0.1 K sweep and the 7 spot cases fail (as intended); restored |
 | Full gate: ruff check, ruff format --check, check_licenses.py, `uv run pytest -q` | PASS: 1462 passed |
 
 ## Notes
 - The task asked for a sweep to 60.0 °C. DP = DB+0.5 exceeds the 35 °C dew-point range limit above DB 34.5, so range QC would fail them for a different reason; the sweep stops at 34.4 (same as the developer's). Negative end is -60.0 as asked. Not a defect.
-- The wide sweep passes with the tolerance at 0.0 (only some decimal values round badly in a long run), so the single-value spot cases are the sharper regression; both are kept.
+- With the tolerance removed, both the wide sweep and the single-value spot cases fail; both are kept.
 - Ground month-bucketing regression was added by the developer (exists in the diff); I did not duplicate it.
 
 ## CI (exact head)
-Filled in below after the push.
+Run 48402122868 (success).
 
 CI note: my first push (db29ab0) failed in CI only: `test_reverse_import_untouched` ran `git diff origin/main...HEAD`, and the CI checkout has no `origin/main` (git exit 128). That was a flaw in my test, not in the code. The test now skips when `origin/main` is unavailable; it still runs in the sandbox (PASS).
