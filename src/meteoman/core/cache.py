@@ -14,6 +14,7 @@ import json
 import os
 import re
 import tempfile
+import zlib
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -62,7 +63,7 @@ class RawCache:
         try:
             meta = json.loads(meta_path.read_text(encoding="utf-8"))
             payload = gzip.decompress(gz_path.read_bytes())
-        except (OSError, ValueError, EOFError):  # missing, unreadable, bad JSON/gzip
+        except (OSError, ValueError, EOFError, zlib.error):  # missing, unreadable, bad JSON/gzip
             return None
         if not isinstance(meta, dict):
             return None
@@ -86,7 +87,10 @@ class RawCache:
         ``retrieved_utc`` defaults to now.
         """
         gz_path, meta_path = self._paths(source, key, year)
-        gz_path.parent.mkdir(parents=True, exist_ok=True)  # below the existing root only
+        if not self.root.is_dir():  # never recreate the root (PLAN §1, §4)
+            raise DataDirMissing(self.root)
+        for d in (gz_path.parent.parent, gz_path.parent):  # one level at a time
+            d.mkdir(exist_ok=True)
         sidecar = {"url": None, "retrieved_utc": datetime.now(UTC).isoformat(), **meta}
         sidecar["sha256"] = hashlib.sha256(payload).hexdigest()
         sidecar["size_bytes"] = len(payload)

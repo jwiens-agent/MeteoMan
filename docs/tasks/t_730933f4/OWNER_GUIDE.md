@@ -38,12 +38,13 @@ there is no `/tmp/nope`.
 7. `tests/unit/core/`: tests for each.
 
 ## Decisions beyond the plan text (for the architect)
-- `HourlyData.fill_counts(tz_offset_h=0.0)` takes the site offset, because `HourlyData` has no site;
+- `HourlyData.fill_counts(tz_offset_h)` takes the site offset, because `HourlyData` has no site;
   a value counts in the month of the hour it covers (interval end minus one hour, local standard time).
   Returns a long table `variable, year, month, flag, count`.
 - `HourlyData` validates that the index is UTC and the three frames line up (plan gave no checks).
 - `RawCache` also has `years()`, `keys()`, `sidecar()`; `get` returns `None` for a corrupt entry
-  (sha256 mismatch, bad gzip or sidecar). `max_age_for_year()` implements D10 for adapters.
+  (sha256 mismatch, bad or corrupt gzip, bad sidecar): a cache miss. `put` raises
+  `DataDirMissing` if the root is gone and never recreates it (only `<source>/<key>` below it). `max_age_for_year()` implements D10 for adapters.
 - Cache names (source, key) must match `[A-Za-z0-9+-][A-Za-z0-9._=+@,-]*` with no `..`.
 - `Settings` is a frozen dataclass; `ensure_dirs()` creates `cache/` and `jobs/` one level deep.
   `CDSAPI_KEY` is kept out of `repr`.

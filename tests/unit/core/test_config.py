@@ -140,3 +140,15 @@ def test_ensure_dirs_fails_if_root_vanished(tmp_path):
     with pytest.raises(DataDirMissing):
         s.ensure_dirs()
     assert not root.exists()
+
+
+def test_relative_cache_and_jobs_dirs_resolved_against_cwd(tmp_path):
+    (tmp_path / "data").mkdir()
+    env = {
+        "METEOMAN_DATA_DIR": "data",
+        "METEOMAN_CACHE_DIR": "c/raw",
+        "METEOMAN_JOBS_DIR": "j",
+    }
+    s = Settings.from_env(env, cwd=tmp_path)
+    assert s.cache_dir == tmp_path / "c" / "raw"
+    assert s.jobs_dir == tmp_path / "j"

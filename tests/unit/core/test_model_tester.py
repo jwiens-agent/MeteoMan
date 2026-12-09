@@ -15,7 +15,7 @@ def test_fill_counts_hand_built() -> None:
     hd = HourlyData.empty(grid, (v.DRY_BULB, v.GHI))
     hd.flags[v.DRY_BULB] = [0, 0, 2]
     hd.flags[v.GHI] = [9, 9, 9]
-    df = hd.fill_counts()
+    df = hd.fill_counts(0.0)
     got = {(r.variable, r.year, r.month, r.flag): r.count for r in df.itertuples()}
     assert got == {
         (v.DRY_BULB, 2023, 2, 0): 2,

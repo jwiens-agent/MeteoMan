@@ -77,6 +77,10 @@ class Settings:
 
         cache_dir = _opt_path(env, "METEOMAN_CACHE_DIR") or data_dir / "cache"
         jobs_dir = _opt_path(env, "METEOMAN_JOBS_DIR") or data_dir / "jobs"
+        if not cache_dir.is_absolute():
+            cache_dir = base / cache_dir
+        if not jobs_dir.is_absolute():
+            jobs_dir = base / jobs_dir
         return cls(
             data_dir=data_dir,
             cache_dir=cache_dir,

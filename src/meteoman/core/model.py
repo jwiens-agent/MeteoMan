@@ -78,13 +78,13 @@ class HourlyData:
             qc_failed=pd.DataFrame(np.zeros(shape, dtype=bool), index=grid, columns=cols),
         )
 
-    def fill_counts(self, tz_offset_h: float = 0.0) -> pd.DataFrame:
+    def fill_counts(self, tz_offset_h: float) -> pd.DataFrame:
         """Count values per variable x (year, month) x flag.
 
         A value belongs to the (year, month) of the hour it covers, in local standard time:
         the interval END shifted by ``tz_offset_h`` and back one hour, so hour 24 of the last
-        day of a month counts in that month (EPW convention). Pass the site's ``tz_offset_h``;
-        the default 0 gives UTC months.
+        day of a month counts in that month (EPW convention). ``tz_offset_h`` is required
+        (pass the site's offset; 0.0 gives UTC months).
 
         Returns a long DataFrame with columns ``variable, year, month, flag, count`` (flag is the
         integer code), sorted by those keys and containing only combinations that occur.

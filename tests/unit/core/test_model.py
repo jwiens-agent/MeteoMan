@@ -77,7 +77,7 @@ def test_fill_counts_hand_built_example():
         dtype=np.uint8,
     )
     # GHI stays MISSING everywhere.
-    c = hd.fill_counts()
+    c = hd.fill_counts(0.0)
     assert list(c.columns) == ["variable", "year", "month", "flag", "count"]
     got = {(r.variable, r.year, r.month, r.flag): r.count for r in c.itertuples()}
     # Interval ending 00:00 on Feb 1 covers 23:00-24:00 of Jan 31 -> January.
@@ -99,7 +99,7 @@ def test_fill_counts_uses_lst_months_and_year_boundary():
     hd.flags[v.DRY_BULB] = np.uint8(Flag.OBSERVED)
     got = {(r.year, r.month): r.count for r in hd.fill_counts(tz_offset_h=-6).itertuples()}
     assert got == {(2022, 12): 2, (2023, 1): 1}
-    got_utc = {(r.year, r.month): r.count for r in hd.fill_counts().itertuples()}
+    got_utc = {(r.year, r.month): r.count for r in hd.fill_counts(0.0).itertuples()}
     assert got_utc == {(2023, 1): 3}
 
 
@@ -113,14 +113,14 @@ def test_fill_counts_fractional_offset():
 
 def test_fill_counts_empty():
     hd = HourlyData.empty(_grid(periods=0), (v.DRY_BULB,))
-    c = hd.fill_counts()
+    c = hd.fill_counts(0.0)
     assert len(c) == 0 and list(c.columns) == ["variable", "year", "month", "flag", "count"]
 
 
 def test_fill_counts_full_year_totals():
     grid = pd.date_range("2023-01-01 01:00", "2024-01-01 00:00", freq="h", tz="UTC")
     hd = HourlyData.empty(grid, (v.DRY_BULB,))
-    c = hd.fill_counts()
+    c = hd.fill_counts(0.0)
     assert c["count"].sum() == 8760
     assert set(c["month"]) == set(range(1, 13)) and set(c["year"]) == {2023}
     assert c.set_index("month")["count"].loc[2] == 28 * 24

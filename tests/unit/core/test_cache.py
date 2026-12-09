@@ -148,3 +148,23 @@ def test_max_age_for_year_d10():
     end = datetime(2026, 1, 1, tzinfo=UTC)
     assert max_age_for_year(2025, end + timedelta(days=90)) == timedelta(hours=24)
     assert max_age_for_year(2025, end + timedelta(days=91)) is None
+
+
+def test_put_never_recreates_missing_root(tmp_path):
+    root = tmp_path / "cache"
+    root.mkdir()
+    c = RawCache(root)
+    root.rmdir()
+    with pytest.raises(DataDirMissing):
+        c.put("s", "k", 2020, b"data", {})
+    assert not root.exists()
+
+
+def test_corrupt_deflate_body_is_a_miss(cache):
+    cache.put("s", "k", 2020, b"hello world " * 200, {})
+    gz = cache.root / "s" / "k" / "2020.gz"
+    raw = bytearray(gz.read_bytes())
+    for i in range(14, 24):  # inside the deflate stream, past the 10-byte gzip header
+        raw[i] ^= 0xFF
+    gz.write_bytes(bytes(raw))
+    assert cache.get("s", "k", 2020, None) is None
