@@ -30,4 +30,5 @@ All T4 acceptance items and the card's extra checks (nine offsets, 8760/8784, fi
 Handoff was clear and accurate. Fresh `.venv` deletion was blocked by the sandbox, so a second venv in the worktree was used (not committed).
 
 ## Exact-head CI results
-See the final section appended after the push (filled in below).
+Head 82ea10a (developer 3a9c1de + tester test file + this report): CI run 48196733870, job `ci` conclusion success, 415 passed, 1 warning, lint clean.
+The commit that adds this section is docs-only; its own CI run is quoted in the PR body Verification section and the card summary.
