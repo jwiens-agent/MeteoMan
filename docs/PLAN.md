@@ -207,7 +207,7 @@ The time-series dataset is the only option fast enough for an interactive tool. 
 - Request: one point (`location: {latitude, longitude}`), one UTC calendar year (`date: "YYYY-01-01/YYYY-12-31"`), `data_format: csv`. T13 copies the exact request body from the dataset's download form and pins it in a test. Requests are made **sequentially** (CDS policy; parallel or invalid requests can get the account suspended).
 - Conventions: instantaneous variables at the valid time; accumulations (`ssrd`, `tp`) over the hour **ending** at the valid time (J/m² → Wh/m² by /3600; m → mm by ×1000).
 - Credentials: `CDSAPI_URL` (default `https://cds.climate.copernicus.eu/api`) and `CDSAPI_KEY` environment variables, read by `cdsapi`. Never a file in the repo.
-- Licence: the dataset page states CC-BY 4.0 (the spec's "Copernicus licence"; both allow any lawful use with attribution). Attribution: "Contains modified Copernicus Climate Change Service information [year range]" + Hersbach et al., ERA5, doi:10.24381/cds.adbb2d47.
+- Licence: the dataset page states CC-BY 4.0 (the spec's "Copernicus licence"; both allow any lawful use with attribution). Attribution: "Contains modified Copernicus Climate Change Service information [year range]" + Hersbach et al., ERA5, doi:10.24381/1cf1ad76.
 - Fallback if the time-series entry is withdrawn: implement a second `Era5ClassicAdapter` against `reanalysis-era5-single-levels` (small area, netCDF) behind the same interface (risk R1).
 
 ### 2.3 NASA POWER (solar)
