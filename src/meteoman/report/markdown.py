@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 
 from meteoman.report.codes import human_message
@@ -16,7 +17,24 @@ _PRODUCTS = {
 }
 
 
+def _scalar(v: object) -> str:
+    """Scalars as plain text, lists and objects as compact JSON."""
+    if isinstance(v, (list, dict)):
+        return json.dumps(v, sort_keys=True, ensure_ascii=False)
+    if v is None:
+        return "null"
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    return str(v)
+
+
+def _cell(text: str) -> str:
+    """Make text safe for one table cell: escape pipes, collapse newlines."""
+    return " ".join(text.split()).replace("|", "\\|")
+
+
 def _table(header: list[str], rows: list[list[str]]) -> list[str]:
+    rows = [[_cell(c) for c in row] for row in rows]
     out = ["| " + " | ".join(header) + " |", "|" + "|".join("---" for _ in header) + "|"]
     out += ["| " + " | ".join(r) + " |" for r in rows]
     return out
@@ -28,7 +46,7 @@ def render_markdown(report: Report) -> str:
     out += [
         f"- Product: {_PRODUCTS[r.job.product]}",
         f"- Job: `{r.job.job_id}` (created {r.job.created_utc})",
-        f"- Mode: {r.mode}",
+        f"- Mode: {r.mode or 'not applicable (uploaded EPW)'}",
         f"- Report schema version: {r.schema_version}",
         "",
         "## Site",
@@ -45,7 +63,7 @@ def render_markdown(report: Report) -> str:
             out.append(f"- {label}: {val}")
     if r.job.request:
         out += ["", "## Request", ""]
-        out += [f"- {k}: {v}" for k, v in sorted(r.job.request.items())]
+        out += [f"- {k}: {_scalar(v)}" for k, v in sorted(r.job.request.items())]
 
     out += ["", "## Warnings", ""]
     if r.warnings:

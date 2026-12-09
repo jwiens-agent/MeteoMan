@@ -14,7 +14,7 @@ To see a rendered report: open `tests/fixtures/report/example_report.md` (the sa
 ## Manual checks
 1. Run `uv run pytest tests/unit/report -q`. Expect all tests pass.
 2. Open `example_report.md`. Expect sections: Site, Request, Warnings, Data sources and attribution (five sources), Quality control, Gap filling, Excluded months, Solar radiation, TMY, Design days, Output files, Software.
-3. Find the ERA5 line: "Contains modified Copernicus Climate Change Service information 2008–2022" and DOI 10.24381/1cf1ad76. Find the POWER sentences and the ODbL / OpenStreetMap lines. They match `docs/DATA_LICENSING.md`.
+3. Find the ERA5 line: "Contains modified Copernicus Climate Change Service information 2008–2022" and DOI 10.24381/1cf1ad76. Find the POWER sentences and the ODbL / OpenStreetMap lines. The ERA5, POWER and OpenStreetMap texts and the GHCNh citation are quoted from `docs/DATA_LICENSING.md`. The GHCNh and timezonefinder notices and the licence labels (for example "CC0-1.0 (NOAA waiver)") are composed, and show no internal document references.
 4. Change one field name in `src/meteoman/report/model.py` (for example `elevation_m`) and rerun the tests. Expect `test_schema_snapshot` to fail. Revert with `git checkout src/meteoman/report/model.py`.
 5. Warning codes: `src/meteoman/report/codes.py`. Two are emitted on main today (`FILL_UNCORRECTED_REANALYSIS`, `MONTH_EXCLUDED`, both in `preprocess/fill.py`). Four more are named in the plan but not emitted yet (`REANALYSIS_SMOOTHS_EXTREMES`, `SOLAR_FALLBACK_ERA5`, `FEW_YEARS`, `TYPICAL_YEAR_INPUT`); they have messages ready and an empty `emitted_by`.
 

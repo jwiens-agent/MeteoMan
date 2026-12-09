@@ -7,18 +7,19 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 
 class _Model(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
 
 class JobInfo(_Model):
     job_id: str
     product: Literal["amy", "tmy", "ddy", "ddy_upload"]
     created_utc: str  # ISO 8601, UTC
-    request: dict[str, str | int | float | bool | None] = Field(default_factory=dict)
+    # The raw JobRequest JSON (JobRequest.model_dump(mode="json"), PLAN T26), stored verbatim.
+    request: dict[str, JsonValue] = Field(default_factory=dict)
 
 
 class SiteInfo(_Model):
@@ -124,7 +125,7 @@ class Report(_Model):
     schema_version: Literal[1] = 1
     job: JobInfo
     site: SiteInfo
-    mode: Literal["station", "reanalysis"]
+    mode: Literal["station", "reanalysis"] | None = None  # None only for ddy_upload
     sources: list[SourceInfo]
     software: SoftwareVersions
     qc: list[QcStat] = Field(default_factory=list)
@@ -135,6 +136,12 @@ class Report(_Model):
     design_days: DesignDaySection | None = None
     outputs: list[OutputFile] = Field(default_factory=list)
     warnings: list[ReportWarning] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _mode_matches_product(self) -> Report:
+        if (self.mode is None) != (self.job.product == "ddy_upload"):
+            raise ValueError("mode must be None if and only if job.product is 'ddy_upload'")
+        return self
 
 
 def render_json(report: Report) -> str:

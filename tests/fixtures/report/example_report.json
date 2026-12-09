@@ -5,10 +5,22 @@
     "product": "tmy",
     "created_utc": "2026-12-08T12:00:00Z",
     "request": {
-      "lat": 40.78,
-      "lon": -73.97,
-      "first_year": 2008,
-      "last_year": 2022
+      "product": "tmy",
+      "location": {
+        "station_id": "USW00094728"
+      },
+      "mode": "station",
+      "period": {
+        "start_year": 2008,
+        "end_year": 2022
+      },
+      "options": {
+        "cooling_percentiles": [
+          0.4,
+          1.0,
+          2.0
+        ]
+      }
     }
   },
   "site": {
@@ -26,7 +38,7 @@
     {
       "key": "ghcnh",
       "name": "NOAA NCEI Global Historical Climatology Network hourly (GHCNh)",
-      "licence": "CC0-1.0 (NOAA waiver, DATA_LICENSING §4.1)",
+      "licence": "CC0-1.0 (NOAA waiver)",
       "attribution": "Data from NOAA National Centers for Environmental Information (NCEI), GHCNh.",
       "citation": "Menne, M. J., et al., 2023. Global Historical Climatology Network-Hourly (GHCNh). Station USW00094728, 2008-2022. NOAA National Centers for Environmental Information. doi:10.25921/jp3d-3v19. 2026-12-08. https://doi.org/10.25921/jp3d-3v19",
       "url": "https://doi.org/10.25921/jp3d-3v19",
@@ -78,7 +90,7 @@
     {
       "key": "power",
       "name": "NASA POWER (Prediction Of Worldwide Energy Resources), hourly",
-      "licence": "No use restriction; citation requested (DATA_LICENSING §2)",
+      "licence": "No use restriction; citation requested",
       "attribution": "The data was obtained from National Aeronautics and Space Administration (NASA) Langley Research Center's Prediction Of Worldwide Energy Resources (POWER) project funded through the NASA Earth Science Division.",
       "citation": "The data was obtained from the POWER Project's Hourly 2.5.0 version on 2026/12/08.",
       "url": "https://power.larc.nasa.gov/docs/referencing/",

@@ -1,12 +1,16 @@
 """Attribution and citation texts, one entry per source (PLAN T19; docs/DATA_LICENSING.md).
 
-The texts are data: change an entry here and both renderings follow. Wording is taken from
-docs/DATA_LICENSING.md §2-§6 and not extended. Placeholders in braces are filled by
+The texts are data: change an entry here and both renderings follow. Quoted from
+docs/DATA_LICENSING.md: the ERA5, NASA POWER and OpenStreetMap attribution texts and the GHCNh
+citation. Composed here: the GHCNh and timezonefinder notices and all licence labels. The
+licence labels carry no internal document references; those stay in comments and ``todo``.
+Placeholders in braces are filled by
 :func:`attribution_text`.
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 
@@ -27,7 +31,7 @@ SOURCES: dict[str, Attribution] = {
     "ghcnh": Attribution(
         key="ghcnh",
         name="NOAA NCEI Global Historical Climatology Network hourly (GHCNh)",
-        licence="CC0-1.0 (NOAA waiver, DATA_LICENSING §4.1)",
+        licence="CC0-1.0 (NOAA waiver)",
         notice="Data from NOAA National Centers for Environmental Information (NCEI), GHCNh.",
         citation=(
             "Menne, M. J., et al., 2023. Global Historical Climatology Network-Hourly (GHCNh). "
@@ -56,7 +60,7 @@ SOURCES: dict[str, Attribution] = {
     "power": Attribution(
         key="power",
         name="NASA POWER (Prediction Of Worldwide Energy Resources), hourly",
-        licence="No use restriction; citation requested (DATA_LICENSING §2)",
+        licence="No use restriction; citation requested",
         notice=(
             "The data was obtained from National Aeronautics and Space Administration (NASA) "
             "Langley Research Center's Prediction Of Worldwide Energy Resources (POWER) project "
@@ -106,7 +110,5 @@ def citation_text(key: str, **values: str) -> str:
 
 
 def _fill(template: str, values: dict[str, str]) -> str:
-    out = template
-    for name, val in values.items():
-        out = out.replace("{" + name + "}", val)
-    return out
+    # One pass, so a substituted value is never scanned for further placeholders.
+    return re.sub(r"\{(\w+)\}", lambda m: values.get(m.group(1), m.group(0)), template)

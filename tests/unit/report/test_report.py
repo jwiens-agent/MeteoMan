@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from meteoman.report import Report, render_json, render_markdown, source_info
 from meteoman.report.attribution import SOURCES
@@ -42,7 +43,13 @@ def example_report() -> Report:
             job_id="job-0001",
             product="tmy",
             created_utc="2026-12-08T12:00:00Z",
-            request={"lat": 40.78, "lon": -73.97, "first_year": 2008, "last_year": 2022},
+            request={
+                "product": "tmy",
+                "location": {"station_id": "USW00094728"},
+                "mode": "station",
+                "period": {"start_year": 2008, "end_year": 2022},
+                "options": {"cooling_percentiles": [0.4, 1.0, 2.0]},
+            },
         ),
         site=SiteInfo(
             name="New York Central Park",
@@ -252,3 +259,62 @@ def test_single_year_attribution():
 def test_open_licence_points_are_marked():
     for key in ("ghcnh", "timezonefinder"):
         assert "DATA_LICENSING" in SOURCES[key].todo
+
+
+def _dump() -> dict:
+    return json.loads(render_json(example_report()))
+
+
+def test_nan_rejected_in_design_day_values():
+    with pytest.raises(ValidationError):
+        DesignDayEntry(name="x", kind="heating", values={"dry_bulb_c": float("nan")})
+
+
+def test_inf_rejected_in_filled_share():
+    with pytest.raises(ValidationError):
+        ExcludedMonth(year=2012, month=10, filled_share=float("inf"))
+
+
+def test_nested_request_round_trips():
+    d = _dump()
+    d["job"]["request"] = {"a": {"b": [1, 2.5, None, {"c": "é"}]}, "flag": True}
+    rep = Report.model_validate(d)
+    assert Report.model_validate_json(render_json(rep)) == rep
+    assert rep.job.request["a"] == {"b": [1, 2.5, None, {"c": "é"}]}
+
+
+def test_markdown_request_one_line_per_key():
+    md = render_markdown(example_report())
+    assert '- location: {"station_id": "USW00094728"}' in md
+    assert "- mode: station" in md
+    assert '- options: {"cooling_percentiles": [0.4, 1.0, 2.0]}' in md
+
+
+def test_mode_rules():
+    d = _dump()
+    d["job"]["product"], d["mode"] = "ddy_upload", None
+    d["sources"] = []
+    rep = Report.model_validate(d)
+    assert "Mode: not applicable (uploaded EPW)" in render_markdown(rep)
+    with pytest.raises(ValidationError):
+        Report.model_validate({**d, "mode": "station"})
+    d["job"]["product"] = "tmy"
+    with pytest.raises(ValidationError):
+        Report.model_validate(d)
+
+
+def test_licence_labels_have_no_internal_references():
+    for s in SOURCES.values():
+        assert "DATA_LICENSING" not in s.licence and "§" not in s.licence
+
+
+def test_fill_is_single_pass():
+    from meteoman.report.attribution import _fill
+
+    assert _fill("{a} {b}", {"a": "{b}", "b": "x"}) == "{b} x"
+
+
+def test_table_cells_escape_pipe_and_newline():
+    from meteoman.report.markdown import _cell
+
+    assert _cell("a|b\nc") == "a\\|b c"

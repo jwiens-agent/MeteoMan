@@ -171,23 +171,7 @@
         },
         "request": {
           "additionalProperties": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "integer"
-              },
-              {
-                "type": "number"
-              },
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/$defs/JsonValue"
           },
           "title": "Request",
           "type": "object"
@@ -201,6 +185,7 @@
       "title": "JobInfo",
       "type": "object"
     },
+    "JsonValue": {},
     "OutputFile": {
       "additionalProperties": false,
       "properties": {
@@ -596,12 +581,20 @@
       "$ref": "#/$defs/JobInfo"
     },
     "mode": {
-      "enum": [
-        "station",
-        "reanalysis"
+      "anyOf": [
+        {
+          "enum": [
+            "station",
+            "reanalysis"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
       ],
-      "title": "Mode",
-      "type": "string"
+      "default": null,
+      "title": "Mode"
     },
     "outputs": {
       "items": {
@@ -661,7 +654,6 @@
   "required": [
     "job",
     "site",
-    "mode",
     "sources",
     "software"
   ],

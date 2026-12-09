@@ -15,10 +15,11 @@
 
 ## Request
 
-- first_year: 2008
-- last_year: 2022
-- lat: 40.78
-- lon: -73.97
+- location: {"station_id": "USW00094728"}
+- mode: station
+- options: {"cooling_percentiles": [0.4, 1.0, 2.0]}
+- period: {"end_year": 2022, "start_year": 2008}
+- product: tmy
 
 ## Warnings
 
@@ -31,7 +32,7 @@
 
 ### NOAA NCEI Global Historical Climatology Network hourly (GHCNh)
 
-- Licence: CC0-1.0 (NOAA waiver, DATA_LICENSING §4.1)
+- Licence: CC0-1.0 (NOAA waiver)
 - Attribution: Data from NOAA National Centers for Environmental Information (NCEI), GHCNh.
 - Citation: Menne, M. J., et al., 2023. Global Historical Climatology Network-Hourly (GHCNh). Station USW00094728, 2008-2022. NOAA National Centers for Environmental Information. doi:10.25921/jp3d-3v19. 2026-12-08. https://doi.org/10.25921/jp3d-3v19
 - Link: <https://doi.org/10.25921/jp3d-3v19>
@@ -49,7 +50,7 @@
 
 ### NASA POWER (Prediction Of Worldwide Energy Resources), hourly
 
-- Licence: No use restriction; citation requested (DATA_LICENSING §2)
+- Licence: No use restriction; citation requested
 - Attribution: The data was obtained from National Aeronautics and Space Administration (NASA) Langley Research Center's Prediction Of Worldwide Energy Resources (POWER) project funded through the NASA Earth Science Division.
 - Citation: The data was obtained from the POWER Project's Hourly 2.5.0 version on 2026/12/08.
 - Link: <https://power.larc.nasa.gov/docs/referencing/>
