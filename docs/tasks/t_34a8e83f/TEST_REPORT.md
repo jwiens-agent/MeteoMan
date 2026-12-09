@@ -15,7 +15,7 @@ Commands: `uv sync --locked`; `uv run ruff check . && uv run ruff format --check
 Full suite: ruff clean, format clean, licences OK (46 packages), **150 passed**, 1 warning (multipart PendingDeprecation, pre-existing).
 
 ## Exact-head CI
-See the final section below (filled after the pushed head's run).
+Tester commit e453a20 (developer 065443e + tester test file and report): `ci` job **success**, run 48193298710 (developer's 065443e: run 48192807239, success). The final head, which only adds this CI note to the report, is checked in the PR body Verification section (docs-only commit; no code differs from e453a20).
 
 ## Uncovered criteria / handoff notes
 None uncovered. Handoff was accurate (the manual byte range 14-23 works as stated).
