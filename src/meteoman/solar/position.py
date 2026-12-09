@@ -15,6 +15,7 @@ from pvlib import irradiance, solarposition
 
 __all__ = [
     "SOLAR_CONSTANT",
+    "HORIZON_TOL_DEG",
     "SUBSTEPS",
     "interval_midpoints",
     "interval_sun",
@@ -27,6 +28,8 @@ __all__ = [
 SOLAR_CONSTANT = 1367.0
 #: Sub-interval samples per hour for sun-up fraction and mean cosine of zenith.
 SUBSTEPS = 6
+#: Degrees below the horizon at which a probe still counts as sun up (see interval_sun).
+HORIZON_TOL_DEG = 0.05
 
 _HOUR = pd.Timedelta(hours=1)
 
@@ -113,13 +116,17 @@ def interval_sun(
 
     Columns: ``zenith`` and ``apparent_zenith`` at the midpoint (degrees),
     ``cos_zenith`` (cosine of the midpoint zenith), ``sun_up_fraction`` (share of
-    the interval with apparent elevation above 0, sample-based), ``sun_up`` (True
-    unless the sun is below the horizon throughout ``[end - 1 h, end]``; exact:
-    apparent zenith is tested at both endpoints and at the upper transit clamped
-    into the interval, plus the samples; each row uses only its own endpoints),
-    ``etr_dni`` (I0 in Wh/m2 when
-    ``sun_up``, else 0) and ``etr_horiz`` (I0 times the
-    mean of ``max(cos z, 0)`` over the interval, Wh/m2).
+    the interval with apparent elevation above 0, sample-based, never used to
+    classify rows), ``sun_up`` (conservative whole-interval test: True when the
+    apparent zenith is below ``90 + HORIZON_TOL_DEG`` at the start, the end or the
+    upper transit clamped into ``[end - 1 h, end]``; each row uses only its own
+    probes), ``etr_dni`` (I0 in Wh/m2 when ``sun_up``, else 0) and ``etr_horiz``
+    (I0 times the mean of ``max(cos z, 0)`` over the interval, Wh/m2).
+
+    Guarantee: no false night on hourly intervals; any hour in which the apparent
+    sun centre is above the horizon is ``sun_up``. Limit: a row whose sun stays up
+    to ``HORIZON_TOL_DEG`` (0.05 deg) below the horizon for the whole hour may be
+    treated as day.
     """
     out = solar_position(grid, lat, lon, elevation_m, pressure_pa, temperature_c)
     sub = solarposition.get_solarposition(
@@ -132,8 +139,11 @@ def interval_sun(
         method="nrel_numpy",
     )
     n = len(grid)
-    # Exact whole-interval test: within one hour the apparent elevation peaks at the
-    # start, the end or the upper transit, so test those three instants per row.
+    # Conservative whole-interval test: the apparent elevation peaks near the start,
+    # the end or the upper transit, so probe those three instants per row. The
+    # declination drift and the Spencer transit error make this maximum slightly low
+    # (< 0.02 deg), hence the HORIZON_TOL_DEG margin: no false night, and a row with
+    # the sun up to 0.05 deg below the horizon all hour may be treated as day.
     start = grid - _HOUR
     transit = _nearest_transit(grid - _HOUR / 2, lon)
     clamped = pd.DatetimeIndex(
@@ -155,7 +165,7 @@ def interval_sun(
         method="nrel_numpy",
     )
     # Map back by timestamp, never by position, so a row ignores its neighbours.
-    edge_up_s = pd.Series(edge["apparent_zenith"].to_numpy() < 90.0, index=uniq)
+    edge_up_s = pd.Series(edge["apparent_zenith"].to_numpy() < 90.0 + HORIZON_TOL_DEG, index=uniq)
     edge_up = edge_up_s.reindex(probe).to_numpy().reshape(3, n)
     cosz = np.cos(np.radians(sub["zenith"].to_numpy())).reshape(n, substeps)
     up = (sub["apparent_zenith"].to_numpy() < 90.0).reshape(n, substeps)
@@ -163,7 +173,7 @@ def interval_sun(
         grid - _HOUR / 2, solar_constant=SOLAR_CONSTANT, method="spencer"
     ).to_numpy()
     fraction = up.mean(axis=1)
-    any_up = up.any(axis=1) | edge_up.any(axis=0)
+    any_up = edge_up.any(axis=0)
     out["cos_zenith"] = np.cos(np.radians(out["zenith"].to_numpy()))
     out["sun_up_fraction"] = fraction
     out["sun_up"] = any_up
