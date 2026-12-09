@@ -290,3 +290,70 @@ def test_era5_index_must_be_utc():
     bad.index = bad.index.tz_localize(None)
     with pytest.raises(ValueError, match="UTC"):
         fill_gaps(hd, bad, TZ)
+
+
+# --- round 1: architect's required changes ---------------------------------------------
+
+
+@pytest.mark.parametrize("variant", ["absent", "all_missing"])
+def test_absent_core_column_counts_like_all_missing_column(variant):
+    grid = lst_grid("2023-01-01", "2023-01-31", TZ)
+    hd = _hd(grid)
+    if variant == "absent":
+        hd = HourlyData(
+            values=hd.values.drop(columns=v.PRESSURE),
+            flags=hd.flags.drop(columns=v.PRESSURE),
+            sources=dict(hd.sources),
+            qc_failed=hd.qc_failed.drop(columns=v.PRESSURE),
+        )
+    else:
+        _gap(hd, v.PRESSURE, 0, len(grid))
+    _, st = fill_gaps(hd, None, TZ)
+    assert st.month_shares[(2023, 1)] == pytest.approx(0.25)
+    assert [(e.year, e.month) for e in st.excluded_months] == [(2023, 1)]
+
+
+@pytest.mark.parametrize("bad", [np.inf, -np.inf])
+def test_non_finite_era5_excluded_from_bias_and_fill(bad, caplog):
+    grid = lst_grid("2023-01-01", "2023-01-31", TZ)
+    hd = _hd(grid)
+    _gap(hd, v.DRY_BULB, 0, 504)  # leaves 240 observed hours
+    era_db = np.full(len(grid), 8.0)
+    era_db[600] = bad  # observed hour: pair must not enter the model
+    era_db[100] = bad  # gap hour: must not be filled
+    era = _era5(hd, **{v.DRY_BULB: era_db})
+    with caplog.at_level(logging.WARNING):
+        out, stats = fill_gaps(hd, era, TZ)
+    m = stats.bias_models[(v.DRY_BULB, 1)]
+    assert m.n_overlap == 239 and m.corrected is False
+    assert np.isfinite(m.value)
+    db = out.values[v.DRY_BULB].to_numpy()
+    fl = out.flags[v.DRY_BULB].to_numpy()
+    assert np.isnan(db[100]) and fl[100] == Flag.MISSING
+    filled = np.delete(np.arange(504), 100)
+    assert np.isfinite(db[filled]).all() and (db[filled] == 8.0).all()
+    assert (fl[filled] == Flag.FILLED_REANALYSIS).all()
+    assert any(w.code == "FILL_UNCORRECTED_REANALYSIS" for w in stats.warnings)
+
+
+def test_nan_only_era5_gap_stays_missing():
+    grid = lst_grid("2023-01-01", "2023-01-31", TZ)
+    hd = _hd(grid)
+    _gap(hd, v.DRY_BULB, 10, 20)
+    era_db = np.full(len(grid), 10.0)
+    era_db[10:30] = np.nan
+    out, _ = fill_gaps(hd, _era5(hd, **{v.DRY_BULB: era_db}), TZ, short_gap_hours=0)
+    assert out.values[v.DRY_BULB].iloc[10:30].isna().all()
+    assert (out.flags[v.DRY_BULB].iloc[10:30] == Flag.MISSING).all()
+
+
+def test_overflowing_ratio_result_is_not_written():
+    grid = lst_grid("2023-01-01", "2023-01-31", TZ)
+    hd = _hd(grid, **{v.WIND_SPEED: np.full(len(grid), 1e300)})
+    _gap(hd, v.WIND_SPEED, 0, 20)
+    era = _era5(hd, **{v.WIND_SPEED: np.full(len(grid), 1e-10)})
+    era.iloc[:20, era.columns.get_loc(v.WIND_SPEED)] = 1e100
+    out, st = fill_gaps(hd, era, TZ, short_gap_hours=0)
+    assert st.bias_models[(v.WIND_SPEED, 1)].corrected
+    assert out.values[v.WIND_SPEED].iloc[:20].isna().all()
+    assert (out.flags[v.WIND_SPEED].iloc[:20] == Flag.MISSING).all()

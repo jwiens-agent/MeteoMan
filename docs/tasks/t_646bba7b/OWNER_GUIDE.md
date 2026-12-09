@@ -1,7 +1,7 @@
 # T16 Gap filling: owner guide
 
 ## What and why
-New module `meteoman.preprocess.fill` turns an hourly station history with holes into a complete one. Holes of up to 6 hours are interpolated; longer holes are filled from ERA5 after correcting ERA5's typical offset against the station for that calendar month. Months where more than 20 % of the core values (temperature, dew point, wind speed, pressure) are not real observations are listed as excluded, so TMY and design days can skip them. Every filled value is flagged, and counts per variable and month are returned.
+New module `meteoman.preprocess.fill` turns an hourly station history with holes into a complete one. Holes of up to 6 hours are interpolated; longer holes are filled from ERA5 after correcting ERA5's typical offset against the station for that calendar month. Months where more than 20 % of the core values (temperature, dew point, wind speed, pressure) are not real observations are listed as excluded, so TMY and design days can skip them. A value stays missing when ERA5 has no usable (finite) value for that hour. Every filled value is flagged, and counts per variable and month are returned.
 
 ## Run it
 ```
@@ -14,7 +14,7 @@ Expect all tests passing. Nothing needs the network.
 1. In `uv run python`, build a `HourlyData` (see `_hd` in the test file), blank 6 hours of `dry_bulb_c`, call `fill_gaps(hd, None, 0.0)`: the hole is a straight line, flag 1.
 2. Blank 7 hours and pass an ERA5 frame: filled from ERA5, flag 2.
 3. Check `stats.bias_models[("dry_bulb_c", month)].value` equals station mean minus ERA5 mean.
-4. Shrink `min_overlap_hours` to 10000: ERA5 is used uncorrected and `stats.warnings` has a warning.
+4. Raise `min_overlap_hours` to 10000 (above the 240 default) to force uncorrected fills: ERA5 is used uncorrected and `stats.warnings` has a warning.
 
 ## Files to read
 1. `src/meteoman/preprocess/fill.py`: all logic (`fill_gaps`, `BiasModel`, `ExcludedMonth`, `FillStats`).

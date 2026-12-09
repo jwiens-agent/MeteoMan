@@ -147,7 +147,7 @@ def _bias_models(
             continue
         stn = data.values[col].to_numpy(dtype=float)
         ref = era5[col].to_numpy(dtype=float)
-        obs = (data.flags[col].to_numpy() == Flag.OBSERVED) & ~np.isnan(stn) & ~np.isnan(ref)
+        obs = (data.flags[col].to_numpy() == Flag.OBSERVED) & np.isfinite(stn) & np.isfinite(ref)
         for month in range(1, 13):
             sel = obs & (months == month)
             n = int(sel.sum())
@@ -244,7 +244,7 @@ def fill_gaps(
                 continue
             cur = values[col].to_numpy(dtype=float)
             src = ref[col].to_numpy(dtype=float)
-            todo = np.isnan(cur) & ~np.isnan(src)
+            todo = np.isnan(cur) & np.isfinite(src)
             if not todo.any():
                 continue
             out = cur.copy()
@@ -256,7 +256,10 @@ def fill_gaps(
                 out[sel] = model.apply(src[sel])
                 if model.kind != "none" and not model.corrected:
                     used_uncorrected.setdefault(col, set()).add(int(month))
-            pos = np.flatnonzero(todo)
+            # A non-finite model result (e.g. an overflowing ratio) stays missing.
+            pos = np.flatnonzero(todo & np.isfinite(out))
+            if pos.size == 0:
+                continue
             values.iloc[pos, values.columns.get_loc(col)] = out[pos]
             flags.iloc[pos, flags.columns.get_loc(col)] = np.uint8(Flag.FILLED_REANALYSIS)
         for col, ms in sorted(used_uncorrected.items()):
@@ -278,16 +281,17 @@ def fill_gaps(
     stats.counts = stats.counts.reset_index(drop=True)
 
     # Month exclusion over the core variables.
-    core = [c for c in CORE_VARIABLES if c in flags.columns]
-    if core:
-        non_obs = (flags[core].to_numpy() != Flag.OBSERVED).sum(axis=1)
-        frame = pd.DataFrame({"year": years, "month": months, "non_obs": non_obs, "n": len(core)})
-        agg = frame.groupby(["year", "month"]).agg(non_obs=("non_obs", "sum"), n=("n", "sum"))
-        for (year, month), row in agg.iterrows():
-            share = float(row["non_obs"] / row["n"])
-            stats.month_shares[(int(year), int(month))] = share
-            if share > max_fill_share:
-                stats.excluded_months.append(ExcludedMonth(int(year), int(month), share))
+    # An absent core column counts as non-observed for every hour (denominator 4 x hours).
+    present = [c for c in CORE_VARIABLES if c in flags.columns]
+    n_core = len(CORE_VARIABLES)
+    non_obs = n_core - (flags[present].to_numpy() == Flag.OBSERVED).sum(axis=1)
+    frame = pd.DataFrame({"year": years, "month": months, "non_obs": non_obs, "n": n_core})
+    agg = frame.groupby(["year", "month"]).agg(non_obs=("non_obs", "sum"), n=("n", "sum"))
+    for (year, month), row in agg.iterrows():
+        share = float(row["non_obs"] / row["n"])
+        stats.month_shares[(int(year), int(month))] = share
+        if share > max_fill_share:
+            stats.excluded_months.append(ExcludedMonth(int(year), int(month), share))
     for em in stats.excluded_months:
         msg = f"{em.year}-{em.month:02d}: {em.filled_share:.1%} of core hours not observed"
         stats.warnings.append(FillWarning("MONTH_EXCLUDED", msg))
