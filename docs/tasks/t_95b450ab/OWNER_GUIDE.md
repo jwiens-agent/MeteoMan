@@ -25,6 +25,6 @@ Look at `tests/fixtures/tmy/handcheck_expected.csv` (FS per index and WS per yea
 5. `tests/unit/tmy/test_tmy3.py`.
 
 ## Known limits
-- **FS = 1 for disjoint distributions.** With the formula as written (candidate's own CDF vs long-term CDF at the candidate's days) FS is exactly 1 only when the candidate's days are tied/single; for n distinct days entirely on one side it is (n+1)/2n or (n−1)/2n. I kept the standard formula rather than bend it. Please confirm this reading.
+- **FS = 1 for disjoint distributions.** The plain formula gives (n+1)/2n, (n-1)/2n or even 0 when a candidate lies wholly on one side of the long-term sample, because its own CDF steps from 1/n to 1. To meet the acceptance criterion `fs_statistic` returns exactly 1 whenever the supports are disjoint (all candidate days below the smallest, or above the largest, long-term value); otherwise the plain formula applies. It is a defined special case, so FS jumps to 1 at that boundary.
 - Ranking rule (rank-sum of mean and median closeness) and the run definition (≥ 1 consecutive calendar day, per-month long-term percentiles, ties all excluded) are my reading of PLAN §3.6/TMY2; Wilcox & Marion could not be read offline, so docstrings cite the report without page numbers.
 - Hourly→daily helper `daily_indices` is tested on a small case only; no real data run.

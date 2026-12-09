@@ -19,7 +19,7 @@ T21 tests only: `uv run pytest -q tests/unit/tmy`.
 | Criterion | What to check | Expected |
 |---|---|---|
 | FS = 0 identical | `test_fs_identical_distributions_is_zero` | exactly 0.0 |
-| FS = 1 disjoint | `test_fs_disjoint_distributions_is_one`, `test_fs_disjoint_distinct_days_follow_the_formula` | 1.0 for a candidate whose days are tied or single-day and entirely on one side of the long-term sample. For n distinct days the literal formula gives (n+1)/2n or (n-1)/2n. **Interpretation to confirm**, see OWNER_GUIDE "Known limits". |
+| FS = 1 disjoint | `test_fs_disjoint_distributions_is_one`, `test_fs_disjoint_distinct_days_is_one`, `test_fs_disjoint_is_one_literal_ac` | 1.0 for a candidate wholly below or above the long-term sample (tied, single-day or distinct days). Special case in `fs_statistic`; otherwise the plain formula. |
 | Hand-checked FS/WS | `test_handcheck_fs_and_ws_match_independent_csv` | all 6 years × 10 indices + WS equal `handcheck_expected.csv` to 1e-9 |
 | 5 candidates, ranking, choice | `test_handcheck_candidates_ranking_and_choice_match_csv` | years/ranks/exclusions/chosen equal `handcheck_ranking.csv` (2001 is dropped; ranking differs from WS order) |
 | Persistence | `test_persistence_excludes_longest_run / _most_runs / _zero_runs`, `test_run_stats_*` | the crafted candidate is excluded with reason `longest_run:*` / `most_runs:*` / `zero_runs:*` |

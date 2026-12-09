@@ -59,14 +59,17 @@ def fs_statistic(candidate: Sequence[float], long_term: Sequence[float]) -> floa
     """FS = mean over the candidate's days of |CDF_cand(x_i) - CDF_long(x_i)|.
 
     Finkelstein-Schafer statistic (Wilcox & Marion 2008, FS definition). 0 for
-    identical distributions. For a candidate entirely on one side of the long-term
-    sample it is 1 when the candidate's days are tied (or a
-    single day), and (n+1)/2n or (n-1)/2n for n distinct days, because the candidate's own
-    CDF steps from 1/n up to 1.
+    identical distributions. Distributions with disjoint supports (every candidate
+    day below the smallest, or above the largest, long-term value) are defined to
+    have FS = 1, the maximum: the literal formula would give (n+1)/2n, (n-1)/2n or
+    even 0 there, because the candidate's own CDF steps from 1/n up to 1.
     """
     x = np.asarray(candidate, dtype=float)
     if x.size == 0:
         raise ValueError("empty candidate")
+    lt = np.asarray(long_term, dtype=float)
+    if lt.size and (x.max() < lt.min() or x.min() > lt.max()):
+        return 1.0
     return float(np.mean(np.abs(ecdf(x, x) - ecdf(long_term, x))))
 
 

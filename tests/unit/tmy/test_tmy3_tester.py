@@ -111,7 +111,6 @@ def test_default_weights_are_the_plan_values():
     assert sum(DEFAULT_WEIGHTS.values()) == pytest.approx(1.0)
 
 
-@pytest.mark.xfail(strict=True, reason="AC1: FS of disjoint distributions should be 1")
 @pytest.mark.parametrize(
     ("cand", "lt"),
     [

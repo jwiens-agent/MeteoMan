@@ -47,17 +47,15 @@ def test_fs_identical_distributions_is_zero():
 
 
 def test_fs_disjoint_distributions_is_one():
-    # A candidate whose days are all on one side of the long-term sample and tied (or a
-    # single day): its own CDF is 1 at each day while the long-term CDF is 0 (or vice versa).
+    # Candidate days all on one side of the long-term sample (tied or single day too).
     assert fs_statistic([1.0, 1.0, 1.0], [10.0, 11.0, 12.0]) == 1.0
     assert fs_statistic([1.0], [10.0, 11.0]) == 1.0
 
 
-def test_fs_disjoint_distinct_days_follow_the_formula():
-    # n distinct days, all below the long-term sample: mean of k/n, k=1..n = (n+1)/(2n)
-    assert fs_statistic([1.0, 2.0, 3.0], [10.0, 11.0, 12.0]) == pytest.approx(4 / 6)
-    # all above: mean of |k/n - 1| = (n-1)/(2n)
-    assert fs_statistic([10.0, 11.0, 12.0], [1.0, 2.0, 3.0]) == pytest.approx(2 / 6)
+def test_fs_disjoint_distinct_days_is_one():
+    # n distinct days wholly on one side: disjoint supports are defined as FS = 1
+    assert fs_statistic([1.0, 2.0, 3.0], [10.0, 11.0, 12.0]) == 1.0
+    assert fs_statistic([10.0, 11.0, 12.0], [1.0, 2.0, 3.0]) == 1.0
 
 
 def test_ecdf_counts_ties_inclusively():
