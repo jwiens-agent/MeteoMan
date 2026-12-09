@@ -32,3 +32,37 @@ Handoff was accurate and followable. `CredentialsMissing` lives in `meteoman.sou
 ## CI (exact head)
 Round 1 code head a30f317e855521b41ff986b1f5cd1030c6bd0f74: `ci` run 48427282677, conclusion `success` (job `ci` = success). The final head after this docs-only report commit has its own `ci` run: see the PR checks.
 Earlier head 672ed57: run 48422209180, `success`.
+
+## Round 1 (tester)
+
+### Sandbox results (not CI)
+After a fresh `uv sync --locked` on developer head 804c6dc:
+- `uv run ruff check .`, `ruff format --check .`, `scripts/check_licenses.py`: clean.
+- `uv run pytest -q`: 1637 passed, 8 skipped, 2 deselected (includes my 16 new tests).
+- `uv run pytest -q -m live tests/live/test_era5_live.py -rA`: both live tests PASSED, not skipped
+  (`test_live_three_day_fetch_chicago`, `test_live_three_days_ending_at_latest_available_date`).
+  Grid point 42.0, -88.0; clamp window 2026-11-30..2026-12-02. The key was never printed
+  (checked only with `test -n "$CDSAPI_KEY"`; output was filtered).
+
+### Cases in tests/unit/sources/test_era5_tester_r1.py (all pass)
+| Item | Case |
+|---|---|
+| 1 | latest_available_date = UTC date - 7 d (incl. non-UTC tz, naive rejected) |
+| 1 | current-year request with pinned now ends at 2026-12-02 |
+| 1 | range end clamped; fully past range untouched |
+| 1 | unpublished range: no client call, typed empty UTC frame, elevation None, warning logged |
+| 1 | year with nothing published: no call, nothing cached |
+| 1 | years 1939, 2027, 0, -1 raise ValueError before any call (fetch_year and fetch_range); 1940 accepted |
+| 2 | cache hit (meta cache_hit, sidecar retrieved_utc, equal frame); old year not refetched with a 10-day-old sidecar |
+| 2 | recent year refetched after 25 h, hit before |
+| 2 | fetch_range never touches the cache |
+| 2 | cache files hold no dummy key; sidecar has url, dataset, request, grid_lat, grid_lon |
+| 2 | empty reply is not cached |
+| 3/4 | real client built with retry_max=3, sleep_max<=30; lock held during retrieve, released after a failure, reusable; dummy key absent from the error |
+
+Mutation checks (temporary, reverted, app code unchanged): LATENCY_DAYS=6 -> 3 tests fail;
+retry_max=9 -> 1 fails; removing the lock -> 1 fails.
+
+### Uncovered criteria / handoff notes
+None uncovered. Handoff was followable. Note: cache expiry uses the real wall clock, not the
+injected now (documented by the developer), so my 24 h test backdates the sidecar.
