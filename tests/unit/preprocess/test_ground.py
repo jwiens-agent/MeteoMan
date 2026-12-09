@@ -19,9 +19,9 @@ from meteoman.preprocess.ground import (
 # Independent restatement of Kusuda and Achenbach (1965), ASHRAE Trans. 71(1), 61-75:
 #   T(z, t) = Tm - As exp(-z sqrt(pi/(365 a))) cos(2 pi/365 (t - t0 - z/2 sqrt(365/(pi a))))
 # t in days since 1 Jan, a = soil diffusivity in m2/day (EnergyPlus Weather Converter standard
-# soil diffusivity, 0.25 ft2/day = 0.02322576 m2/day).
+# soil diffusivity, 0.025 ft2/h = 0.0557418 m2/day).
 TM, AS, T0 = 11.5, 14.0, 26.0
-ALPHA = 0.25 * 0.3048**2
+ALPHA = 0.025 * 0.3048**2 * 24
 
 
 def kusuda_reference(z, t):

@@ -40,7 +40,7 @@ EOF
 
 ## Decisions and limits
 
-* The EnergyPlus documentation prints the standard soil diffusivity as `2.3225760E-03` m²/day. That looks like a misprinted exponent: 0.25 ft²/day is 0.02322576 m²/day, which is what the code uses. Soil conductivity, density and specific heat are left blank in the header, as the Weather Converter does.
+* Soil diffusivity is 0.025 ft²/h = 0.0557418 m²/day. The EnergyPlus documentation prints `2.3225760E-03`, which is exactly 0.025 ft² in m² (0.025 × 0.09290304): the digits are right but the time unit is per hour, not per day. 0.025 ft²/h is the average diffusivity Kusuda and Achenbach report (ASHRAE Trans. 71(1), 1965; also Kusuda, *Early history and future prospects of building system simulation*, IBPSA BS 1999, and ORNL 1982 B2 paper 005: "0.025 ft²/hr (0.056 m²/day)"). Matching the converter's printed header values exactly is not a goal. (Changed in fix round 1; the architect settled this.) Soil conductivity, density and specific heat are left blank in the header, as the Weather Converter does.
 * Altimeter reduction uses the NWS formula; sea-level reduction uses the standard-lapse hypsometric formula; with neither, the ASHRAE elevation formula is used.
 * Sky cover with no total and no opaque value defaults to 5 tenths (flagged DERIVED). This is a plan-level placeholder; tell me if another default is wanted.
 * A daytime hour with GHI still missing stays NaN. Filling GHI is the gap-fill step's job (T16), not this one.

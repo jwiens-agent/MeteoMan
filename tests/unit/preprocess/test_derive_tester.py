@@ -25,7 +25,7 @@ from meteoman.preprocess.ground import ground_temperature_layers, monthly_mean_d
 from meteoman.solar import clear_sky
 
 SITE = Site(lat=41.98, lon=-87.9, elevation_m=200.0, tz_offset_h=-6.0, name="T")
-ALPHA = 0.02322576
+ALPHA = 0.025 * 0.09290304 * 24
 
 
 def _hist(extra=None) -> HourlyData:
@@ -123,9 +123,10 @@ def test_monthly_mean_dry_bulb_matches_pandas():
 
 
 def test_station_pressure_from_altimeter_independent():
-    a_hpa, h_m, n, k = 1015.0, 200.0, 0.190284, 8.417286e-5
-    exp_pa = (a_hpa**n - k * h_m) ** (1 / n) * 100.0
-    assert 991.0 < exp_pa / 100 < 991.5
+    a_hpa, h_m, n = 1015.0, 200.0, 0.190284
+    c = 1013.25**n * 0.0065 / 288
+    exp_pa = ((a_hpa**n - c * h_m) ** (1 / n) + 0.3) * 100.0
+    assert exp_pa == pytest.approx(99146.02, abs=0.01)
     assert altimeter_to_station_pressure(101500.0, 200.0) == pytest.approx(exp_pa, rel=1e-9)
     grid = timegrid.lst_grid("2023-01-01", "2023-01-10", SITE.tz_offset_h)
     h = _hist({ALTIMETER: 101500.0})

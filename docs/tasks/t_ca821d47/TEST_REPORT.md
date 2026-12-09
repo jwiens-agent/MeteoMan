@@ -24,4 +24,4 @@ All five criteria (core non-NaN, closure, night zero, Kusuda ≤ 0.05 K with for
 The handoff was accurate and followable. One catch: `meteoman.preprocess.derive` as an attribute is the function (it shadows the submodule), so import names with `from meteoman.preprocess.derive import ...`. Not a defect.
 
 ## Exact-head CI results
-See the final section, appended after the CI run finishes.
+See the Verification section of PR #15 (https://github.com/jwiens-agent/MeteoMan/pull/15).

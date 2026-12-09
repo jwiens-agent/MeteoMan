@@ -227,11 +227,73 @@ def test_pressure_priority_altimeter_then_sea_level_then_elevation():
     assert (out.flags[v.PRESSURE] == Flag.DERIVED).all()
 
 
+def _nws_forward(p_hpa: float, h_m: float) -> float:
+    n = 0.190284
+    c = 1013.25**n * 0.0065 / 288
+    q = p_hpa - 0.3
+    return q * (1 + c * h_m / q**n) ** (1 / n)
+
+
+def test_altimeter_round_trip_through_forward_formula():
+    for p_hpa, h in ((1000.0, 100.0), (950.0, 500.0), (840.0, 1500.0), (1013.25, 0.0)):
+        a = _nws_forward(p_hpa, h)
+        got = float(altimeter_to_station_pressure(a * 100.0, h))
+        assert got == pytest.approx(p_hpa * 100.0, abs=1e-6)
+
+
+@pytest.mark.parametrize("col", [v.DRY_BULB, v.DEW_POINT])
+def test_missing_required_columns_raise(col):
+    h = _history("2023-01-01", "2023-01-05")
+    bad = HourlyData(
+        values=h.values.drop(columns=[col]),
+        flags=h.flags.drop(columns=[col]),
+        sources=h.sources,
+        qc_failed=h.qc_failed.drop(columns=[col]),
+    )
+    with pytest.raises(ValueError, match=col):
+        derive(bad, SITE)
+
+
+def _solar_case(ghi_nan: bool):
+    h = _history("2023-06-20", "2023-06-22")
+    idx = h.values.index
+    noon = idx[idx.hour == 18][1]  # local noon, UTC-6
+    vals, fl = h.values.copy(), h.flags.copy()
+    if ghi_nan:
+        vals.loc[noon, v.GHI] = np.nan
+        fl.loc[noon, v.GHI] = np.uint8(Flag.MISSING)
+        vals.loc[noon, [v.DNI, v.DHI]] = (600.0, 150.0)
+    else:
+        vals.loc[noon, [v.DNI, v.DHI]] = np.nan
+        fl.loc[noon, [v.DNI, v.DHI]] = np.uint8(Flag.MISSING)
+        vals.loc[noon, v.GHI] = 700.0
+    h2 = HourlyData(values=vals, flags=fl, sources=h.sources, qc_failed=h.qc_failed)
+    return noon, derive(h2, SITE)
+
+
+def test_solar_flags_ghi_observed_dni_dhi_modelled():
+    noon, out = _solar_case(ghi_nan=False)
+    assert out.values.loc[noon, v.GHI] == 700.0
+    assert out.flags.loc[noon, v.GHI] == Flag.OBSERVED
+    assert out.flags.loc[noon, v.DNI] == Flag.MODELLED
+    assert out.flags.loc[noon, v.DHI] == Flag.MODELLED
+
+
+def test_solar_nan_split_is_flagged_missing():
+    noon, out = _solar_case(ghi_nan=True)
+    for col in (v.DNI, v.DHI):
+        assert np.isnan(out.values.loc[noon, col])
+        assert out.flags.loc[noon, col] == Flag.MISSING
+
+
 def test_altimeter_formula_known_value():
-    # NWS: A = (P^n + K H)^(1/n), n = 0.190284, K = 8.417286e-5. P = 950 hPa at H = 500 m.
-    a = (950.0**0.190284 + 8.417286e-5 * 500.0) ** (1 / 0.190284)
+    # NWS forward: A = (P-0.3)(1 + c H/(P-0.3)^n)^(1/n); P = 950 hPa at H = 500 m.
+    a = _nws_forward(950.0, 500.0)
     assert altimeter_to_station_pressure(a * 100.0, 500.0) == pytest.approx(95000.0)
-    assert altimeter_to_station_pressure(101325.0, 0.0) == pytest.approx(101325.0)
+    assert float(altimeter_to_station_pressure(101500.0, 200.0)) == pytest.approx(
+        99146.02, abs=0.01
+    )
+    assert altimeter_to_station_pressure(101325.0, 0.0) == pytest.approx(101355.0)  # +0.3 hPa
     # A standard-atmosphere altimeter setting at 1500 m gives about the standard pressure there.
     assert float(altimeter_to_station_pressure(101325.0, 1500.0)) == pytest.approx(
         float(psychro.standard_pressure(1500.0)), rel=2e-3

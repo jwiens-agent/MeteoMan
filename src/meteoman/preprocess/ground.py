@@ -16,8 +16,13 @@ correlation as EnergyPlus ``Site:GroundTemperature:Undisturbed:KusudaAchenbach``
 soil, soil property fields left blank).
 
 Soil diffusivity: the Weather Converter documents a standard soil diffusivity and prints it as
-``2.3225760E-03`` m2/day. That is 0.25 ft2/day = 0.02322576 m2/day with a misprinted exponent
-(soil diffusivity is of order 0.02-0.05 m2/day), so ``SOIL_DIFFUSIVITY_M2_DAY`` is 0.02322576.
+``2.3225760E-03``. That figure is exactly 0.025 ft2 expressed in m2 (0.025 * 0.09290304); the
+documentation has the time unit wrong (it is per hour, not per day). 0.025 ft2/h is the average
+soil diffusivity reported by Kusuda and Achenbach (ASHRAE Trans. 71(1), 1965; see also Kusuda,
+"Early history and future prospects of building system simulation", IBPSA Building Simulation
+1999, and ORNL 1982 B2 paper 005, which gives "0.025 ft2/hr (0.056 m2/day)"). So
+``SOIL_DIFFUSIVITY_M2_DAY`` is 0.025 * 0.09290304 * 24 = 0.0557418 m2/day. Matching the converter's
+printed header values exactly is not a goal.
 The conductivity, density and specific heat columns stay blank (``None``), as the converter
 writes them.
 
@@ -48,7 +53,7 @@ __all__ = [
 ]
 
 DEPTHS_M: tuple[float, ...] = (0.5, 2.0, 4.0)
-SOIL_DIFFUSIVITY_M2_DAY = 0.25 * 0.09290304  # 0.25 ft2/day in m2/day
+SOIL_DIFFUSIVITY_M2_DAY = 0.025 * 0.09290304 * 24  # 0.025 ft2/h in m2/day
 _MONTH_DAYS = np.array([31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31], dtype=float)
 _EDGES = np.concatenate([[0.0], np.cumsum(_MONTH_DAYS)])  # day numbers of month boundaries
 _MID = (_EDGES[:-1] + _EDGES[1:]) / 2.0

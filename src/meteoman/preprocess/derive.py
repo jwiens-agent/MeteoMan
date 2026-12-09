@@ -45,8 +45,10 @@ SEA_LEVEL_PRESSURE = "sea_level_pressure_pa"
 DEFAULT_SKY_TENTHS = 5.0
 
 _ALT_N = 0.190284
-_ALT_K = 8.417286e-5
+_ALT_C = 1013.25**_ALT_N * 0.0065 / 288.0  # about 8.42288e-5 hPa^n per m
+_ALT_OFFSET_HPA = 0.3
 _DERIVED = np.uint8(Flag.DERIVED)
+_MISSING = np.uint8(Flag.MISSING)
 _MODELLED = np.uint8(Flag.MODELLED)
 _NEW_COLUMNS = (
     v.PRESSURE,
@@ -72,13 +74,13 @@ _NEW_COLUMNS = (
 def altimeter_to_station_pressure(altimeter_pa, elevation_m: float):
     """Station pressure (Pa) from an altimeter setting (Pa) at station elevation ``elevation_m``.
 
-    Inverse of the NWS altimeter-setting formula (NWS "Pressure Reduction" note; n = 0.190284,
-    K = 8.417286e-5 hPa^n per m, P and A in hPa, H in m): ``A = (P^n + K H)^(1/n)``, hence
-    ``P = (A^n - K H)^(1/n)``.
+    Exact inverse of the NWS altimeter-setting formula (n = 0.190284, c = 1013.25^n * 0.0065 / 288,
+    P and A in hPa, H in m): the forward form is ``A = (P - 0.3) (1 + c H / (P - 0.3)^n)^(1/n)``,
+    hence ``P = (A^n - c H)^(1/n) + 0.3``.
     """
     a_hpa = np.asarray(altimeter_pa, dtype=float) / 100.0
     with np.errstate(all="ignore"):
-        p_hpa = (a_hpa**_ALT_N - _ALT_K * elevation_m) ** (1.0 / _ALT_N)
+        p_hpa = (a_hpa**_ALT_N - _ALT_C * elevation_m) ** (1.0 / _ALT_N) + _ALT_OFFSET_HPA
     return p_hpa * 100.0
 
 
@@ -113,6 +115,9 @@ def _station_pressure(values: pd.DataFrame, site: Site) -> tuple[pd.Series, pd.S
 
 def derive(data: HourlyData, site: Site) -> HourlyData:
     """Complete the derived columns of ``data`` (see module docstring); returns a new object."""
+    missing = [c for c in (v.DRY_BULB, v.DEW_POINT) if c not in data.values]
+    if missing:
+        raise ValueError(f"derive requires columns {missing} in data.values")
     values = data.values.copy()
     flags = data.flags.copy()
     qc = data.qc_failed.copy()
@@ -122,9 +127,6 @@ def derive(data: HourlyData, site: Site) -> HourlyData:
             flags[col] = np.uint8(Flag.MISSING)
             qc[col] = False
     flags = flags.astype(np.uint8)
-    for col in (v.DRY_BULB, v.DEW_POINT):
-        if col not in values:
-            values[col] = np.nan
     idx = values.index
     sources = dict(data.sources)
 
@@ -173,8 +175,10 @@ def derive(data: HourlyData, site: Site) -> HourlyData:
     for col, new in ((v.GHI, res.ghi), (v.DNI, res.dni), (v.DHI, res.dhi)):
         zeroed = night & (orig[col].isna() | (orig[col] != 0.0))
         values[col] = new.to_numpy()
-        flags.loc[res.modelled, col] = _MODELLED
+        if col != v.GHI:
+            flags.loc[res.modelled, col] = _MODELLED
         flags.loc[zeroed, col] = _DERIVED
+        flags.loc[values[col].isna(), col] = _MISSING
 
     # Extraterrestrial radiation and illuminance.
     sun = res.sun
