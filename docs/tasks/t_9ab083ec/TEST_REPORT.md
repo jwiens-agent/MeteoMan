@@ -1,0 +1,47 @@
+# T8 EnergyPlus check: TEST_REPORT (card t_9ab083ec, PR #22)
+
+Developer head under test: 67d4ebb. Tester test file: `tests/eplus/test_eplus_tester.py` (13 cases).
+
+## Sandbox results (Linux arm64, EnergyPlus 26.2.0-4bd7a1f26f arm64 tarball, uv sync --locked)
+
+Setup: `ENERGYPLUS_DIR=~/scratch/t_9ab083ec/ep` (tarball removed afterwards). `energyplus --version` printed `EnergyPlus, Version 26.2.0-4bd7a1f26f`.
+
+| # | Case | Result |
+|---|------|--------|
+| 1 | No variable: `env -u ENERGYPLUS_DIR uv run pytest -rs tests/eplus` skips the 3 dev eplus tests, reason "ENERGYPLUS_DIR is not set: point it at an EnergyPlus 26.2 install to run this" (dev file: 4 passed, 3 skipped) | PASS |
+| 2 | `pytest -m eplus -rA` with the variable: 8 passed (3 dev + 5 tester), 0 skipped | PASS |
+| 3 | CLI as a subprocess on the generated EPW/DDY: exit 0, output has `sizing run (DDY): OK`, `annual run (EPW): OK` (`test_cli_process_exit_0_on_generated_files`) | PASS |
+| 4 | Broken DDY (wind speed 999): exit 1, `FAILED` and `SEVERE` printed (`test_cli_process_exit_1_on_broken_ddy_prints_severe` + dev test) | PASS |
+| 5 | DDY has an in-range `Enthalpy` day and a negative-h day re-encoded as `HumidityRatio`; both accepted, 0 severe/fatal (`test_both_enthalpy_encodings_accepted_zero_severe`) | PASS |
+| 6 | Bad usage: no variable gives exit 2 naming `ENERGYPLUS_DIR`; dir without `energyplus` gives exit 2 (2 tests) | PASS |
+| 7 | Edge: DDY without `Site:Location` gives exit 1; malformed `SizingPeriod:DesignDay` object gives exit 1 | PASS |
+| 8 | `parse_err` multi-line severe/fatal, `RunResult.ok` truth table | PASS |
+| 9 | Static checks: `eplus` marker registered and 3 tests marked; `minimal.idf` has Version 26.2, Zone, Sizing:Zone, zone and system sizing flags Yes, ideal loads, RunPeriod Jan 1 to Dec 31; ci.yml has no `[skip ci]`, no matrix, tarball name, cache key on version, download guarded on cache-hit, `pytest -m eplus`, `timeout-minutes: 10`; README documents ENERGYPLUS_DIR, arm64, eplus_check.py; `src/` unchanged versus 6e0137a | PASS |
+
+Full suite (`ruff check`, `ruff format --check`, `check_licenses.py`, `pytest`):
+- With `ENERGYPLUS_DIR`: lint and licences OK. 1341 passed, 0 skipped on a rerun.
+- Without it: 1333 passed, 8 skipped (3 dev + 5 tester eplus tests), all skip reasons name ENERGYPLUS_DIR.
+- One unrelated flake: on the first with-variable run `tests/unit/jobs/test_jobs_tester.py::test_full_lifecycle_progress_never_decreases` (T25, not touched by T8) failed once; 4 later runs of it (3 alone, 1 full suite) passed. It looks timing-sensitive under load.
+
+## Acceptance criteria coverage
+
+| Criterion | Covered by |
+|---|---|
+| CI log shows eplus tests ran and passed | CI section below |
+| Second CI run hits the cache | CI section below |
+| Job under 10 min | `timeout-minutes: 10` static test, CI durations below |
+| Local skip names the variable | cases 1 and 6 |
+| Script exits non-zero on severe error (broken DDY) | cases 4 and 7 |
+| README documents local check, arm64 tarball | case 9 |
+| Negative-h and in-range enthalpy days accepted | case 5 |
+
+No uncovered criterion.
+
+## Handoff notes
+- The handoff was accurate and followable. The arm64 download is about 234 MB. It was very slow from the sandbox, so I fetched it in parallel ranges, which is not described in the handoff.
+- The developer edited `tests/unit/test_ci_skeleton_tester.py`, outside the allowed file list. The edit is disclosed and necessary, since the old rule forbade "energyplus" in ci.yml.
+- The task says "system sizing on". The model turns it on through `SimulationControl` and has no `Sizing:System` object, which is fine for ideal loads.
+
+## Exact-head CI
+
+See the section appended below after the final push.
