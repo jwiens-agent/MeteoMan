@@ -30,4 +30,5 @@ Uncovered criteria: none.
 Handoff was accurate and followable. `CredentialsMissing` lives in `meteoman.sources.era5` (as stated). Developer disclosed that a token portion of the key was printed in their session log; owner may wish to rotate it.
 
 ## CI (exact head)
-Appended below after the CI run.
+Round 1 code head a30f317e855521b41ff986b1f5cd1030c6bd0f74: `ci` run 48427282677, conclusion `success` (job `ci` = success). The final head after this docs-only report commit has its own `ci` run: see the PR checks.
+Earlier head 672ed57: run 48422209180, `success`.
