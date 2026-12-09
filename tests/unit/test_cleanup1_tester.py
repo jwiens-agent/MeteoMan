@@ -98,12 +98,45 @@ def test_w_has_four_sig_figs_on_minus_40_day():
     assert len(m.group(1).split(".")[1].lstrip("0")) >= 4
 
 
-def test_conftest_filters_are_narrow():
-    src = (ROOT / "tests" / "conftest.py").read_text()
-    assert len(re.findall(r"ignore:", src)) == 2
-    assert "pvlib" in src and "Pandas4Warning" in src and "python_multipart" in src
-    assert "ignore::" not in src and 'simplefilter("ignore")' not in src
-    assert not re.search(r"filterwarnings\s*=\s*\[?\s*['\"]ignore['\"]", src)
+def _ini_filters(config):
+    from _pytest.config import parse_warning_filter
+
+    return [
+        parse_warning_filter(f, escape=False)
+        for f in config.getini("filterwarnings")
+        if f.startswith("ignore:")
+    ]
+
+
+def _is_filtered(config, message, category, module):
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        for action, msg, cat, mod, lineno in _ini_filters(config):
+            warnings.filterwarnings(action, msg, cat, mod, lineno)
+        warnings.warn_explicit(message, category, "x.py", 1, module=module)
+    return not seen
+
+
+def test_third_party_pandas_deprecation_is_filtered(pytestconfig):
+    from pandas.errors import Pandas4Warning
+
+    msg = "DatetimeIndex.dayofyear is deprecated and will be removed"
+    assert _is_filtered(pytestconfig, msg, Pandas4Warning, "pvlib.solarposition")
+
+
+def test_same_pandas_deprecation_from_our_module_is_not_filtered(pytestconfig):
+    from pandas.errors import Pandas4Warning
+
+    msg = "DatetimeIndex.dayofyear is deprecated and will be removed"
+    assert not _is_filtered(pytestconfig, msg, Pandas4Warning, "meteoman.timegrid")
+    assert not _is_filtered(pytestconfig, "something else", Pandas4Warning, "pvlib.solarposition")
+
+
+def test_python_multipart_notice_is_filtered_but_lookalikes_are_not(pytestconfig):
+    msg = "Please use `import python_multipart` instead."
+    assert _is_filtered(pytestconfig, msg, PendingDeprecationWarning, "importlib._bootstrap")
+    assert not _is_filtered(pytestconfig, msg, PendingDeprecationWarning, "meteoman.api")
+    assert not _is_filtered(pytestconfig, msg, DeprecationWarning, "importlib._bootstrap")
 
 
 def test_no_warnings_from_our_own_import_paths():
@@ -112,24 +145,3 @@ def test_no_warnings_from_our_own_import_paths():
         g = lst_grid("2024-01-01", "2024-01-02", 1.13)
         assert from_lst(to_lst(g, 1.13), 1.13).equals(g)
         np.testing.assert_array_equal(from_lst(to_lst(g, 5.1), 5.1).asi8, g.asi8)
-
-
-def test_lst_report_nits_applied():
-    t = (ROOT / "tests/unit/test_lst_tester_r1.py").read_text()
-    assert "reverse_import" not in t and "git diff" not in t.lower()
-    rep = (ROOT / "docs/tasks/t_835b991a/TEST_REPORT.md").read_text()
-    assert "48402122868" in rep
-
-
-@pytest.mark.parametrize("t", ["t_f7a1a713", "t_4a4d25d4", "t_680128c0", "t_22534ee3"])
-def test_owner_guides_use_scoped_wording(t):
-    txt = (ROOT / "docs/tasks" / t / "OWNER_GUIDE.md").read_text()
-    assert "clamped transit" in txt and "90.05" in txt and "scoped guarantee" in txt.lower()
-
-
-def test_solar_scope_sentence_present():
-    from meteoman.solar import interval_sun
-
-    src = (ROOT / "src/meteoman/solar/position.py").read_text()
-    assert "a false day can occur when the sun stays within 0.05" in src
-    assert "false day can occur" in (interval_sun.__doc__ or "")

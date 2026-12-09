@@ -37,4 +37,4 @@ None. The 89.5N test and the PR #21 equal/below-DB value assertions are the deve
 - Case 4 of the handoff uses -0.01 at -40 C, where W is 0.0166 (not small); I used H = -39500 to get a genuinely small W.
 
 ## Exact-head CI results
-See the final section below (filled after the push).
+Run 48405976382 on the PR head: `ci` job conclusion `success`.

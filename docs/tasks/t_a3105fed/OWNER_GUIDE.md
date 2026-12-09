@@ -12,7 +12,7 @@ Card: t_a3105fed. Branch: chore/cleanup-1.
 ## How to run
     uv sync --locked
     uv run ruff check . && uv run ruff format --check . && uv run python scripts/check_licenses.py && uv run pytest -q
-Expect 1475 passed, no warnings.
+Expect every test to pass, with no warnings.
 
 ## Manual checks
 1. `uv run python -c "from meteoman.timegrid import *; g=lst_grid('2024-01-01','2024-01-02',1.13); print((from_lst(to_lst(g,1.13),1.13)==g).all())"` → `True`.

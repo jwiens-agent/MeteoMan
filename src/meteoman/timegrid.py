@@ -33,6 +33,7 @@ __all__ = [
     "align_instantaneous",
     "align_interval",
     "epw_fields",
+    "from_lst",
     "lst_grid",
     "to_lst",
     "power_stamp_to_interval_end",

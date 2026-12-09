@@ -89,7 +89,12 @@ def _render(fields: tuple[tuple[str, str], ...], values: list[str]) -> list[str]
 
 def _humidity_ratio_text(d: DesignDay) -> str:
     ratio = d.humidity_ratio
-    return "" if ratio is None else _num(ratio, 8)
+    if ratio is None:
+        return ""
+    if ratio <= 0:
+        return "0.0"
+    # fixed notation with at least four significant digits, and never fewer than 8 decimals
+    return _num(ratio, max(8, 3 - math.floor(math.log10(ratio)) + 1))
 
 
 def reencoding_comment(d: DesignDay) -> str:
@@ -98,7 +103,7 @@ def reencoding_comment(d: DesignDay) -> str:
     return (
         f"! {d.name}: written as HumidityRatio, not Enthalpy, because EnergyPlus rejects\n"
         f"! enthalpy outside {lo:.0f}-{hi:.0f} J/kg. Original enthalpy: "
-        f"{_num(d.enthalpy_j_kg, 6)} J/kg at {_num(d.max_db_c)} C.\n"  # type: ignore[arg-type]
+        f"{float(d.enthalpy_j_kg)!r} J/kg at {_num(d.max_db_c)} C.\n"  # type: ignore[arg-type]
     )
 
 
