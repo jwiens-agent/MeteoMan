@@ -39,6 +39,8 @@ class TypicalVerdict:
 
 def _name_match(epw: EpwFile) -> str | None:
     texts = [
+        # Real TMYx files name the product only here ("SRC-TMYx").
+        ("LOCATION source", epw.header.location.source),
         ("COMMENTS 1", epw.header.comments_1),
         ("COMMENTS 2", epw.header.comments_2),
         *[(f"data period name {p.name!r}", p.name) for p in epw.header.data_periods],

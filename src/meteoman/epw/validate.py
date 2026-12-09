@@ -58,7 +58,7 @@ RANGES: dict[str, tuple[float, float]] = {
     v.GH_ILLUM: (0, 999999),
     v.DN_ILLUM: (0, 999999),
     v.DH_ILLUM: (0, 999999),
-    v.ZEN_LUM: (0, 9999),
+    v.ZEN_LUM: (0, 99999),  # real TMYx files exceed 9999; 9999 stays the missing code
     v.WIND_DIR: (0, 360),
     v.WIND_SPEED: (0, 40),
     v.TOTAL_SKY: (0, 10),

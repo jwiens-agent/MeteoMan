@@ -106,7 +106,13 @@ def _ground(toks: list[str], line: int) -> list[GroundTemperatureLayer]:
         )
     layers = []
     for i in range(n):
-        v = [_num(t, f"ground layer {i + 1}", line) for t in toks[2 + 16 * i : 2 + 16 * (i + 1)]]
+        raw = toks[2 + 16 * i : 2 + 16 * (i + 1)]
+        # Real files leave conductivity/density/specific heat (fields 2-4) blank; EnergyPlus
+        # ignores them, so a blank reads as 0.0. Depth and the 12 monthly means are required.
+        v = [
+            0.0 if (not t.strip() and 1 <= j <= 3) else _num(t, f"ground layer {i + 1}", line)
+            for j, t in enumerate(raw)
+        ]
         layers.append(GroundTemperatureLayer(v[0], v[1], v[2], v[3], tuple(v[4:])))
     return layers
 

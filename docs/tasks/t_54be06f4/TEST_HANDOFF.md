@@ -106,3 +106,7 @@ Expected: lat 45.5, lon -100.25, tz -6.0; index `2023-01-01 07:00 UTC` ... `2023
 ## Things to try beyond the repo tests
 
 If you can download a public TMYx EPW, read it in your sandbox only (do not commit it): `read_epw_file(path)` should succeed, `detect_typical` should say typical with both reasons, and `to_hourly` should return 8760 rows. Report any real-world field that the range checks wrongly reject; the ranges are in `validate.RANGES`.
+
+## Round 2 additions
+- `tests/unit/epw/test_reader_realworld.py`: blank ground soil properties read as 0.0; LOCATION source `SRC-TMYx` triggers the name reason.
+- Manual check (sandbox only, do not commit): download the San Francisco TMYx zip from climate.onebuilding.org, then `read_epw_file`, `detect_typical` (expect typical, reasons `name` and `month_years`) and `to_hourly` (expect 8760 rows).

@@ -53,3 +53,10 @@ Manual checks:
 - Flags from third-party files are read by their source letter (A observed, B/F interpolated, D derived, anything else modelled); MeteoMan's own flags read back approximately, since several share one code (`E8`).
 - `design_conditions_raw` and the typical/extreme periods are kept as raw text, as in T5; ground temperatures are parsed.
 - Not tested against a real downloaded TMYx file in this change (no real file may be committed); the tester is asked to try one in a sandbox. The value ranges might need loosening for some real file.
+
+## Round 2: real third-party files
+A real San Francisco TMYx file (downloaded in the sandbox, never committed) exposed three gaps, now fixed:
+- Blank soil properties in GROUND TEMPERATURES (`.5,,,,11.57,...`) read as 0.0. EnergyPlus ignores them.
+- Zenith Luminance may exceed 9999 in real data; the upper bound is now 99999 and 9999 stays the missing code.
+- The TMYx name is only in the LOCATION source (`SRC-TMYx`) in real files, so that field now counts for the name reason.
+The real file now reads, is typical with both reasons, and gives 8760 hourly rows.
