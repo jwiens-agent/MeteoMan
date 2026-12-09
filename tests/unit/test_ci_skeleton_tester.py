@@ -22,6 +22,7 @@ SECTION5_RUNTIME = {
     "pvlib",
     "cdsapi",
     "timezonefinder",
+    "tzdata",  # T10 round 1: direct dependency for reproducible D21 zone rules
 }
 SECTION5_DEV = {"pytest", "ruff", "psychrolib"}
 
