@@ -50,6 +50,7 @@ See the section appended below after the final push.
 - `ci` job conclusion: success, 21:11:57Z to 21:13:16Z (1m19s, limit 10 min).
 - `Cache hit for: energyplus-26.2.0-linux-x86_64`; steps: Cache EnergyPlus success, Download EnergyPlus skipped, EnergyPlus check success.
 - Eplus tests ran, not skipped: run 48406330408 passed 3 + 5 = 8 eplus tests (3 developer tests in `test_energyplus.py`, 5 tester tests in `test_eplus_tester.py`).
+- Round 1 (developer): exact-head run 48408486781 on fix commit 5e87510 (the commit that deleted `test_src_untouched_by_t8`): `ci` success, EnergyPlus check step `8 passed, 1514 deselected` (0 skipped); default pytest step `1514 passed, 8 skipped`. The commit after it changes only docs, which `paths-ignore` excludes, so it has no `ci` run of its own.
 - The default pytest step reports `1473 passed, 10 skipped` (the eplus tests skip there by design).
 - Earlier developer runs: 6af89d4 run 48400798169 (cache miss, then save, 1m43s) and 67d4ebb run 48401586913 (cache hit, 1m22s).
 - This report was added in a later docs-only commit. Its own `ci` run is checked separately before the verdict.
