@@ -123,10 +123,10 @@ def interval_sun(
     probes), ``etr_dni`` (I0 in Wh/m2 when ``sun_up``, else 0) and ``etr_horiz``
     (I0 times the mean of ``max(cos z, 0)`` over the interval, Wh/m2).
 
-    Guarantee: no false night on hourly intervals; any hour in which the apparent
-    sun centre is above the horizon is ``sun_up``. Limit: a row whose sun stays up
-    to ``HORIZON_TOL_DEG`` (0.05 deg) below the horizon for the whole hour may be
-    treated as day.
+    Scope: sun_up = apparent zenith < 90 + 0.05° at start, end and clamped transit;
+    no false night whenever pvlib's apparent elevation just above its refraction
+    cutoff is ≤ −0.05° (every default-atmosphere call); a false day can occur when
+    the sun stays within 0.05° below the horizon all hour.
     """
     out = solar_position(grid, lat, lon, elevation_m, pressure_pa, temperature_c)
     sub = solarposition.get_solarposition(
@@ -142,8 +142,11 @@ def interval_sun(
     # Conservative whole-interval test: the apparent elevation peaks near the start,
     # the end or the upper transit, so probe those three instants per row. The
     # declination drift and the Spencer transit error make this maximum slightly low
-    # (< 0.02 deg), hence the HORIZON_TOL_DEG margin: no false night, and a row with
-    # the sun up to 0.05 deg below the horizon all hour may be treated as day.
+    # (< 0.02 deg), hence the HORIZON_TOL_DEG margin. Scope: sun_up = apparent zenith
+    # < 90 + 0.05° at start, end and clamped transit; no false night whenever pvlib's
+    # apparent elevation just above its refraction cutoff is ≤ −0.05° (every
+    # default-atmosphere call); a false day can occur when the sun stays within 0.05°
+    # below the horizon all hour.
     start = grid - _HOUR
     transit = _nearest_transit(grid - _HOUR / 2, lon)
     clamped = pd.DatetimeIndex(

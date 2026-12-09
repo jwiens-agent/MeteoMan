@@ -17,6 +17,7 @@ import pandas as pd
 
 from meteoman.core import variables as v
 from meteoman.core.model import Flag, HourlyData
+from meteoman.timegrid import to_lst
 
 log = logging.getLogger(__name__)
 
@@ -101,7 +102,7 @@ class FillStats:
 
 def _local_year_month(index: pd.DatetimeIndex, tz_offset_h: float) -> tuple[np.ndarray, np.ndarray]:
     """(year, month) of the hour each interval-end covers, in LST (as ``fill_counts``)."""
-    local = index.tz_convert(None) + pd.Timedelta(hours=tz_offset_h - 1)
+    local = to_lst(index, tz_offset_h) - pd.Timedelta(hours=1)
     return local.year.to_numpy(), local.month.to_numpy()
 
 

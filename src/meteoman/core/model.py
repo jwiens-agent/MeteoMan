@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 
 from meteoman.core import variables as v
+from meteoman.timegrid import to_lst
 
 
 class Flag(IntEnum):
@@ -94,7 +95,7 @@ class HourlyData:
             return pd.DataFrame({c: pd.Series(dtype="int64") for c in cols}).astype(
                 {"variable": object}
             )
-        local = self.flags.index.tz_convert(None) + pd.Timedelta(hours=tz_offset_h - 1)
+        local = to_lst(self.flags.index, tz_offset_h) - pd.Timedelta(hours=1)
         long = pd.DataFrame(
             {
                 "year": np.repeat(local.year.to_numpy(), self.flags.shape[1]),

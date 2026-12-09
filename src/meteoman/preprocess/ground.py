@@ -42,6 +42,7 @@ import pandas as pd
 from meteoman.core import variables as v
 from meteoman.core.model import HourlyData
 from meteoman.epw.model import GroundTemperatureLayer
+from meteoman.timegrid import to_lst
 
 __all__ = [
     "DEPTHS_M",
@@ -113,7 +114,7 @@ def monthly_mean_dry_bulb(data: HourlyData, tz_offset_h: float) -> list[float]:
     Pools all years present; raises ``ValueError`` when a month has no value.
     """
     s = data.values[v.DRY_BULB]
-    local = s.index.tz_convert(None) + pd.Timedelta(hours=tz_offset_h - 1)
+    local = to_lst(s.index, tz_offset_h) - pd.Timedelta(hours=1)
     means = s.groupby(local.month).mean().reindex(range(1, 13))
     if means.isna().any():
         raise ValueError("every calendar month needs at least one dry-bulb value")

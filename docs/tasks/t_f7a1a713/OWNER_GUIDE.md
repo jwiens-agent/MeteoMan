@@ -53,10 +53,10 @@ Expect GHI around 900 near local noon with DNI and DHI filled, and `model` `diri
 ## Decisions worth knowing
 * Position is taken at the interval midpoint; ETR and the sun-up fraction average six
   sub-steps. An interval is "night" (everything zeroed) only if the sun is below the horizon
-  throughout `[end - 1 h, end]`. The test is exact: apparent zenith is checked at the row's own
+  throughout `[end - 1 h, end]`. The test is conservative: apparent zenith is checked at the row's own
   start, its own end, and the upper transit nearest the interval midpoint clamped into the
   interval (elevation within an hour peaks at one of those three), with the rule `apparent
-  zenith < 90`. A row never depends on its neighbours (`sun_up` column of `interval_sun`).
+  zenith < 90.05°` (start, end and clamped transit, with the scoped guarantee: see `interval_sun`). A row never depends on its neighbours (`sun_up` column of `interval_sun`).
   `sun_up_fraction` stays sample-based.
 * Closure tolerance: max(5 % of GHI, 10 Wh/m2), checked only where zenith < 85 degrees.
 * When DNI/DHI are replaced they are flagged `MODELLED` (the `modelled` series); DHI is set to

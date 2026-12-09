@@ -182,7 +182,7 @@ def test_heating_enthalpy_day_negative_h_is_written_as_humidity_ratio():
     f = day_fields(HEATING_ENTHALPY)
     assert f["Day Type"] == "WinterDesignDay"
     assert f["Humidity Condition Type"] == "HumidityRatio"
-    assert f["Humidity Ratio at Maximum Dry-Bulb"] == "0.001669"
+    assert f["Humidity Ratio at Maximum Dry-Bulb"] == "0.00166923"
     assert f["Enthalpy at Maximum Dry-Bulb"] == ""
     assert f["Wetbulb or DewPoint at Maximum Dry-Bulb"] == ""
     assert f["Sky Clearness"] == "0.0"
@@ -225,7 +225,7 @@ def test_slightly_negative_h_with_positive_w_is_humidity_ratio():
     d = _enthalpy_day(-0.1, max_db=-10.0)  # W = (h + 10060) / 2.48e6 > 0
     assert d.humidity_type == "HumidityRatio"
     assert d.humidity_ratio == pytest.approx((-0.1 + 10060.0) / (2.501e6 - 18600.0))
-    assert day_fields(d)["Humidity Ratio at Maximum Dry-Bulb"] == "0.004052"
+    assert day_fields(d)["Humidity Ratio at Maximum Dry-Bulb"] == "0.00405249"
 
 
 def test_h_above_130000_is_humidity_ratio():
