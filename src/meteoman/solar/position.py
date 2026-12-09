@@ -1,0 +1,129 @@
+"""Solar geometry for hour-ending intervals (PLAN 3.1, T9).
+
+Solar position of an interval is computed at its midpoint (``grid - 30 min``) with
+pvlib's NREL SPA. Quantities that depend on the whole interval (extraterrestrial
+horizontal radiation, the sun-up fraction) average ``SUBSTEPS`` sub-interval
+midpoints, so they stay right at sunrise and sunset when the midpoint sun is down
+but the sun is up for part of the hour.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+from pvlib import irradiance, solarposition
+
+__all__ = [
+    "SOLAR_CONSTANT",
+    "SUBSTEPS",
+    "interval_midpoints",
+    "interval_sun",
+    "solar_noon_lst_hour",
+    "solar_position",
+    "subinterval_times",
+]
+
+#: W/m2, the value the EPW/EnergyPlus convention uses for extraterrestrial radiation.
+SOLAR_CONSTANT = 1367.0
+#: Sub-interval samples per hour for sun-up fraction and mean cosine of zenith.
+SUBSTEPS = 6
+
+_HOUR = pd.Timedelta(hours=1)
+
+
+def _check_utc(grid: pd.DatetimeIndex) -> None:
+    if not isinstance(grid, pd.DatetimeIndex) or grid.tz is None or str(grid.tz) != "UTC":
+        raise ValueError("grid must be a tz-aware UTC DatetimeIndex of interval ends")
+
+
+def interval_midpoints(grid: pd.DatetimeIndex) -> pd.DatetimeIndex:
+    """Midpoints of the hour intervals that end at ``grid``."""
+    _check_utc(grid)
+    return grid - _HOUR / 2
+
+
+def subinterval_times(grid: pd.DatetimeIndex, substeps: int = SUBSTEPS) -> pd.DatetimeIndex:
+    """``substeps`` evenly spaced sub-interval midpoints per interval, interval-major."""
+    _check_utc(grid)
+    ends = grid.tz_convert("UTC").tz_localize(None)
+    hour_ns = _HOUR.value
+    offsets = np.array(
+        [(2 * k + 1) * hour_ns // (2 * substeps) - hour_ns for k in range(substeps)],
+        dtype="int64",
+    ).astype("timedelta64[ns]")
+    stamps = (ends.to_numpy()[:, None] + offsets[None, :]).ravel()
+    return pd.DatetimeIndex(stamps).tz_localize("UTC")
+
+
+def solar_position(
+    grid: pd.DatetimeIndex,
+    lat: float,
+    lon: float,
+    elevation_m: float = 0.0,
+    pressure_pa: float | None = None,
+    temperature_c: float = 12.0,
+) -> pd.DataFrame:
+    """SPA position at interval midpoints: ``zenith``, ``apparent_zenith``, ``azimuth``."""
+    pos = solarposition.get_solarposition(
+        interval_midpoints(grid),
+        lat,
+        lon,
+        altitude=elevation_m,
+        pressure=pressure_pa,
+        temperature=temperature_c,
+        method="nrel_numpy",
+    )
+    out = pos[["zenith", "apparent_zenith", "azimuth"]].copy()
+    out.index = grid
+    return out
+
+
+def interval_sun(
+    grid: pd.DatetimeIndex,
+    lat: float,
+    lon: float,
+    elevation_m: float = 0.0,
+    pressure_pa: float | None = None,
+    temperature_c: float = 12.0,
+    substeps: int = SUBSTEPS,
+) -> pd.DataFrame:
+    """Per-interval solar quantities, indexed by ``grid``.
+
+    Columns: ``zenith`` and ``apparent_zenith`` at the midpoint (degrees),
+    ``cos_zenith`` (cosine of the midpoint zenith), ``sun_up_fraction`` (share of
+    the interval with apparent elevation above 0), ``etr_dni`` (I0 in Wh/m2 when the
+    sun is up at any time in the interval, else 0) and ``etr_horiz`` (I0 times the
+    mean of ``max(cos z, 0)`` over the interval, Wh/m2).
+    """
+    out = solar_position(grid, lat, lon, elevation_m, pressure_pa, temperature_c)
+    sub = solarposition.get_solarposition(
+        subinterval_times(grid, substeps),
+        lat,
+        lon,
+        altitude=elevation_m,
+        pressure=pressure_pa,
+        temperature=temperature_c,
+        method="nrel_numpy",
+    )
+    n = len(grid)
+    cosz = np.cos(np.radians(sub["zenith"].to_numpy())).reshape(n, substeps)
+    up = (sub["apparent_zenith"].to_numpy() < 90.0).reshape(n, substeps)
+    i0 = irradiance.get_extra_radiation(
+        grid - _HOUR / 2, solar_constant=SOLAR_CONSTANT, method="spencer"
+    ).to_numpy()
+    fraction = up.mean(axis=1)
+    out["cos_zenith"] = np.cos(np.radians(out["zenith"].to_numpy()))
+    out["sun_up_fraction"] = fraction
+    out["etr_dni"] = np.where(fraction > 0, i0, 0.0)
+    out["etr_horiz"] = i0 * np.clip(cosz, 0.0, None).mean(axis=1)
+    return out
+
+
+def solar_noon_lst_hour(day_of_year, lon: float, tz_offset_h: float) -> np.ndarray:
+    """Local-standard-time clock hour (0-24, fractional) of solar noon.
+
+    ``12 - (lon - 15 * tz_offset_h) / 15 - EoT / 60`` with the Spencer (1971)
+    equation of time. The EPW hour containing solar noon is ``floor(result) + 1``.
+    """
+    eot_min = solarposition.equation_of_time_spencer71(np.atleast_1d(day_of_year))
+    return 12.0 - (lon - 15.0 * tz_offset_h) / 15.0 - np.asarray(eot_min) / 60.0
