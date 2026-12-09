@@ -64,4 +64,4 @@ Uncovered criteria: none.
 - CI result: see section D.
 
 ## D. Exact-head CI results
-(filled in after push)
+Head e3ed812 (developer dd21db4 + tester tests + report): run 48204055265, job `ci` conclusion success, 608 passed, 1 warning. This report commit is docs only; its own CI run is recorded in the card verdict.
