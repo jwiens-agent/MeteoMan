@@ -28,4 +28,4 @@ Items 1, 2 and 3 are each covered. Unchanged daily-range cutoff, PCWD sector con
 The handoff was accurate. Its "768 passed" matched my run before my additions. The CI count (902) differs because CI checks out the PR merge ref, as the developer stated.
 
 ## CI (exact head)
-See the PR #14 Verification section. Filled in below after the run.
+Exact-head CI results (final SHA, `ci` job conclusion, run id, count) are in the PR #14 Verification section; a report cannot contain its own commit SHA. They were checked against the pushed head before the verdict.
