@@ -32,3 +32,30 @@ Environment variables (see docs/PLAN.md section 4):
 | `ENERGYPLUS_DIR` | unset | EnergyPlus install for `eplus` tests |
 
 Most of these are read by code that later tasks add.
+
+## EnergyPlus check (AC4)
+
+Generated EPW and DDY files must be accepted by EnergyPlus 26.2 without severe errors.
+`tests/eplus/minimal.idf` is a one-zone model with ideal loads, zone and system sizing, and a
+Jan 1 to Dec 31 run period. The check appends the DDY to it and runs a sizing run (`-D`), then an
+annual run with the EPW.
+
+CI runs this on every pull request (`uv run pytest -m eplus`). The EnergyPlus 26.2.0 Linux x86_64
+tarball is downloaded once and cached under the key `energyplus-26.2.0-linux-x86_64`.
+
+Locally, download the tarball for your machine from the
+[EnergyPlus 26.2.0 release](https://github.com/NREL/EnergyPlus/releases/tag/v26.2.0), unpack it
+and set `ENERGYPLUS_DIR` to the folder that holds the `energyplus` executable:
+
+```
+# Linux arm64 (the agent sandbox); on a Mac use the Darwin macOS14.0-arm64 tarball instead
+curl -L -O https://github.com/NREL/EnergyPlus/releases/download/v26.2.0/EnergyPlus-26.2.0-4bd7a1f26f-Linux-Ubuntu24.04-arm64.tar.gz
+mkdir -p ~/energyplus && tar -xzf EnergyPlus-26.2.0-4bd7a1f26f-Linux-Ubuntu24.04-arm64.tar.gz -C ~/energyplus --strip-components=1
+export ENERGYPLUS_DIR=~/energyplus
+uv run pytest -m eplus -rA                             # the eplus tests (skipped, not failed, without ENERGYPLUS_DIR)
+uv run python scripts/eplus_check.py my.epw my.ddy     # the same check on any two files
+```
+
+`scripts/eplus_check.py` prints a summary of severe errors, fatal errors and warnings from
+`eplusout.err` for both runs. Exit status: 0 clean, 1 severe or fatal error or incomplete run,
+2 bad usage or no EnergyPlus install. `--work-dir DIR` keeps the EnergyPlus output folders.
