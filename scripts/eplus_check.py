@@ -138,6 +138,14 @@ def run_check(
     return [sizing, annual]
 
 
+def version_line(eplus_dir: str | os.PathLike[str]) -> str:
+    """First line of ``energyplus --version`` (for the summary header)."""
+    proc = subprocess.run(
+        [str(energyplus_exe(eplus_dir)), "--version"], capture_output=True, text=True, timeout=60
+    )
+    return (proc.stdout.strip().splitlines() or ["EnergyPlus (version unknown)"])[0]
+
+
 def summary(results: list[RunResult], limit: int = 10) -> str:
     """Human-readable error summary."""
     lines = []
@@ -177,6 +185,7 @@ def main(argv: list[str] | None = None) -> int:
     except FileNotFoundError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
+    print(version_line(eplus_dir))
     if args.work_dir:
         results = run_check(args.epw, args.ddy, eplus_dir, args.work_dir)
     else:
