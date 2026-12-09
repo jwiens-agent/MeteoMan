@@ -37,3 +37,15 @@ Handoff was followable. The `FS = 1` row in TEST_HANDOFF.md already hedges; it i
 
 ## Exact-head CI
 See the section appended after the push.
+
+## Round 2 (head 2caaf20 re-verified)
+
+### Sandbox (fresh `uv sync --locked`)
+- ruff check, ruff format --check, check_licenses.py: clean. `uv run pytest -q`: 719 passed.
+- `docs/tasks/t_95b450ab/tester/recompute.py` (stdlib only): max abs diff vs CSV over 60 FS + 6 WS = 0.0.
+- AC1: my three former xfail disjoint cases now pass as ordinary tests (disjoint above/below = 1, identical = 0).
+- All other ACs unchanged and passing (ranking, persistence x3, fallback, excluded months, weights).
+- Caveat: rank-sum ranking rule and per-month percentiles remain unverified against Wilcox & Marion (not available offline). Disjoint=1 is a defined special case.
+
+### Exact-head CI
+See the final section appended after the push.
