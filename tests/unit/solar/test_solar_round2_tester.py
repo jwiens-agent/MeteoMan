@@ -24,6 +24,9 @@ def _scan_up(end: pd.Timestamp, lat: float, lon: float) -> tuple[bool, float]:
     return bool((z.apparent_zenith < 90).any()), float(z.apparent_zenith.min())
 
 
+# Allowance for the 10 s scan step and probe-vs-scan maximum (tester round 3).
+SCAN_ALLOW_DEG = 0.01
+
 # (grid, lat, lon, expected sun_up) -- rows of the architect's table
 TABLE = [
     (("2023-03-20 06:00",), 0.0, 2.0, True),
@@ -75,7 +78,7 @@ def test_sun_up_matches_10s_scan(lat, lon):
     for end in grid:
         up, zmin = _scan_up(end, lat, lon)
         got = bool(res.loc[end, "sun_up"])
-        if (up and not got) or (got and not up and zmin >= 90.0 + 2 * HORIZON_TOL_DEG):
+        if (up and not got) or (got and not up and zmin >= 90.0 + HORIZON_TOL_DEG + SCAN_ALLOW_DEG):
             bad.append(str(end))
     assert not bad, bad[:5]
 
