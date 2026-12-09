@@ -55,3 +55,22 @@ See the section appended below after the final push.
 - Earlier developer runs: 6af89d4 run 48400798169 (cache miss, then save, 1m43s) and 67d4ebb run 48401586913 (cache hit, 1m22s).
 - This report was added in a later docs-only commit. Its own `ci` run is checked separately before the verdict.
 - Not done: I could not delete ~/scratch/t_9ab083ec (recursive delete is blocked); the 234 MB tarball is removed and the extracted install remains until the automatic cleanup.
+
+## Round 1 (tester)
+
+Reviewed head fc3fb7e (developer's fix round). No permanent tests added this round.
+
+### Sandbox (full-history checkout, `ENERGYPLUS_DIR` unset)
+- `git rev-parse --is-shallow-repository`: false.
+- `uv run ruff check . && uv run ruff format --check . && uv run python scripts/check_licenses.py && uv run pytest -q`: all OK, `1514 passed, 8 skipped` (the 8 are the eplus tests, skipped by design).
+- `test_src_untouched_by_t8` is gone from `tests/eplus/test_eplus_tester.py` (diff shows only its deletion); `grep -rn untouched_by_t8 tests` finds nothing; no history-based test replaced it. File has 13 `def test_`.
+- Changed files vs the merge commit 6cc2456: README.md, OWNER_GUIDE.md, TEST_REPORT.md, tests/eplus/test_eplus_tester.py only.
+- Docs wording confirmed: OWNER_GUIDE.md says 8 skipped / 8 tests, "every pull request that changes more than docs (`paths-ignore` excludes `**/*.md` and `docs/**`)", and "accepted the synthetic EPW/DDY pair"; README.md:43 has the same qualification; TEST_REPORT.md says 3 + 5 = 8.
+
+### CI (GitHub Actions, separate from sandbox)
+- Run 48408851324 on exact head fc3fb7e: `ci` success. Lint "All checks passed!"; Tests `1514 passed, 8 skipped`; EnergyPlus check `collected 1522 items / 1514 deselected / 8 selected` then `8 passed, 1514 deselected in 6.09s` (0 skipped).
+- Run 48408486781 on 5e87510: `ci` success, same counts.
+
+### Handoff inaccuracies
+- The developer said fc3fb7e had no `ci` run of its own. It does (run 48408851324); the Round 1 developer line above is therefore understated, not wrong in result.
+- The tester commit that adds this section is docs-only, so `paths-ignore` gives it no `ci` run; the last code-bearing head with a green run is fc3fb7e.
