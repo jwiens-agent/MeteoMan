@@ -1,0 +1,6 @@
+rank,year,ghi_mean_diff,ghi_median_diff,exclusions,chosen
+1,2004,64.4555555555562,103.5,,1
+2,2003,526.9111111111106,498.0,most_runs:db_cold;longest_run:ghi_low,0
+3,2002,548.2111111111108,620.5,zero_runs:db_hot;longest_run:db_cold;longest_run:ghi_low;most_runs:ghi_low,0
+4,2005,735.1222222222223,721.5,most_runs:db_hot,0
+5,2006,1057.2555555555555,1041.0,longest_run:db_hot,0

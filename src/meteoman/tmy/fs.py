@@ -1,0 +1,75 @@
+"""Daily indices, empirical CDFs, Finkelstein-Schafer statistic and weighted sum.
+
+Reference: Wilcox & Marion 2008, NREL/TP-581-43156, the FS and weighting sections and
+Table 2 (page numbers not verified offline); the FS statistic is from
+Finkelstein & Schafer 1971 as used by Marion & Urban 1995 (TMY2).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+
+import numpy as np
+import pandas as pd
+
+from meteoman.core import variables as v
+from meteoman.tmy.method import INDEX_NAMES
+
+
+def daily_indices(values: pd.DataFrame, tz_offset_h: float) -> pd.DataFrame:
+    """Daily indices per local standard-time day from hourly values.
+
+    ``values`` has a UTC DatetimeIndex and the core variable columns. Days with
+    fewer than 24 hours are dropped. Returns a frame indexed by naive dates.
+    (Wilcox & Marion 2008, Table 2: the daily indices.)
+    """
+    lst = values.copy()
+    lst.index = (values.index + pd.Timedelta(hours=tz_offset_h)).tz_localize(None)
+    day = lst.index.normalize()
+    g = lst.groupby(day)
+    n = g[v.DRY_BULB].count()
+    out = pd.DataFrame(
+        {
+            "db_max": g[v.DRY_BULB].max(),
+            "db_min": g[v.DRY_BULB].min(),
+            "db_mean": g[v.DRY_BULB].mean(),
+            "dp_max": g[v.DEW_POINT].max(),
+            "dp_min": g[v.DEW_POINT].min(),
+            "dp_mean": g[v.DEW_POINT].mean(),
+            "ws_max": g[v.WIND_SPEED].max(),
+            "ws_mean": g[v.WIND_SPEED].mean(),
+            "ghi": g[v.GHI].sum(min_count=1),
+            "dni": g[v.DNI].sum(min_count=1),
+        }
+    )
+    out = out[n == 24]
+    out.index.name = "date"
+    return out[list(INDEX_NAMES)]
+
+
+def ecdf(sample: Sequence[float] | np.ndarray, x: float | np.ndarray) -> np.ndarray:
+    """Empirical CDF of ``sample`` at ``x``: fraction of sample values <= x."""
+    s = np.sort(np.asarray(sample, dtype=float))
+    if s.size == 0:
+        raise ValueError("empty sample")
+    return np.searchsorted(s, np.asarray(x, dtype=float), side="right") / s.size
+
+
+def fs_statistic(candidate: Sequence[float], long_term: Sequence[float]) -> float:
+    """FS = mean over the candidate's days of |CDF_cand(x_i) - CDF_long(x_i)|.
+
+    Finkelstein-Schafer statistic (Wilcox & Marion 2008, FS definition). 0 for
+    identical distributions. For a candidate entirely on one side of the long-term
+    sample it is 1 when the candidate's days are tied (or a
+    single day), and (n+1)/2n or (n-1)/2n for n distinct days, because the candidate's own
+    CDF steps from 1/n up to 1.
+    """
+    x = np.asarray(candidate, dtype=float)
+    if x.size == 0:
+        raise ValueError("empty candidate")
+    return float(np.mean(np.abs(ecdf(x, x) - ecdf(long_term, x))))
+
+
+def weighted_sum(fs: Mapping[str, float], weights: Mapping[str, float]) -> float:
+    """WS = sum of weight * FS over the daily indices (Wilcox & Marion 2008, weighted sum)."""
+    return float(sum(weights[k] * fs[k] for k in INDEX_NAMES))
