@@ -47,3 +47,20 @@ produced by `scripts/record/ghcnh_catalog.py`.
 ## Other changes to check
 - `git diff main -- docs/DATA_LICENSING.md`: only the Decision column (`(b)`, `exclude`, `yes`, `approved`, `approved`, `approved`, `yes`) and the line "Owner decisions recorded 2026-12-09 (all recommendations approved)." change.
 - `git diff main --stat` shows no change to `pyproject.toml`, `uv.lock`, `src/meteoman/sources/era5.py`.
+
+## Round 1
+Setup: `git fetch && git checkout feat/t10-stations && git pull --ff-only && uv sync --locked`.
+Full suite: `uv run pytest -q` → 1627 passed, 8 skipped. Stations only: `uv run pytest -q tests/unit/stations` → 72 passed. Live: `uv run pytest -q -m live tests/live/test_ghcnh_catalog_live.py` → 1 passed (not skipped).
+
+| # | Item | Check | Expected |
+|---|------|-------|----------|
+| 1 | D21 year | `standard_offset_h(-25.28, -57.63, year=2026)` and `year=2024`; `year` positional raises `TypeError`; no `year` = current UTC year | -3.0, -4.0; TypeError; equals explicit current year |
+| 2 | tzdata source | monkeypatch `zoneinfo.TZPATH = ()`, clear `meteoman.stations.timezone._zone` cache, call `standard_offset_h(-25.28,-57.63,year=2026)`; `pyproject.toml` lists `tzdata`; `git diff uv.lock` adds only two `{ name = "tzdata" }` lines | -3.0; yes; yes |
+| 3 | Existing cities | Chicago -6, Madrid 1, Mumbai 5.5, Kathmandu 5.75, Adelaide 9.5 (default year) | unchanged |
+| 4 | Ranking | `Catalog.search("can")` on a catalog with CANBERRA and `CAN…` IDs | CANBERRA first. Order: exact ID, WMO/ICAO, name prefix, word prefix, ID prefix, substring, ISO |
+| 5 | Pairs | `test_rank_*`, `test_name_match_precedes_canadian_id_prefix` in test_catalog.py. Mutate `_rank` (swap any two ranks, drop the ICAO/WMO rank, change tie-break to ID-only) | each mutation fails a test |
+| 6 | Direct asserts | `test_search_exact_id_ranks_first_even_with_other_matches` | asserts `hits` non-empty and `hits[0].id` |
+| 7 | Malformed rows | list row `BBB,1,2` (short) or empty NAME; summary row with 3 fields, 5 fields, or non-numeric values | `StationCatalogError` naming the row number and ID; never AttributeError/ValueError. Rows with empty or out-of-range coordinates are still skipped |
+| 8 | Docs | OWNER_GUIDE says 72 tests and about 38,900 stations; TEST_REPORT CI section is filled by the tester | yes |
+
+Note: `tests/unit/test_ci_skeleton_tester.py` (T1 tester file) pins the runtime dependency set; `tzdata` was added to it, one line. This is outside the stated edit scope but required by the new direct dependency.

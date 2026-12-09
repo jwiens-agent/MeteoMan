@@ -13,6 +13,7 @@ dependencies = [
     "httpx",
     "numpy",
     "pandas",
+    "tzdata",
     "pvlib",
     "cdsapi",
     "timezonefinder",

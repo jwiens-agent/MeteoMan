@@ -461,6 +461,7 @@ dependencies = [
     { name = "python-multipart" },
     { name = "starlette" },
     { name = "timezonefinder" },
+    { name = "tzdata" },
     { name = "uvicorn" },
 ]
 
@@ -483,6 +484,7 @@ requires-dist = [
     { name = "python-multipart" },
     { name = "starlette" },
     { name = "timezonefinder" },
+    { name = "tzdata" },
     { name = "uvicorn" },
 ]
 

@@ -186,6 +186,27 @@ def test_malformed_inventory_and_list_raise():
         cat.parse_station_list("ID,LAT\n1,2\n")
 
 
+def test_short_list_row_raises_naming_the_row():
+    text = "GHCN_ID,LATITUDE,LONGITUDE,ELEVATION,STATE,NAME\nAAA,1,2,3,,A\nBBB,1,2\n"
+    with pytest.raises(StationCatalogError, match=r"row 3.*BBB"):
+        Catalog.from_text(text, [])
+
+
+def test_list_row_without_name_raises_naming_the_row():
+    text = "GHCN_ID,LATITUDE,LONGITUDE,ELEVATION,STATE,NAME\nAAA,1,2,3,,  \n"
+    with pytest.raises(StationCatalogError, match=r"row 2.*NAME.*AAA"):
+        Catalog.from_text(text, [])
+
+
+@pytest.mark.parametrize(
+    "bad", ["BBB,1998,10\n", "BBB,1998,10,0.5,extra\n", "BBB,year,10,0.5\n", "BBB,1998,10,x\n"]
+)
+def test_malformed_summary_row_raises_naming_the_row(bad):
+    text = "id,year,observed_h,completeness\nAAA,2000,5,0.1\n" + bad
+    with pytest.raises(StationCatalogError, match=r"row 3.*BBB"):
+        cat.summary_from_csv(text)
+
+
 def test_list_rows_without_coordinates_are_skipped():
     text = (
         "GHCN_ID,LATITUDE,LONGITUDE,ELEVATION,STATE,NAME\nAAA,,,1,,A\nBBB,95,0,1,,B\nCCC,1,2,,,C\n"
@@ -268,3 +289,80 @@ def test_load_network_error_is_wrapped(tmp_path):
     with httpx.Client(transport=httpx.MockTransport(boom)) as client:
         with pytest.raises(StationCatalogError, match="down"):
             Catalog.load(RawCache(tmp_path), client)
+
+
+# ---- ranking: a synthetic catalog where only the rank decides each adjacent pair ---------
+_HDR = "GHCN_ID,LATITUDE,LONGITUDE,ELEVATION,STATE,NAME,WMO_ID,ICAO,ISO_CODE\n"
+
+
+def _synthetic(stations: list[tuple], years: dict[str, int] | None = None) -> Catalog:
+    """``stations``: (id, name, wmo, icao, iso). ``years``: {id: record length from 2000}."""
+    rows = "".join(f"{i},10,10,1,,{n},{w},{c},{o}\n" for i, n, w, c, o in stations)
+    inv = [
+        f"{sid} {y} " + " ".join(["744"] * 12)
+        for sid, n in (years or {}).items()
+        for y in range(2000, 2000 + n)
+    ]
+    return Catalog.from_text(_HDR + rows, inv)
+
+
+def test_rank_orders_every_adjacent_pair():
+    # Query "abc". Lower ranks get LONGER records, so the tie-break works against the rank
+    # order: only the rank can put them in the expected order.
+    stations = [
+        ("R6ISO", "ZZ SIX", "", "", "ABC"),
+        ("R5SUB", "SOUTHABC", "", "", ""),
+        ("ABC0000004", "ZZ FOUR", "", "", ""),  # ID prefix (rank 4)
+        ("R3WORD", "NORTH ABCD", "", "", ""),
+        ("R2NAME", "ABCDEF TOWN", "", "", ""),
+        ("R1ICAO", "ZZ ONE", "", "ABC", ""),
+        ("ABC", "ZZ ZERO", "", "", ""),
+    ]
+    c = _synthetic(stations, {s[0]: n for s, n in zip(stations, range(30, 0, -4), strict=False)})
+    assert [s.id for s in c.search("abc")] == [
+        "ABC",
+        "R1ICAO",
+        "R2NAME",
+        "R3WORD",
+        "ABC0000004",
+        "R5SUB",
+        "R6ISO",
+    ]
+
+
+def test_rank_wmo_equals_icao_rank():
+    c = _synthetic([("W1", "ZZ", "72530", "", ""), ("N1", "72530 STATION", "", "", "")], {"N1": 20})
+    assert [s.id for s in c.search("72530")] == ["W1", "N1"]
+
+
+def test_rank_icao_beats_name_word_of_another_station():
+    # the live "KRIC" case: Richmond's ICAO is KRIC, another station's name starts with KRIC
+    c = _synthetic(
+        [
+            ("USW00000001", "RICHMOND INTL", "", "KRIC", ""),
+            ("USW00000002", "KRIC FIELD", "", "", ""),
+        ],
+        {"USW00000002": 25, "USW00000001": 3},
+    )
+    assert [s.id for s in c.search("kric")] == ["USW00000001", "USW00000002"]
+
+
+def test_rank_ties_longer_record_first_then_id():
+    c = _synthetic(
+        [(i, "TIE POINT", "", "", "") for i in ("T3", "T1", "T2", "T4")],
+        {"T3": 5, "T1": 5, "T2": 10},  # T4 has no record
+    )
+    assert [s.id for s in c.search("tie")] == ["T2", "T1", "T3", "T4"]
+
+
+def test_name_match_precedes_canadian_id_prefix():
+    # "can": CANBERRA (name prefix) before the CAN... IDs (ID prefix) with longer records
+    c = _synthetic(
+        [
+            ("CAN00000001", "WINNIPEG", "", "", ""),
+            ("CAN00000002", "TORONTO", "", "", ""),
+            ("ASM00094926", "CANBERRA AIRPORT", "", "", ""),
+        ],
+        {"CAN00000001": 30, "CAN00000002": 20},
+    )
+    assert [s.id for s in c.search("can")] == ["ASM00094926", "CAN00000001", "CAN00000002"]

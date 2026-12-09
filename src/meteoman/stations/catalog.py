@@ -72,14 +72,24 @@ class Nearby:
 
 
 def parse_station_list(text: str) -> list[dict]:
-    """Rows of ``ghcnh-station-list.csv`` (columns by name). Rows without usable coordinates
-    are skipped."""
+    """Rows of ``ghcnh-station-list.csv`` (columns by name).
+
+    Rows whose coordinates are empty or out of range are skipped. A row that is short (a
+    required column is absent) or has an empty NAME raises :class:`StationCatalogError`
+    naming the row.
+    """
     reader = csv.DictReader(io.StringIO(text))
     missing = [c for c in _LIST_COLUMNS if c not in (reader.fieldnames or [])]
     if missing:
         raise StationCatalogError(f"station list lacks columns {missing}")
     rows = []
     for row in reader:
+        where = f"station list row {reader.line_num}"
+        short = [c for c in _LIST_COLUMNS if row.get(c) is None]
+        if short:
+            raise StationCatalogError(f"{where}: missing field(s) {short}: {_row_text(row)}")
+        if not row["NAME"].strip():
+            raise StationCatalogError(f"{where}: empty NAME: {_row_text(row)}")
         try:
             lat, lon = float(row["LATITUDE"]), float(row["LONGITUDE"])
         except (TypeError, ValueError):
@@ -88,6 +98,10 @@ def parse_station_list(text: str) -> list[dict]:
             continue
         rows.append(row)
     return rows
+
+
+def _row_text(row: dict) -> str:
+    return repr(",".join(str(v) for v in row.values() if v is not None))[:80]
 
 
 def hours_in_year(year: int) -> int:
@@ -137,8 +151,14 @@ def summary_from_csv(text: str) -> Summary:
     if tuple(next(reader, ())) != _SUMMARY_HEADER:
         raise StationCatalogError("station summary has an unexpected header")
     out: Summary = {}
-    for sid, year, observed, comp in reader:
-        out.setdefault(sid, {})[int(year)] = (int(observed), float(comp))
+    for fields in reader:
+        try:
+            sid, year, observed, comp = fields
+            out.setdefault(sid, {})[int(year)] = (int(observed), float(comp))
+        except ValueError as exc:
+            raise StationCatalogError(
+                f"station summary row {reader.line_num} is malformed: {fields!r}"
+            ) from exc
     return out
 
 
@@ -238,8 +258,9 @@ class Catalog:
     def search(self, q: str, limit: int = 20) -> list[StationInfo]:
         """Stations matching ``q`` by ID, WMO, ICAO, name or country.
 
-        Ranking: exact ID, exact WMO/ICAO, ID prefix, name prefix, word prefix in the name,
-        name substring, country (ID prefix or ISO code). Ties: longer record first, then ID.
+        Ranking: exact ID, exact WMO/ICAO, name prefix, word prefix in the name, ID prefix,
+        name substring, ISO code. (The two-letter country is the ID prefix, so it is covered by
+        the ID-prefix rank.) Ties: longer record first, then ID.
         """
         needle = _norm(q)
         if not needle or limit <= 0:
@@ -271,15 +292,15 @@ def _rank(needle: str, s: StationInfo) -> int | None:
         return 0
     if needle in (_norm(s.wmo_id), _norm(s.icao)):
         return 1
-    if sid.startswith(needle):
-        return 2
     if name.startswith(needle):
-        return 3
+        return 2
     if any(w.startswith(needle) for w in name.split()):
+        return 3
+    if sid.startswith(needle):
         return 4
     if needle in name:
         return 5
-    if needle in (_norm(s.iso_code), s.country.casefold()):
+    if needle == _norm(s.iso_code):
         return 6
     return None
 

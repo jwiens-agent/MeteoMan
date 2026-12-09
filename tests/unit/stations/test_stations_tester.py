@@ -47,11 +47,13 @@ def test_fixture_is_trimmed():
 
 
 def test_search_exact_id_ranks_first_even_with_other_matches(cat):
-    for s in cat.search("USW00094846", limit=50)[:1]:
-        assert s.id == "USW00094846"
-    # an ID prefix lists the exact station first among prefix matches
+    hits = cat.search("USW00094846", limit=50)
+    assert hits
+    assert hits[0].id == "USW00094846"
+    # an ID prefix lists a station whose ID starts with it first
     hits = cat.search("USW000948", limit=50)
-    assert hits and all(h.id.startswith("USW000948") for h in hits[:1])
+    assert hits
+    assert hits[0].id.startswith("USW000948")
 
 
 def test_search_name_prefix_precedes_non_prefix(cat):
