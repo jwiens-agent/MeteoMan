@@ -1,34 +1,25 @@
-# T6 TEST_REPORT (tester)
+# T6 TEST_REPORT (tester), round 2
 
-Verdict: **FAIL (changes requested)**. Two real third-party TMYx quirks are rejected.
+Verdict: **PASS**.
 
-## Sandbox results (own sandbox, `uv sync --locked`, developer head 8038140)
-Note: sandbox /tmp was full, so I ran with TMPDIR on disk; before that, 24 tmp_path tests failed with ENOSPC (environment only).
-- `ruff check`, `ruff format --check`, `scripts/check_licenses.py`: clean.
-- `pytest -q`: 630 passed, 1 warning (developer head).
-- Handoff case 1 (round trip on goldens): pass (pytest). Case 2 (TMYx fixture typical, codes name + month_years; real_year_small not typical): pass.
-- Case 3, 8 malformed fixtures: output matches the handoff exactly; I checked that the named line holds the defect for 01, 02, 03, 05, 06, 07, 08 (sed on the line); 04 reports end of file at line 28.
-- Case 4 tolerance (CRLF, BOM, trailing commas, extra header comments): pass (test_reader.py).
-- Case 5 no evaluation: grep shows only docstring words; an ast test exists. Pass.
-- Case 6 to_hourly: pass (test_convert.py).
-- Manual real-file check: downloaded the public San Francisco TMYx EPW from climate.onebuilding.org (sandbox only, not committed).
-  `read_epw_file` FAILS:
-  1. `line 4, field ground layer 1: '' is not a number`. Real files write `GROUND TEMPERATURES,3,.5,,,,10.80,...` with blank conductivity, density and specific heat.
-  2. After working around 1 locally: `line 142, field 20 (Zenith Luminance): value 10175 is outside the valid range 0 to 9999`. Real files hold values up to at least 12884 in many rows (15+ in the first pass).
-  The CRLF, trailing comma on DESIGN CONDITIONS and the COMMENTS quoting parsed fine.
-- New tests `tests/unit/epw/test_reader_tester.py` (2 cases, derived in memory from the hand-built fixture): both FAIL on this head with the errors above.
+## Sandbox results (own sandbox, fresh `uv sync --locked`, developer head 9dc9e21)
+Note: sandbox /tmp is a full tmpfs, so pytest ran with TMPDIR on disk.
+- `uv run ruff check .`, `ruff format --check .`, `scripts/check_licenses.py`: clean.
+- `uv run pytest -q`: 634 passed, 1 warning.
+- Round-1 cases (round trip on goldens, TMYx fixture with both reasons, 8 malformed fixtures naming the line, CRLF/BOM/trailing commas/extra comments, no-eval ast test, to_hourly): pass.
+- `tests/unit/epw/test_reader_tester.py` (my 2 round-1 cases) now pass.
+- Manual real-file check (sandbox only, not committed): downloaded the public San Francisco TMYx 2009-2023 EPW from climate.onebuilding.org.
+  - `read_epw_file`: reads without error.
+  - `detect_typical`: is_typical=True, codes ('name', 'month_years').
+  - `to_hourly`: returns (Site, HourlyData) with 8760 values/flags rows.
+  - Command: a short script calling the three functions on the extracted file.
 
 ## Acceptance criteria
-- Round trip on T5 goldens: covered, pass.
-- TMYx-layout fixture typical, both reasons: covered, pass.
-- 8 malformed fixtures, line named: covered, pass.
-- Never executes input: covered, pass.
-- Accepts real third-party EPWs (CRLF, BOM, trailing commas, extra comments): synthetic variants pass, but a real TMYx file is rejected. Not met.
-- Uncovered: none beyond the above.
+All covered and passing: round trip on goldens; TMYx-layout fixture typical with both reasons; 8 malformed fixtures naming the line; input never evaluated; real third-party EPW accepted (CRLF, BOM, trailing commas, extra comments, and a real TMYx file). Uncovered: none.
 
-## Unclear or wrong in the handoff
-Nothing wrong. It says the ranges are in `validate.RANGES`: the real-data failures come from that table (field 20) and from `_ground` in reader.py.
-Blank ground-layer values: `GroundTemperatureLayer` fields are floats, so blank may need a T5 model change (architect decision) or a documented default.
+## Handoff notes
+- Blank ground-layer soil properties read as 0.0 (documented default, no T5 model change). Architect may want to confirm this.
+- `read_epw_file` and `detect_typical` are imported from `meteoman.epw.reader` / `.typical`; only `to_hourly` is re-exported from the package.
 
 ## CI results on the exact head
-See the end of this file (filled in after the push).
+Filled in below after the push.
