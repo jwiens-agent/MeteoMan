@@ -2,7 +2,7 @@
 
 Setup: `git fetch origin && git checkout feat/t16-gap-fill && uv sync --locked`
 
-Full suite: `uv run pytest -q` (expect 935 passed locally; use the CI count for the exact head).
+Full suite: `uv run pytest -q` (CI on head 775910b reported 978 passed).
 
 New tests are at the end of `tests/unit/preprocess/test_fill.py`. Run them with `uv run pytest tests/unit/preprocess/test_fill.py -q`.
 
