@@ -64,3 +64,21 @@ only "absent".
 - Note for the report: `CredentialsMissing` lives in `meteoman.sources.era5` (the card's file list has no shared
   errors module); T18 imports it from there.
 - Add your own tests only as `tests/unit/sources/test_era5_tester.py`.
+
+## Round 1 (architect CHANGES on PR #28)
+
+Key safety: never print or log `CDSAPI_KEY`; check it only with `test -n "$CDSAPI_KEY" && echo set`.
+
+Setup: `uv sync --locked`. Full gate: `uv run ruff check . && uv run ruff format --check . && uv run python scripts/check_licenses.py && uv run pytest -q` (expect 1621 passed, 8 skipped, 2 deselected).
+Live (needs key, about 45 s): `uv run pytest -q tests/live/test_era5_live.py -m live -s` (expect 2 passed, grid point 42.0, -88.0).
+
+Cases (all in `tests/unit/sources/test_era5.py`; pin `now` with `Era5Adapter(client, cache=..., now=lambda: dt)`):
+1. Clamp: `latest_available_date(2025-03-10 15:30 UTC)` is 2025-03-03; `fetch_year(2025)` requests `2025-01-01/2025-03-03`; 2024 requests `2024-01-01/2024-12-31`; `fetch_range` is clamped too.
+2. Unpublished: now 2025-01-05, `fetch_year(2025)` sends no client call, returns an empty UTC-indexed frame with the requested columns, `meta["elevation_estimate_m"] is None`, logs "no request". An unpublished `fetch_range` likewise. Nothing is cached.
+3. Years 1939, 0, 2026, 3000 (now in 2025) raise `ValueError` before any call; 1940 is accepted.
+4. Cache: second `fetch_year` makes no client call, `cache_hit` True, same `retrieved_utc` (from the sidecar); sidecar age 23 h hits, 25 h refetches (year ended < 90 days); year ended > 90 days is never refetched even at 400 days old; `fetch_range` leaves the cache empty; cached bytes are the unzipped CSV and the sidecar holds url, dataset, request, grid_lat, grid_lon; no dummy key in any cache file.
+5. Retry: stub `cdsapi` receives `retry_max == 3`, `sleep_max <= 30`. Lock: released after a failing `retrieve` and can be re-acquired.
+6. `meta["url"]` comes from the client (`CdsApiClient.url`).
+7. Live: both tests pass; the token part (`raw.rsplit(":",1)[-1]`) is absent from `repr(meta)`; second test fetches the 3 days ending at `latest_available_date()`.
+Edge: if the live test fails with an authentication error, block as needs_input ("CDS key rejected").
+Add your own tests only as `tests/unit/sources/test_era5_tester_r1.py`.

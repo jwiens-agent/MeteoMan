@@ -13,6 +13,10 @@ Conventions (PLAN §2.2, §1):
   and non-zero for the hour ending at 11 UTC, the first hour after sunrise);
 * J/m² -> Wh/m² by /3600, m -> mm by x1000, cloud cover 0-1 -> tenths, K -> degC.
 
+Unpublished dates (R2): ERA5T lags real time by about 5 days, so nothing later than
+:func:`latest_available_date` (UTC date of now minus 7 days) is ever requested. A fully
+unpublished range sends no request and yields an empty frame plus a warning.
+
 Credentials come from the environment only (``CDSAPI_URL``, ``CDSAPI_KEY``) and are never
 logged, stored in ``meta`` or echoed in an error message.
 """
@@ -26,6 +30,7 @@ import os
 import tempfile
 import threading
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
@@ -33,6 +38,7 @@ import numpy as np
 import pandas as pd
 
 from meteoman.core import variables as V
+from meteoman.core.cache import RawCache, max_age_for_year
 from meteoman.core.errors import MeteoManError
 from meteoman.core.model import Site
 from meteoman.sources.base import SourceData, SourceKind
@@ -78,6 +84,8 @@ PROVIDED: frozenset[str] = frozenset(
 )
 
 FIRST_YEAR = 1940  # start of ERA5
+#: Days ERA5T lags behind real time (dataset page: about 5), plus a margin.
+LATENCY_DAYS = 7
 
 _R_DRY = 287.05  # J/(kg K)
 _G = 9.80665  # m/s²
@@ -147,7 +155,23 @@ def _redact(text: str, key: str, raw_key: str) -> str:
 
 
 class CdsApiClient:
-    """:class:`CdsClient` backed by ``cdsapi``; credentials from the environment only."""
+    """:class:`CdsClient` backed by ``cdsapi``; credentials from the environment only.
+
+    The client is built with ``retry_max=3`` (the same budget as POWER, T12) and
+    ``sleep_max=30``. Worst case with the process-wide request lock held: the retries add at
+    most 3 x 30 s = 90 s of sleeping on top of the time CDS needs for the job (queue plus
+    processing). cdsapi polls until the job ends and has no overall timeout, so the queue
+    wait itself is not bounded here; a 3-day request took 2.3 s in the live test. Other
+    ERA5 requests in the same process wait for the lock for that long.
+    """
+
+    RETRY_MAX = 3
+    SLEEP_MAX = 30
+
+    @property
+    def url(self) -> str:
+        """The CDS endpoint this client uses (never the key)."""
+        return os.environ.get(URL_VAR, "").strip() or DEFAULT_URL
 
     def retrieve(self, dataset: str, request: dict) -> bytes:
         url, key = _read_credentials()
@@ -157,7 +181,12 @@ class CdsApiClient:
         with _REQUEST_LOCK:
             try:
                 client = cdsapi.Client(
-                    url=url, key=key, quiet=True, progress=False, retry_max=10, sleep_max=30
+                    url=url,
+                    key=key,
+                    quiet=True,
+                    progress=False,
+                    retry_max=self.RETRY_MAX,
+                    sleep_max=self.SLEEP_MAX,
                 )
                 with tempfile.TemporaryDirectory(prefix="meteoman-era5-") as tmp:
                     target = str(Path(tmp) / "reply.bin")
@@ -169,6 +198,13 @@ class CdsApiClient:
                 raise CdsRequestError(
                     f"CDS request for {dataset} failed ({type(exc).__name__}): {msg[:600]}"
                 ) from None
+
+
+def latest_available_date(now: dt.datetime) -> dt.date:
+    """UTC date of ``now`` minus 7 days: the newest date a request may ask for (R2)."""
+    if now.tzinfo is None:
+        raise ValueError("now must be timezone-aware")
+    return now.astimezone(dt.UTC).date() - dt.timedelta(days=LATENCY_DAYS)
 
 
 def location_key(lat: float, lon: float) -> str:
@@ -296,22 +332,123 @@ class Era5Adapter:
     )
     variables = PROVIDED
 
-    def __init__(self, client: CdsClient | None = None) -> None:
+    def __init__(
+        self,
+        client: CdsClient | None = None,
+        cache: RawCache | None = None,
+        now: Callable[[], dt.datetime] | None = None,
+    ) -> None:
         self._client: CdsClient = client if client is not None else CdsApiClient()
+        self._cache = cache
+        self._now: Callable[[], dt.datetime] = now or (lambda: dt.datetime.now(dt.UTC))
+
+    def latest_available_date(self, now: dt.datetime | None = None) -> dt.date:
+        """Last UTC date ERA5T can be assumed to hold: the UTC date of now minus 7 days."""
+        return latest_available_date(now or self._now())
 
     def available_years(self, site: Site) -> range | None:
-        return range(FIRST_YEAR, dt.datetime.now(dt.UTC).year + 1)
+        return range(FIRST_YEAR, self._now().astimezone(dt.UTC).year + 1)
+
+    def _check_year(self, year: int) -> None:
+        last = self._now().astimezone(dt.UTC).year
+        if not FIRST_YEAR <= year <= last:
+            raise ValueError(f"ERA5 covers {FIRST_YEAR}..{last}; got year {year}")
+
+    @staticmethod
+    def _check_variables(variables: frozenset[str]) -> None:
+        unknown = set(variables) - PROVIDED
+        if unknown:
+            raise ValueError(f"ERA5 does not provide {sorted(unknown)}")
+
+    def _url(self) -> str:
+        return getattr(self._client, "url", None) or (
+            os.environ.get(URL_VAR, "").strip() or DEFAULT_URL
+        )
 
     def fetch_year(self, site: Site, year: int, variables: frozenset[str]) -> SourceData:
-        return self.fetch_range(site, dt.date(year, 1, 1), dt.date(year, 12, 31), variables)
+        """One UTC calendar year, read through the raw cache (D10) when one is configured.
+
+        The end date is clamped to :meth:`latest_available_date`; a year with nothing
+        published yet sends no request, is not cached and comes back empty.
+        """
+        self._check_year(year)
+        self._check_variables(variables)
+        start = dt.date(year, 1, 1)
+        end = min(dt.date(year, 12, 31), self.latest_available_date())
+        if end < start:
+            return self._empty(site, start, end, variables)
+        cache = self._cache
+        if cache is not None:
+            key = location_key(site.lat, site.lon)
+            payload = cache.get("era5", key, year, max_age_for_year(year, self._now()))
+            side = cache.sidecar("era5", key, year) if payload is not None else None
+            if payload is not None and side and side.get("retrieved_utc"):
+                return self._build(
+                    site,
+                    payload,
+                    start,
+                    end,
+                    variables,
+                    build_request(site.lat, site.lon, start, end),
+                    retrieved=str(side["retrieved_utc"]),
+                    cache_hit=True,
+                    url=side.get("url"),
+                )
+        return self._fetch(site, start, end, variables, cache_year=year)
 
     def fetch_range(
         self, site: Site, start: dt.date, end: dt.date, variables: frozenset[str]
     ) -> SourceData:
-        """Fetch an inclusive UTC date range (``fetch_year`` is one full calendar year)."""
-        unknown = set(variables) - PROVIDED
-        if unknown:
-            raise ValueError(f"ERA5 does not provide {sorted(unknown)}")
+        """Fetch an inclusive UTC date range, clamped to the published dates (never cached)."""
+        self._check_variables(variables)
+        for d in (start, end):
+            self._check_year(d.year)
+        end = min(end, self.latest_available_date())
+        if end < start:
+            return self._empty(site, start, end, variables)
+        return self._fetch(site, start, end, variables, cache_year=None)
+
+    def _empty(
+        self, site: Site, start: dt.date, end: dt.date, variables: frozenset[str]
+    ) -> SourceData:
+        log.warning(
+            "ERA5: nothing published yet for %s..%s (latest available %s); no request sent",
+            start,
+            end,
+            self.latest_available_date(),
+        )
+        cols = [c for c in V.ALL_VARIABLES if c in variables]
+        frame = pd.DataFrame(
+            {c: pd.Series(dtype=float) for c in cols},
+            index=pd.DatetimeIndex([], tz="UTC", name="valid_time"),
+        )
+        meta = {
+            "source": self.name,
+            "dataset": DATASET_ID,
+            "doi": DOI,
+            "url": self._url(),
+            "request": None,
+            "location_key": location_key(site.lat, site.lon),
+            "requested_lat": round(site.lat, 2),
+            "requested_lon": round(site.lon, 2),
+            "grid_lat": None,
+            "grid_lon": None,
+            "elevation_estimate_m": None,
+            "retrieved_utc": None,
+            "attribution_years": "",
+            "accumulation_label": "interval_end",
+            "cache_hit": False,
+        }
+        return SourceData(source=self.name, frame=frame, raw_obs=False, meta=meta)
+
+    def _fetch(
+        self,
+        site: Site,
+        start: dt.date,
+        end: dt.date,
+        variables: frozenset[str],
+        cache_year: int | None,
+    ) -> SourceData:
         request = build_request(site.lat, site.lon, start, end)
         log.info(
             "ERA5 request: dataset=%s point=%s dates=%s",
@@ -320,9 +457,53 @@ class Era5Adapter:
             request["date"],
         )
         payload = self._client.retrieve(DATASET_ID, request)
-        retrieved = dt.datetime.now(dt.UTC)
-        frame, info = parse_csv(payload)
+        # wall clock, not the injected now: RawCache expires entries against the real clock
+        retrieved = dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
+        csv_bytes = _unzip_csv(payload).encode("utf-8")
+        data = self._build(
+            site,
+            csv_bytes,
+            start,
+            end,
+            variables,
+            request,
+            retrieved=retrieved,
+            cache_hit=False,
+            url=self._url(),
+        )
+        if cache_year is not None and self._cache is not None:
+            # _build raises on an empty reply, so only a non-empty year is stored. The meta
+            # holds no credentials: url, dataset, request and the grid point only.
+            self._cache.put(
+                "era5",
+                location_key(site.lat, site.lon),
+                cache_year,
+                csv_bytes,
+                {
+                    "url": data.meta["url"],
+                    "dataset": DATASET_ID,
+                    "request": request,
+                    "grid_lat": data.meta["grid_lat"],
+                    "grid_lon": data.meta["grid_lon"],
+                    "retrieved_utc": retrieved,
+                },
+            )
+        return data
 
+    def _build(
+        self,
+        site: Site,
+        payload: bytes,
+        start: dt.date,
+        end: dt.date,
+        variables: frozenset[str],
+        request: dict,
+        *,
+        retrieved: str,
+        cache_hit: bool,
+        url: str | None,
+    ) -> SourceData:
+        frame, info = parse_csv(payload)
         lo = pd.Timestamp(start, tz="UTC")
         hi = pd.Timestamp(end, tz="UTC") + pd.Timedelta(days=1)
         frame = frame[(frame.index >= lo) & (frame.index < hi)]
@@ -331,11 +512,12 @@ class Era5Adapter:
         frame = frame[[c for c in V.ALL_VARIABLES if c in variables]]
 
         elevation = estimate_elevation_m(info["sp_pa"], info["msl_pa"], info["t2m_c"])
+        first, last = frame.index.min().year, frame.index.max().year
         meta = {
             "source": self.name,
             "dataset": DATASET_ID,
             "doi": DOI,
-            "url": os.environ.get(URL_VAR, "").strip() or DEFAULT_URL,
+            "url": url or self._url(),
             "request": request,
             "location_key": location_key(site.lat, site.lon),
             "requested_lat": request["location"]["latitude"],
@@ -343,11 +525,9 @@ class Era5Adapter:
             "grid_lat": info["grid_lat"],
             "grid_lon": info["grid_lon"],
             "elevation_estimate_m": round(elevation, 1),
-            "retrieved_utc": retrieved.isoformat(timespec="seconds"),
-            "attribution_years": f"{frame.index.min().year}"
-            if frame.index.min().year == frame.index.max().year
-            else f"{frame.index.min().year}-{frame.index.max().year}",
+            "retrieved_utc": retrieved,
+            "attribution_years": f"{first}" if first == last else f"{first}-{last}",
             "accumulation_label": "interval_end",
-            "cache_hit": False,
+            "cache_hit": cache_hit,
         }
         return SourceData(source=self.name, frame=frame, raw_obs=False, meta=meta)

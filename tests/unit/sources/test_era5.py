@@ -15,6 +15,7 @@ import pandas as pd
 import pytest
 
 from meteoman.core import variables as V
+from meteoman.core.cache import RawCache
 from meteoman.core.errors import MeteoManError
 from meteoman.core.model import Site
 from meteoman.sources import era5
@@ -402,3 +403,238 @@ def test_requests_are_serialised_by_one_process_wide_lock(monkeypatch):
     CdsApiClient().retrieve("ds", {})
     assert seen == [True]
     assert not era5._REQUEST_LOCK.locked()  # released afterwards, also after a failure
+
+
+def test_client_built_with_retry_max_3_and_sleep_max_30(monkeypatch):
+    monkeypatch.setenv("CDSAPI_KEY", DUMMY_KEY)
+    fake = _RecordingCdsapi()
+    monkeypatch.setitem(sys.modules, "cdsapi", fake)
+    CdsApiClient().retrieve("ds", {})
+    assert fake.init_kwargs["retry_max"] == 3
+    assert fake.init_kwargs["sleep_max"] <= 30
+    assert fake.init_kwargs["quiet"] is True
+
+
+def test_lock_is_released_after_a_failing_retrieve(monkeypatch):
+    monkeypatch.setenv("CDSAPI_KEY", DUMMY_KEY)
+    fake = _RecordingCdsapi(fail_with="boom")
+    monkeypatch.setitem(sys.modules, "cdsapi", fake)
+    with pytest.raises(CdsRequestError):
+        CdsApiClient().retrieve("ds", {})
+    assert not era5._REQUEST_LOCK.locked()
+    assert era5._REQUEST_LOCK.acquire(blocking=False)  # and can be taken again
+    era5._REQUEST_LOCK.release()
+
+
+def test_client_exposes_the_url_it_uses(monkeypatch):
+    monkeypatch.setenv("CDSAPI_URL", "https://example.test/api")
+    assert CdsApiClient().url == "https://example.test/api"
+    monkeypatch.delenv("CDSAPI_URL")
+    assert CdsApiClient().url == era5.DEFAULT_URL
+
+
+# ---- unpublished-date clamp (R2) -------------------------------------------------------
+
+NOW = dt.datetime(2025, 3, 10, 15, 30, tzinfo=dt.UTC)  # latest available: 2025-03-03
+
+
+def _adapter(client=None, cache=None, now=NOW):
+    return Era5Adapter(client or FakeClient(), cache=cache, now=lambda: now)
+
+
+def test_latest_available_date_is_utc_date_minus_7_days():
+    assert era5.latest_available_date(NOW) == dt.date(2025, 3, 3)
+    # 23:30 at UTC-6 is already the next UTC day
+    local = dt.datetime(2025, 3, 10, 23, 30, tzinfo=dt.timezone(dt.timedelta(hours=-6)))
+    assert era5.latest_available_date(local) == dt.date(2025, 3, 4)
+    assert _adapter().latest_available_date() == dt.date(2025, 3, 3)
+    with pytest.raises(ValueError):
+        era5.latest_available_date(dt.datetime(2025, 3, 10))
+
+
+def test_current_year_request_ends_at_the_clamp_date():
+    client = FakeClient(_csv_days("2025-01-01", 62))
+    data = _adapter(client).fetch_year(SITE, 2025, ALL)
+    assert client.calls[0][1]["date"] == "2025-01-01/2025-03-03"
+    assert data.meta["request"]["date"] == "2025-01-01/2025-03-03"
+    assert data.frame.index.max() == pd.Timestamp("2025-03-03 23:00", tz="UTC")
+
+
+def test_earlier_year_request_is_unchanged():
+    client = FakeClient(_csv_days("2024-01-01", 366))
+    _adapter(client).fetch_year(SITE, 2024, ALL)
+    assert client.calls[0][1]["date"] == "2024-01-01/2024-12-31"
+
+
+def test_fetch_range_is_clamped_too():
+    client = FakeClient(_csv_days("2025-03-01", 3))
+    _adapter(client).fetch_range(SITE, dt.date(2025, 3, 1), dt.date(2025, 3, 9), ALL)
+    assert client.calls[0][1]["date"] == "2025-03-01/2025-03-03"
+
+
+def test_fully_unpublished_year_sends_no_request(caplog):
+    now = dt.datetime(2025, 1, 5, 12, tzinfo=dt.UTC)  # latest available: 2024-12-29
+    client = FakeClient()
+    caplog.set_level(logging.WARNING)
+    data = _adapter(client, now=now).fetch_year(SITE, 2025, ALL)
+    assert client.calls == []
+    assert data.frame.empty and len(data.frame) == 0
+    assert set(data.frame.columns) == set(era5.PROVIDED)
+    assert str(data.frame.index.tz) == "UTC"
+    assert data.meta["elevation_estimate_m"] is None
+    assert data.meta["request"] is None and data.meta["cache_hit"] is False
+    assert "no request" in caplog.text
+
+
+def test_fully_unpublished_range_sends_no_request_and_keeps_requested_columns():
+    client = FakeClient()
+    data = _adapter(client).fetch_range(
+        SITE, dt.date(2025, 3, 4), dt.date(2025, 3, 8), frozenset({V.DRY_BULB, V.GHI})
+    )
+    assert client.calls == []
+    assert list(data.frame.columns) == [V.DRY_BULB, V.GHI]
+    assert data.meta["elevation_estimate_m"] is None
+
+
+def test_empty_year_is_never_cached(tmp_path):
+    cache = RawCache(tmp_path)
+    now = dt.datetime(2025, 1, 5, 12, tzinfo=dt.UTC)
+    _adapter(cache=cache, now=now).fetch_year(SITE, 2025, ALL)
+    assert cache.keys("era5") == []
+
+
+@pytest.mark.parametrize("year", [1939, 0, 2026, 3000])
+def test_out_of_range_years_raise_before_any_request(year):
+    client = FakeClient()
+    with pytest.raises(ValueError, match="1940"):
+        _adapter(client).fetch_year(SITE, year, ALL)
+    assert client.calls == []
+
+
+def test_out_of_range_range_raises_before_any_request():
+    client = FakeClient()
+    with pytest.raises(ValueError):
+        _adapter(client).fetch_range(SITE, dt.date(1939, 12, 31), dt.date(1940, 1, 2), ALL)
+    with pytest.raises(ValueError):
+        _adapter(client).fetch_range(SITE, dt.date(2025, 12, 30), dt.date(2026, 1, 2), ALL)
+    assert client.calls == []
+
+
+def test_boundary_years_are_accepted():
+    client = FakeClient(_csv_days("1940-01-01", 3))
+    data = _adapter(client).fetch_year(SITE, 1940, ALL)
+    assert len(client.calls) == 1 and len(data.frame) == 72
+    assert _adapter().available_years(SITE) == range(1940, 2026)
+
+
+# ---- RawCache (D10) --------------------------------------------------------------------
+
+
+def _csv_days(first: str, days: int) -> bytes:
+    times = pd.date_range(first, periods=days * 24, freq="h")
+    return _csv([{"valid_time": t.strftime("%Y-%m-%d %H:%M:%S")} for t in times])
+
+
+def _stored_age(cache: RawCache, key: str, year: int, hours: float) -> None:
+    """Rewrite the sidecar so the entry looks ``hours`` old."""
+    import json
+
+    meta_path = cache.root / "era5" / key / f"{year}.json"
+    side = json.loads(meta_path.read_text())
+    side["retrieved_utc"] = (dt.datetime.now(dt.UTC) - dt.timedelta(hours=hours)).isoformat()
+    meta_path.write_text(json.dumps(side))
+
+
+KEY = era5.location_key(SITE.lat, SITE.lon)
+
+
+def test_second_fetch_year_is_served_from_cache(tmp_path):
+    cache = RawCache(tmp_path)
+    client = FakeClient(_csv_days("2024-01-01", 3))
+    ad = _adapter(client, cache)
+    first = ad.fetch_year(SITE, 2024, ALL)
+    second = ad.fetch_year(SITE, 2024, ALL)
+    assert len(client.calls) == 1
+    assert first.meta["cache_hit"] is False and second.meta["cache_hit"] is True
+    pd.testing.assert_frame_equal(first.frame, second.frame)
+    assert second.meta["retrieved_utc"] == first.meta["retrieved_utc"]
+    assert second.meta["elevation_estimate_m"] == first.meta["elevation_estimate_m"]
+    assert cache.years("era5", KEY) == [2024]
+
+
+def test_cache_stores_unzipped_csv_and_safe_meta(tmp_path):
+    cache = RawCache(tmp_path)
+    csv = _csv_days("2024-01-01", 1)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("reply.csv", csv)
+    _adapter(FakeClient(buf.getvalue()), cache).fetch_year(SITE, 2024, ALL)
+    assert cache.get("era5", KEY, 2024, None) == csv  # unzipped bytes
+    side = cache.sidecar("era5", KEY, 2024)
+    assert {"url", "dataset", "request", "grid_lat", "grid_lon"} <= set(side)
+    assert side["dataset"] == era5.DATASET_ID
+    assert (side["grid_lat"], side["grid_lon"]) == (42.0, -88.0)
+    assert side["request"]["date"] == "2024-01-01/2024-12-31"
+
+
+def test_recent_year_older_than_24h_is_fetched_again(tmp_path):
+    now = dt.datetime(2025, 2, 1, tzinfo=dt.UTC)  # 2024 ended 31 days ago: expires after 24 h
+    cache = RawCache(tmp_path)
+    client = FakeClient(_csv_days("2024-01-01", 3))
+    ad = _adapter(client, cache, now)
+    ad.fetch_year(SITE, 2024, ALL)
+    _stored_age(cache, KEY, 2024, hours=23)
+    assert ad.fetch_year(SITE, 2024, ALL).meta["cache_hit"] is True
+    assert len(client.calls) == 1
+    _stored_age(cache, KEY, 2024, hours=25)
+    again = ad.fetch_year(SITE, 2024, ALL)
+    assert again.meta["cache_hit"] is False and len(client.calls) == 2
+
+
+def test_year_ended_over_90_days_ago_is_never_fetched_again(tmp_path):
+    now = dt.datetime(2025, 6, 1, tzinfo=dt.UTC)  # 2024 ended 151 days ago
+    cache = RawCache(tmp_path)
+    client = FakeClient(_csv_days("2024-01-01", 3))
+    ad = _adapter(client, cache, now)
+    ad.fetch_year(SITE, 2024, ALL)
+    _stored_age(cache, KEY, 2024, hours=24 * 400)
+    again = ad.fetch_year(SITE, 2024, ALL)
+    assert again.meta["cache_hit"] is True and len(client.calls) == 1
+
+
+def test_fetch_range_does_not_touch_the_cache(tmp_path):
+    cache = RawCache(tmp_path)
+    ad = _adapter(FakeClient(_csv_days("2024-06-01", 3)), cache)
+    ad.fetch_range(SITE, dt.date(2024, 6, 1), dt.date(2024, 6, 3), ALL)
+    assert cache.keys("era5") == []
+
+
+def test_cache_files_and_sidecar_hold_no_key(tmp_path, monkeypatch):
+    monkeypatch.setenv("CDSAPI_KEY", f"777:{DUMMY_KEY}")
+    fake = _RecordingCdsapi()
+    monkeypatch.setitem(sys.modules, "cdsapi", fake)
+    cache = RawCache(tmp_path)
+    Era5Adapter(cache=cache, now=lambda: NOW).fetch_year(SITE, 2023, ALL)
+    files = [p for p in tmp_path.rglob("*") if p.is_file()]
+    assert len(files) == 2  # payload and sidecar
+    import gzip
+
+    for p in files:
+        raw = p.read_bytes()
+        blob = gzip.decompress(raw) if p.suffix == ".gz" else raw
+        assert DUMMY_KEY.encode() not in blob
+
+
+def test_missing_data_dir_propagates(tmp_path):
+    from meteoman.core.errors import DataDirMissing
+
+    with pytest.raises(DataDirMissing):
+        RawCache(tmp_path / "absent")
+
+
+def test_meta_url_comes_from_the_client_in_use():
+    class UrlClient(FakeClient):
+        url = "https://client.test/api"
+
+    data = _adapter(UrlClient()).fetch_range(SITE, dt.date(2023, 6, 20), dt.date(2023, 6, 22), ALL)
+    assert data.meta["url"] == "https://client.test/api"

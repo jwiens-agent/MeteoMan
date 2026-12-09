@@ -66,7 +66,9 @@ Expected: 72 hourly rows, June-plausible temperatures (5 to 40 °C), `grid_lat 4
 
 ## Known limits
 
-- There is no cache here (that is a later card); every call hits the CDS.
+- Cache: `fetch_year` reads through `RawCache` (D10) when the adapter is built with one; `fetch_range` is never cached. A year that ended more than 90 days ago is fetched once; a newer year is re-fetched after 24 h. Without a cache every call hits the CDS.
+- Clamp (R2): nothing later than UTC today minus 7 days is requested. A year or range with nothing published yet sends no request and returns an empty frame plus a warning. Years before 1940 or after the current UTC year raise `ValueError`.
+- Request lock: one request at a time per process; with `retry_max=3` and `sleep_max=30` the retries add at most 90 s of sleeping while the lock is held (the CDS queue time is not bounded by cdsapi).
 - `CredentialsMissing` lives in `sources/era5.py` because the card's file list excludes the shared errors module.
 - README is not updated (not in the card's file list); the env-var line already mentions the ERA5 variables.
 - `available_years` returns 1940 to the current year; the most recent days may not be published yet.
