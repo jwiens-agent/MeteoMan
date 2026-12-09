@@ -20,4 +20,4 @@ Tests: `tests/unit/test_timegrid_round1_tester.py` (34 cases, all pass).
 All acceptance items 1-3 are covered. The margin rounding (applied after floor/ceil) matches the listed +1/0.5 -> [2022, 2023]. Handoff was clear and correct.
 
 ## Exact-head CI
-See the section appended below after the push.
+Head 9b61d0dea9b2b6bd36f44b9d23a9501ff32833b5 (the developer's 1a1e130 plus the tester's tests; this report is added after). CI run 48200781283, job `ci`: success; 523 passed, 1 warning. The count is higher than the sandbox 467 because the CI checkout is the PR merge ref with main, which has more tests than the branch alone.
