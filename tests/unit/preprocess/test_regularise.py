@@ -8,7 +8,7 @@ import pytest
 
 from meteoman.core import variables as v
 from meteoman.core.model import Flag
-from meteoman.preprocess.regularise import regularise
+from meteoman.preprocess.regularise import _drop_duplicates, regularise
 from meteoman.timegrid import lst_grid
 
 T, D = v.DRY_BULB, v.DEW_POINT
@@ -102,7 +102,7 @@ def test_synoptic_three_hourly_station_leaves_gaps():
     assert res.multi_report_hours == 0
 
 
-def test_precip_sums_hourly_totals_and_ignores_multi_hour():
+def test_precip_takes_closest_hourly_total_and_ignores_multi_hour():
     rows = [
         ("2023-06-21 11:35", "FM15", NAN, NAN, 1.0, 1),
         ("2023-06-21 12:20", "FM16", NAN, NAN, 0.5, 1),
@@ -112,11 +112,94 @@ def test_precip_sums_hourly_totals_and_ignores_multi_hour():
         ("2023-06-21 10:05", "FM12", NAN, NAN, 30.0, 6),  # only a 6 h total: stays missing
     ]
     res = regularise(reports(rows), G)
-    assert at(res, "2023-06-21 12:00", v.PRECIP) == pytest.approx(1.5)
+    assert at(res, "2023-06-21 12:00", v.PRECIP) == pytest.approx(1.0)  # FM15 11:35, no sum
     assert at(res, "2023-06-21 13:00", v.PRECIP) == 7.0
     assert np.isnan(at(res, "2023-06-21 10:00", v.PRECIP))
     assert flag(res, "2023-06-21 10:00", v.PRECIP) == Flag.MISSING
     assert flag(res, "2023-06-21 12:00", v.PRECIP) == Flag.OBSERVED
+
+
+def test_precip_rolling_totals_are_not_summed():
+    rows = [
+        ("2023-06-21 11:40", "FM15", NAN, NAN, 1.0, 1),
+        ("2023-06-21 12:00", "FM15", NAN, NAN, 1.1, 1),
+        ("2023-06-21 12:20", "FM15", NAN, NAN, 0.9, 1),
+    ]
+    res = regularise(reports(rows), G)
+    assert at(res, "2023-06-21 12:00", v.PRECIP) == pytest.approx(1.1)  # the 12:00 report
+    assert flag(res, "2023-06-21 12:00", v.PRECIP) == Flag.OBSERVED
+
+
+def test_precip_fm15_preferred_over_closer_speci():
+    rows = [
+        ("2023-06-21 11:52", "FM15", NAN, NAN, 1.2, 1),
+        ("2023-06-21 12:03", "FM16", NAN, NAN, 0.3, 1),
+    ]
+    assert at(regularise(reports(rows), G), "2023-06-21 12:00", v.PRECIP) == 1.2
+
+
+def test_precip_speci_only_takes_closest():
+    rows = [
+        ("2023-06-21 11:40", "FM16", NAN, NAN, 0.5, 1),
+        ("2023-06-21 12:05", "FM16", NAN, NAN, 0.7, 1),
+        ("2023-06-21 12:25", "FM16", NAN, NAN, 0.9, 1),
+    ]
+    assert at(regularise(reports(rows), G), "2023-06-21 12:00", v.PRECIP) == 0.7
+
+
+def test_precip_multi_hour_total_does_not_beat_hourly_speci():
+    rows = [
+        ("2023-06-21 12:01", "FM15", NAN, NAN, 9.0, 3),
+        ("2023-06-21 12:20", "FM16", NAN, NAN, 0.4, 1),
+    ]
+    assert at(regularise(reports(rows), G), "2023-06-21 12:00", v.PRECIP) == 0.4
+
+
+@pytest.mark.parametrize("order", [(0, 1), (1, 0)])
+def test_same_observation_as_fm15_and_fm16_is_one_duplicate(order):
+    rows = [
+        ("2023-06-21 12:00", "FM15", 20.0, 10.0, 1.0, 1),
+        ("2023-06-21 12:00", "FM16", 20.0, 10.0, 1.0, 1),
+    ]
+    df = reports([rows[i] for i in order])
+    res = regularise(df, G)
+    assert res.duplicates_dropped == 1
+    assert res.multi_report_hours == 0
+    assert at(res, "2023-06-21 12:00", v.PRECIP) == 1.0
+    # FM15 is the kept type, whichever row came first.
+    kept = _drop_duplicates(df, [T, D, v.PRECIP])
+    assert list(kept["report_type"]) == ["FM15"]
+
+
+def test_duplicate_across_three_types_counts_each_dropped_row():
+    rows = [
+        ("2023-06-21 12:00", "FM12", 20.0, NAN, NAN, NAN),
+        ("2023-06-21 12:00", "FM16", 20.0, NAN, NAN, NAN),
+        ("2023-06-21 12:00", "FM15", 20.0, NAN, NAN, NAN),
+    ]
+    res = regularise(reports(rows), G)
+    assert res.duplicates_dropped == 2
+    assert res.multi_report_hours == 0
+
+
+def test_empty_untyped_frame_gives_all_missing():
+    df = pd.DataFrame(columns=["obs_time_utc", "report_type", T, v.PRECIP])
+    res = regularise(df, G)
+    assert list(res.data.values.columns) == [T, v.PRECIP]
+    assert (res.data.flags == Flag.MISSING).all().all()
+    assert res.data.values.isna().all().all()
+    assert (res.duplicates_dropped, res.multi_report_hours) == (0, 0)
+
+
+def test_empty_frame_still_needs_required_columns():
+    with pytest.raises(ValueError):
+        regularise(pd.DataFrame(columns=[T]), G)
+
+
+def test_non_empty_untyped_frame_still_raises():
+    df = pd.DataFrame({"obs_time_utc": ["2023-06-21 12:00"], "report_type": ["FM15"], T: [1.0]})
+    with pytest.raises(ValueError):
+        regularise(df, G)
 
 
 def test_precip_missing_without_period_column():

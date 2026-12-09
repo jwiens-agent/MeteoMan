@@ -136,7 +136,7 @@ def test_duplicate_and_multi_counts() -> None:
     pd.testing.assert_frame_equal(df, original)
 
 
-def test_precip_hourly_sum_and_6h_ignored() -> None:
+def test_precip_closest_hourly_total_and_6h_ignored() -> None:
     g = _grid("2024-01-01 12:00", "2024-01-01 13:00")
     df = pd.DataFrame(
         {
@@ -150,7 +150,7 @@ def test_precip_hourly_sum_and_6h_ignored() -> None:
         }
     )
     r = regularise(df, g)
-    assert math.isclose(r.data.values.loc[g[0], "precip_mm"], 1.0)
+    assert math.isclose(r.data.values.loc[g[0], "precip_mm"], 0.4)  # closest FM15 (11:55), no sum
     assert r.data.flags.loc[g[0], "precip_mm"] == Flag.OBSERVED
     assert np.isnan(r.data.values.loc[g[1], "precip_mm"])
     assert r.data.flags.loc[g[1], "precip_mm"] == Flag.MISSING
