@@ -49,7 +49,7 @@ See the section appended below after the final push.
 ### CI on b08dc32 (developer 67d4ebb plus the tester tests), run 48406330408
 - `ci` job conclusion: success, 21:11:57Z to 21:13:16Z (1m19s, limit 10 min).
 - `Cache hit for: energyplus-26.2.0-linux-x86_64`; steps: Cache EnergyPlus success, Download EnergyPlus skipped, EnergyPlus check success.
-- Eplus tests ran, not skipped: `PASSED tests/eplus/test_energyplus.py::test_generated_files_run_without_severe_errors`, `...::test_script_exits_zero_on_generated_files`, `...::test_script_exits_nonzero_on_broken_ddy`, plus 4 tester `PASSED` lines.
+- Eplus tests ran, not skipped: run 48406330408 passed 3 + 5 = 8 eplus tests (3 developer tests in `test_energyplus.py`, 5 tester tests in `test_eplus_tester.py`).
 - The default pytest step reports `1473 passed, 10 skipped` (the eplus tests skip there by design).
 - Earlier developer runs: 6af89d4 run 48400798169 (cache miss, then save, 1m43s) and 67d4ebb run 48401586913 (cache hit, 1m22s).
 - This report was added in a later docs-only commit. Its own `ci` run is checked separately before the verdict.

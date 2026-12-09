@@ -40,7 +40,7 @@ Generated EPW and DDY files must be accepted by EnergyPlus 26.2 without severe e
 Jan 1 to Dec 31 run period. The check appends the DDY to it and runs a sizing run (`-D`), then an
 annual run with the EPW.
 
-CI runs this on every pull request (`uv run pytest -m eplus`). The EnergyPlus 26.2.0 Linux x86_64
+CI runs this on every pull request that changes more than docs (`paths-ignore` excludes `**/*.md` and `docs/**`) (`uv run pytest -m eplus`). The EnergyPlus 26.2.0 Linux x86_64
 tarball is downloaded once and cached under the key `energyplus-26.2.0-linux-x86_64`.
 
 Locally, download the tarball for your machine from the

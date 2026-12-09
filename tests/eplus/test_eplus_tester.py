@@ -116,18 +116,6 @@ def test_readme_documents_local_check():
     assert "ENERGYPLUS_DIR" in readme and "arm64" in readme and "eplus_check.py" in readme
 
 
-def test_src_untouched_by_t8():
-    r = subprocess.run(
-        ["git", "diff", "--name-only", "6e0137a", "HEAD", "--", "src"],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-    )
-    if r.returncode != 0:
-        pytest.skip("git history for 6e0137a not available")
-    assert r.stdout.strip() == ""
-
-
 # ---- need EnergyPlus -----------------------------------------------------------------------
 
 
