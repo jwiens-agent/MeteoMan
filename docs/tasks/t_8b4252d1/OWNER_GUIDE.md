@@ -45,7 +45,7 @@ PY
 ## Manual checks
 1. Run the snippet: header line is exactly the §3.7 column list, then 10 rows for January
    (cooling 0.4/1/2 and heating 99.6/99, each for DB and Enthalpy).
-2. The cooling 0.4 % DB value is `numpy.quantile(db, 0.996)` = 29.8 °C or so (cooling 99.6th point of -10..30).
+2. The cooling 0.4 % DB row value is 29.84 (= `numpy.quantile(db, 0.996)`), 13 coincident hours, band 0.5, wind direction 90.
 3. Change `eligibility={0, 1}` in the call: n_hours stays the same here (all observed); flag some hours as 1 and
    they are dropped by default and used with `{0, 1}`.
 
