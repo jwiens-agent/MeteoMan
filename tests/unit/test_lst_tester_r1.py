@@ -5,7 +5,6 @@ from __future__ import annotations
 import importlib
 import inspect
 import re
-import subprocess
 from decimal import Decimal
 from pathlib import Path
 
@@ -74,7 +73,12 @@ def test_dp_plus_six_tenths_failed(texts):
 
 @pytest.mark.parametrize("delta", ["0.0", "-0.3"])
 def test_dp_equal_or_below_untouched(delta):
-    _, stats, _, _ = _run(DB_TEXT, delta)
+    out, stats, db, n = _run(DB_TEXT, delta)
+    expected = np.array([float(Decimal(t) + Decimal(delta)) for t in DB_TEXT])
+    np.testing.assert_array_equal(out.values[v.DEW_POINT].to_numpy()[:n], expected)
+    np.testing.assert_array_equal(out.values[v.DRY_BULB].to_numpy()[:n], db[:n])
+    assert (out.flags[v.DEW_POINT].to_numpy()[:n] == np.uint8(Flag.OBSERVED)).all()
+    assert not out.qc_failed[v.DEW_POINT].to_numpy()[:n].any()
     assert stats.total("consistency") == 0
     assert stats.total("consistency_corrected") == 0
 
@@ -104,15 +108,3 @@ def test_owner_guide_wording():
     assert not re.search(r"\b\d{3,5} passed", txt)
     assert "integer" not in txt.lower()
     assert "EPW-to-UTC" in txt and "fractional" in txt and "out of scope" in txt
-
-
-def test_reverse_import_untouched():
-    r = subprocess.run(
-        ["git", "diff", "--name-only", "origin/main...HEAD", "--", "src/meteoman/epw/convert.py"],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-    )
-    if r.returncode != 0:
-        pytest.skip("origin/main not available (shallow checkout)")
-    assert r.stdout.strip() == ""

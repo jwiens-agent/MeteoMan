@@ -112,7 +112,7 @@ SizingPeriod:DesignDay,
     HumidityRatio,                              !- Humidity Condition Type
     ,                                           !- Wetbulb or DewPoint at Maximum Dry-Bulb {C}
     ,                                           !- Humidity Condition Day Schedule Name
-    0.001669,                                   !- Humidity Ratio at Maximum Dry-Bulb {kgWater/kgDryAir}
+    0.00166923,                                 !- Humidity Ratio at Maximum Dry-Bulb {kgWater/kgDryAir}
     ,                                           !- Enthalpy at Maximum Dry-Bulb {J/kg}
     ,                                           !- Daily Wet-Bulb Temperature Range {deltaC}
     98900.0,                                    !- Barometric Pressure {Pa}

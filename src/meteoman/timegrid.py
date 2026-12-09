@@ -85,6 +85,14 @@ def to_lst(index: pd.DatetimeIndex, tz_offset_h: float) -> pd.DatetimeIndex:
     return index.tz_convert("UTC").tz_localize(None) + _offset(tz_offset_h)
 
 
+def from_lst(index: pd.DatetimeIndex, tz_offset_h: float) -> pd.DatetimeIndex:
+    """UTC instants (tz-aware) of naive LST timestamps: the exact inverse of ``to_lst``.
+
+    Uses the same whole-second offset rounding, so ``from_lst(to_lst(x, o), o) == x``.
+    """
+    return (index - _offset(tz_offset_h)).tz_localize("UTC")
+
+
 def _check_utc(index: pd.DatetimeIndex, what: str) -> None:
     if not isinstance(index, pd.DatetimeIndex) or index.tz is None:
         raise ValueError(f"{what} must have a tz-aware DatetimeIndex")

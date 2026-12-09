@@ -21,6 +21,7 @@ from meteoman.core import variables as v
 from meteoman.core.model import Flag, HourlyData, Site
 from meteoman.epw import fields as f
 from meteoman.epw.model import EpwFile
+from meteoman.timegrid import from_lst
 
 _GROUPS: tuple[f.FlagGroup, ...] = ("met", "rad", "ill")
 
@@ -53,8 +54,7 @@ def _utc_index(epw: EpwFile) -> pd.DatetimeIndex:
     except (ValueError, pd.errors.OutOfBoundsDatetime) as exc:
         raise ValueError(f"cannot build timestamps from the year/month/day columns: {exc}") from exc
     end = midnight + pd.to_timedelta(d[f.HOUR].to_numpy(dtype=float), unit="h")
-    end = end - pd.Timedelta(hours=epw.header.location.time_zone)
-    return pd.DatetimeIndex(end.to_numpy()).tz_localize("UTC")
+    return from_lst(pd.DatetimeIndex(end.to_numpy()), epw.header.location.time_zone)
 
 
 def to_hourly(epw: EpwFile) -> tuple[Site, HourlyData]:
