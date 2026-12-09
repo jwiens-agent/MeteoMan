@@ -1,0 +1,670 @@
+{
+  "$defs": {
+    "DesignDayEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "month": {
+          "anyOf": [
+            {
+              "maximum": 12,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Month"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "percentile": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Percentile"
+        },
+        "values": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Values",
+          "type": "object"
+        }
+      },
+      "required": [
+        "name",
+        "kind"
+      ],
+      "title": "DesignDayEntry",
+      "type": "object"
+    },
+    "DesignDaySection": {
+      "additionalProperties": false,
+      "properties": {
+        "days": {
+          "items": {
+            "$ref": "#/$defs/DesignDayEntry"
+          },
+          "title": "Days",
+          "type": "array"
+        },
+        "year_range": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "integer"
+            }
+          ],
+          "title": "Year Range",
+          "type": "array"
+        }
+      },
+      "required": [
+        "year_range",
+        "days"
+      ],
+      "title": "DesignDaySection",
+      "type": "object"
+    },
+    "ExcludedMonth": {
+      "additionalProperties": false,
+      "properties": {
+        "filled_share": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Filled Share",
+          "type": "number"
+        },
+        "month": {
+          "maximum": 12,
+          "minimum": 1,
+          "title": "Month",
+          "type": "integer"
+        },
+        "year": {
+          "title": "Year",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "year",
+        "month",
+        "filled_share"
+      ],
+      "title": "ExcludedMonth",
+      "type": "object"
+    },
+    "FillStat": {
+      "additionalProperties": false,
+      "properties": {
+        "filled_reanalysis": {
+          "default": 0,
+          "title": "Filled Reanalysis",
+          "type": "integer"
+        },
+        "interpolated": {
+          "default": 0,
+          "title": "Interpolated",
+          "type": "integer"
+        },
+        "month": {
+          "maximum": 12,
+          "minimum": 1,
+          "title": "Month",
+          "type": "integer"
+        },
+        "variable": {
+          "title": "Variable",
+          "type": "string"
+        },
+        "year": {
+          "title": "Year",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "variable",
+        "year",
+        "month"
+      ],
+      "title": "FillStat",
+      "type": "object"
+    },
+    "JobInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "created_utc": {
+          "title": "Created Utc",
+          "type": "string"
+        },
+        "job_id": {
+          "title": "Job Id",
+          "type": "string"
+        },
+        "product": {
+          "enum": [
+            "amy",
+            "tmy",
+            "ddy",
+            "ddy_upload"
+          ],
+          "title": "Product",
+          "type": "string"
+        },
+        "request": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Request",
+          "type": "object"
+        }
+      },
+      "required": [
+        "job_id",
+        "product",
+        "created_utc"
+      ],
+      "title": "JobInfo",
+      "type": "object"
+    },
+    "OutputFile": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "size_bytes": {
+          "minimum": 0,
+          "title": "Size Bytes",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "sha256",
+        "size_bytes"
+      ],
+      "title": "OutputFile",
+      "type": "object"
+    },
+    "QcStat": {
+      "additionalProperties": false,
+      "properties": {
+        "n_failed": {
+          "title": "N Failed",
+          "type": "integer"
+        },
+        "n_values": {
+          "title": "N Values",
+          "type": "integer"
+        },
+        "variable": {
+          "title": "Variable",
+          "type": "string"
+        }
+      },
+      "required": [
+        "variable",
+        "n_values",
+        "n_failed"
+      ],
+      "title": "QcStat",
+      "type": "object"
+    },
+    "ReportWarning": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "title": "ReportWarning",
+      "type": "object"
+    },
+    "SiteInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "country": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Country"
+        },
+        "elevation_m": {
+          "title": "Elevation M",
+          "type": "number"
+        },
+        "lat": {
+          "title": "Lat",
+          "type": "number"
+        },
+        "lon": {
+          "title": "Lon",
+          "type": "number"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "station_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Station Id"
+        },
+        "tz_offset_h": {
+          "title": "Tz Offset H",
+          "type": "number"
+        },
+        "wmo_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Wmo Id"
+        }
+      },
+      "required": [
+        "name",
+        "lat",
+        "lon",
+        "elevation_m",
+        "tz_offset_h"
+      ],
+      "title": "SiteInfo",
+      "type": "object"
+    },
+    "SoftwareVersions": {
+      "additionalProperties": false,
+      "properties": {
+        "energyplus_target": {
+          "title": "Energyplus Target",
+          "type": "string"
+        },
+        "meteoman": {
+          "title": "Meteoman",
+          "type": "string"
+        },
+        "numpy": {
+          "title": "Numpy",
+          "type": "string"
+        },
+        "pandas": {
+          "title": "Pandas",
+          "type": "string"
+        },
+        "pvlib": {
+          "title": "Pvlib",
+          "type": "string"
+        },
+        "python": {
+          "title": "Python",
+          "type": "string"
+        }
+      },
+      "required": [
+        "meteoman",
+        "python",
+        "numpy",
+        "pandas",
+        "pvlib",
+        "energyplus_target"
+      ],
+      "title": "SoftwareVersions",
+      "type": "object"
+    },
+    "SolarSection": {
+      "additionalProperties": false,
+      "properties": {
+        "decomposition_model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Decomposition Model"
+        },
+        "years": {
+          "items": {
+            "$ref": "#/$defs/SolarYear"
+          },
+          "title": "Years",
+          "type": "array"
+        }
+      },
+      "title": "SolarSection",
+      "type": "object"
+    },
+    "SolarYear": {
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "enum": [
+            "power",
+            "era5"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "year": {
+          "title": "Year",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "year",
+        "source"
+      ],
+      "title": "SolarYear",
+      "type": "object"
+    },
+    "SourceInfo": {
+      "additionalProperties": false,
+      "description": "One data source used, with the licence, attribution and citation texts shown to users.",
+      "properties": {
+        "attribution": {
+          "title": "Attribution",
+          "type": "string"
+        },
+        "citation": {
+          "default": "",
+          "title": "Citation",
+          "type": "string"
+        },
+        "key": {
+          "enum": [
+            "ghcnh",
+            "era5",
+            "power",
+            "timezonefinder",
+            "osm"
+          ],
+          "title": "Key",
+          "type": "string"
+        },
+        "licence": {
+          "title": "Licence",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "retrieved_utc": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retrieved Utc"
+        },
+        "url": {
+          "default": "",
+          "title": "Url",
+          "type": "string"
+        },
+        "years": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Years",
+          "type": "array"
+        }
+      },
+      "required": [
+        "key",
+        "name",
+        "licence",
+        "attribution"
+      ],
+      "title": "SourceInfo",
+      "type": "object"
+    },
+    "TmyMonth": {
+      "additionalProperties": false,
+      "properties": {
+        "month": {
+          "maximum": 12,
+          "minimum": 1,
+          "title": "Month",
+          "type": "integer"
+        },
+        "source_year": {
+          "title": "Source Year",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "month",
+        "source_year"
+      ],
+      "title": "TmyMonth",
+      "type": "object"
+    },
+    "TmySection": {
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "title": "Method",
+          "type": "string"
+        },
+        "months": {
+          "items": {
+            "$ref": "#/$defs/TmyMonth"
+          },
+          "title": "Months",
+          "type": "array"
+        },
+        "smoothing": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Smoothing"
+        },
+        "year_range": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "integer"
+            }
+          ],
+          "title": "Year Range",
+          "type": "array"
+        }
+      },
+      "required": [
+        "year_range",
+        "months",
+        "method"
+      ],
+      "title": "TmySection",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "design_days": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DesignDaySection"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "excluded_months": {
+      "items": {
+        "$ref": "#/$defs/ExcludedMonth"
+      },
+      "title": "Excluded Months",
+      "type": "array"
+    },
+    "fill": {
+      "items": {
+        "$ref": "#/$defs/FillStat"
+      },
+      "title": "Fill",
+      "type": "array"
+    },
+    "job": {
+      "$ref": "#/$defs/JobInfo"
+    },
+    "mode": {
+      "enum": [
+        "station",
+        "reanalysis"
+      ],
+      "title": "Mode",
+      "type": "string"
+    },
+    "outputs": {
+      "items": {
+        "$ref": "#/$defs/OutputFile"
+      },
+      "title": "Outputs",
+      "type": "array"
+    },
+    "qc": {
+      "items": {
+        "$ref": "#/$defs/QcStat"
+      },
+      "title": "Qc",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "site": {
+      "$ref": "#/$defs/SiteInfo"
+    },
+    "software": {
+      "$ref": "#/$defs/SoftwareVersions"
+    },
+    "solar": {
+      "$ref": "#/$defs/SolarSection"
+    },
+    "sources": {
+      "items": {
+        "$ref": "#/$defs/SourceInfo"
+      },
+      "title": "Sources",
+      "type": "array"
+    },
+    "tmy": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TmySection"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "warnings": {
+      "items": {
+        "$ref": "#/$defs/ReportWarning"
+      },
+      "title": "Warnings",
+      "type": "array"
+    }
+  },
+  "required": [
+    "job",
+    "site",
+    "mode",
+    "sources",
+    "software"
+  ],
+  "title": "Report",
+  "type": "object"
+}
