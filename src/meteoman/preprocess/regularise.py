@@ -203,6 +203,7 @@ def _drop_duplicates(df: pd.DataFrame, var_cols: list[str]) -> pd.DataFrame:
     """Drop rows equal in time and every value column; keep the best type rank, then first."""
     key = [OBS_TIME, *var_cols, *([PRECIP_PERIOD] if PRECIP_PERIOD in df.columns else [])]
     rank = df[REPORT_TYPE].map(_rank).astype(int)
+    df = df.reset_index(drop=True)  # position, not label: callers may pass a repeated index
     by_rank = df.assign(_r=rank.to_numpy()).sort_values("_r", kind="stable")
     keep = by_rank.index[~by_rank.duplicated(subset=key, keep="first")]
     return df.loc[df.index.isin(keep)].reset_index(drop=True)

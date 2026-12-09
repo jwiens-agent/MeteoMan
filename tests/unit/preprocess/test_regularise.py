@@ -171,6 +171,28 @@ def test_same_observation_as_fm15_and_fm16_is_one_duplicate(order):
     assert list(kept["report_type"]) == ["FM15"]
 
 
+def test_duplicates_by_position_when_index_labels_repeat():
+    dup = reports(
+        [
+            ("2023-06-21 12:00", "FM15", 20.0, 10.0),
+            ("2023-06-21 12:00", "FM16", 20.0, 10.0),
+        ]
+    )
+    other = reports(
+        [
+            ("2023-06-21 13:00", "FM15", 21.0, 11.0),
+            ("2023-06-21 13:10", "FM15", 22.0, 12.0),
+        ]
+    )
+    plain = regularise(pd.concat([dup, other], ignore_index=True), G)
+    dupe = regularise(pd.concat([dup, other]), G)  # index labels 0, 1, 0, 1
+    assert dupe.duplicates_dropped == 1
+    assert dupe.multi_report_hours == 1
+    assert plain.duplicates_dropped == 1
+    assert plain.multi_report_hours == 1
+    pd.testing.assert_frame_equal(dupe.data.values, plain.data.values)
+
+
 def test_duplicate_across_three_types_counts_each_dropped_row():
     rows = [
         ("2023-06-21 12:00", "FM12", 20.0, NAN, NAN, NAN),
