@@ -72,8 +72,8 @@ def test_steps_in_required_order():
     assert pos == sorted(pos)
 
 
-def test_no_eplus_or_skip_ci_in_workflow():
-    assert "energyplus" not in CI.lower()
+def test_no_skip_ci_in_workflow():
+    # T8 added the EnergyPlus steps on purpose, so only the [skip ci] rule remains.
     assert "[skip ci]" not in CI
 
 

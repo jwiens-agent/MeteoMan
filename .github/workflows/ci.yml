@@ -18,6 +18,9 @@ jobs:
   ci:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      ENERGYPLUS_VERSION: "26.2.0"
+      ENERGYPLUS_TARBALL: "EnergyPlus-26.2.0-4bd7a1f26f-Linux-Ubuntu24.04-x86_64.tar.gz"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -34,3 +37,22 @@ jobs:
         run: uv run python scripts/check_licenses.py
       - name: Tests
         run: uv run pytest
+      - name: Cache EnergyPlus
+        id: eplus-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/energyplus
+          key: energyplus-${{ env.ENERGYPLUS_VERSION }}-linux-x86_64
+      - name: Download EnergyPlus
+        if: steps.eplus-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/energyplus
+          curl -fsSL --retry 3 -o /tmp/energyplus.tar.gz \
+            "https://github.com/NREL/EnergyPlus/releases/download/v${ENERGYPLUS_VERSION}/${ENERGYPLUS_TARBALL}"
+          tar -xzf /tmp/energyplus.tar.gz -C ~/energyplus --strip-components=1
+          rm /tmp/energyplus.tar.gz
+      - name: EnergyPlus check
+        run: |
+          export ENERGYPLUS_DIR="$HOME/energyplus"
+          "$ENERGYPLUS_DIR/energyplus" --version
+          uv run pytest -m eplus -rA
