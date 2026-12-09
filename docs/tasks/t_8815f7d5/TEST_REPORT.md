@@ -65,3 +65,30 @@ Uncovered criteria: none.
 
 ## D. Exact-head CI results
 Head e3ed812 (developer dd21db4 + tester tests + report): run 48204055265, job `ci` conclusion success, 608 passed, 1 warning. This report commit is docs only; its own CI run is recorded in the card verdict.
+
+---
+
+# Round 1 (head 4437be4 + tester tests)
+
+## R1-A. Sandbox results (fresh `uv sync --locked`)
+Tests: `tests/unit/ddy/test_ddy_tester_r1.py` (23 cases, all pass). Commands: `uv run ruff check .`, `uv run ruff format --check .`, `uv run python scripts/check_licenses.py`, `uv run pytest -q`: all clean, full suite 1260 passed.
+
+| Case | Result |
+|---|---|
+| h=0, T=0 and h=130000, T=30 stay `Enthalpy` (`0.0`, `130000.0`), no comment | pass |
+| h=-0.1 (T=-10), h=130000.1 (T=60), golden h=-9650 (T=-13.7): `HumidityRatio`, W equals independent eq. 30 within 1e-6 and in 0..0.03, enthalpy/wet-bulb/dewpoint blank, name unchanged, comment lines above with 130000 limit and original h | pass |
+| W out of range (h=-0.1 T=0; h=-20000 T=0; h=200000 T=30) raise `ValueError` "humidity ratio", no clamping | pass |
+| Golden: cold Jan day is `HumidityRatio` 0.001669 with 2 `!` lines above; July day stays `Enthalpy` 78500.0; regenerating `GOLDEN_FILE` equals the fixture | pass |
+| Heating sky_clearness 0.9 rejected; 0.0 accepted; cooling 0.9 still written | pass |
+| Site name `""`, `"   "`, `",;!"` rejected | pass |
+| Elevation 8900, 8900.5, inf, nan, -300.1 rejected; 8899.99 and 8899.999 written `8899.99`; -300 and 201.8 unchanged | pass |
+
+Original T7 acceptance criteria (golden four day kinds, names, field order vs IDD extract, blank fields, clearness, heating range) remain covered by the round-0 suites, which still pass. Uncovered criteria: none.
+
+EnergyPlus 26.2 is not installed in my sandbox, so the golden DDY was not run through it (not a failure; T8).
+
+## R1-B. Handoff notes
+Handoff was followable. Note: the W formula is pressure independent, so the pressure in "W(Max DB, h, pressure)" has no effect; the implementation documents this.
+
+## R1-C. Exact-head CI results
+See the card verdict (recorded after push).
