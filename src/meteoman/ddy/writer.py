@@ -7,10 +7,10 @@ Field order and names follow the EnergyPlus 26.2 IDD (checked by a test against
 
 from __future__ import annotations
 
-import re
+import math
 from pathlib import Path
 
-from meteoman.ddy.model import DdyFile, DesignDay
+from meteoman.ddy.model import ENTHALPY_RANGE_J_KG, DdyFile, DesignDay, sanitise_name
 
 NEWLINE = "\n"
 
@@ -64,10 +64,12 @@ def _num(x: float, places: int = 4) -> str:
     return "0.0" if s == "-0.0" else s
 
 
-def sanitise_name(text: str) -> str:
-    """Remove characters that would end a field or the object (``, ; !``) and line breaks."""
-    text = re.sub(r"[,;!\r\n\t]+", " ", str(text))
-    return re.sub(r" {2,}", " ", text).strip()
+def _elevation_text(x: float) -> str:
+    """Two decimals, but never rounded up to the (exclusive) IDD maximum of 8900."""
+    s = _num(x, 2)
+    if float(s) >= 8900.0:
+        s = _num(math.floor(x * 100) / 100, 2)
+    return s
 
 
 def _comment(name: str, units: str) -> str:
@@ -85,6 +87,21 @@ def _render(fields: tuple[tuple[str, str], ...], values: list[str]) -> list[str]
     return lines
 
 
+def _humidity_ratio_text(d: DesignDay) -> str:
+    ratio = d.humidity_ratio
+    return "" if ratio is None else _num(ratio, 6)
+
+
+def reencoding_comment(d: DesignDay) -> str:
+    """The comment lines written above a design day that was re-encoded as a humidity ratio."""
+    lo, hi = ENTHALPY_RANGE_J_KG
+    return (
+        f"! {d.name}: written as HumidityRatio, not Enthalpy, because EnergyPlus rejects\n"
+        f"! enthalpy outside {lo:.0f}-{hi:.0f} J/kg. Original enthalpy: "
+        f"{_num(d.enthalpy_j_kg, 1)} J/kg at {_num(d.max_db_c)} C.\n"  # type: ignore[arg-type]
+    )
+
+
 def design_day_values(d: DesignDay) -> list[str]:
     """The 28 field values of a design day, in IDD order, as text (blank = empty string)."""
     return [
@@ -99,8 +116,10 @@ def design_day_values(d: DesignDay) -> list[str]:
         d.humidity_type,
         "" if d.wet_bulb_c is None else _num(d.wet_bulb_c),
         "",
-        "",
-        "" if d.enthalpy_j_kg is None else _num(d.enthalpy_j_kg, 1),
+        _humidity_ratio_text(d),
+        ""
+        if d.enthalpy_j_kg is None or d.reencoded_as_humidity_ratio
+        else _num(d.enthalpy_j_kg, 1),
         "",
         _num(d.pressure_pa, 1),
         _num(d.wind_speed_ms, 2),
@@ -121,7 +140,8 @@ def design_day_values(d: DesignDay) -> list[str]:
 
 def design_day_text(d: DesignDay) -> str:
     lines = ["SizingPeriod:DesignDay,", *_render(DESIGN_DAY_FIELDS, design_day_values(d))]
-    return NEWLINE.join(lines) + NEWLINE
+    note = reencoding_comment(d) if d.reencoded_as_humidity_ratio else ""
+    return note + NEWLINE.join(lines) + NEWLINE
 
 
 def ddy_text(ddy: DdyFile) -> str:
@@ -132,7 +152,7 @@ def ddy_text(ddy: DdyFile) -> str:
         _num(s.lat),
         _num(s.lon),
         _num(s.tz_offset_h, 2),
-        _num(s.elevation_m, 1),
+        _elevation_text(s.elevation_m),
     ]
     head = (
         "! Design days written by MeteoMan.\n"

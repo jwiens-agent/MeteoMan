@@ -11,10 +11,12 @@ from __future__ import annotations
 
 import calendar
 import math
+import re
 from dataclasses import dataclass
 from typing import Literal
 
 from meteoman.core.model import Site
+from meteoman.psychro import w_from_t_h
 
 Kind = Literal["Cooling", "Heating"]
 Metric = Literal["DB", "Enthalpy"]
@@ -38,6 +40,18 @@ _PRESSURE_RANGE = (31000.0, 120000.0)
 _WIND_SPEED_RANGE = (0.0, 40.0)
 _WIND_DIR_RANGE = (0.0, 360.0)
 _CLEARNESS_RANGE = (0.0, 1.2)
+_ELEVATION_MIN = -300.0
+_ELEVATION_MAX_EXCLUSIVE = 8900.0  # the IDD maximum is exclusive
+#: EnergyPlus 26.2 WeatherManager rejects ``Enthalpy`` outside this range (J/kg).
+ENTHALPY_RANGE_J_KG = (0.0, 130000.0)
+#: IDD range of *Humidity Ratio at Maximum Dry-Bulb* (kgWater/kgDryAir).
+HUMIDITY_RATIO_RANGE = (0.0, 0.03)
+
+
+def sanitise_name(text: str) -> str:
+    """Remove characters that would end a field or the object (``, ; !``) and line breaks."""
+    text = re.sub(r"[,;!\r\n\t]+", " ", str(text))
+    return re.sub(r" {2,}", " ", text).strip()
 
 
 def format_percentile(p: float) -> str:
@@ -70,7 +84,13 @@ class DesignDay:
 
     A ``"DB"`` day needs ``wet_bulb_c``; an ``"Enthalpy"`` day needs ``enthalpy_j_kg``. The other
     humidity value must be ``None`` and is written blank. ``sky_clearness`` defaults to 1.0 for
-    cooling and 0 for heating.
+    cooling and 0 for heating; heating days reject any non-zero value (spec D4).
+
+    Enthalpy encoding (owner decision): EnergyPlus accepts ``Enthalpy`` only within
+    :data:`ENTHALPY_RANGE_J_KG`. An enthalpy outside it is written as a ``HumidityRatio`` day
+    (``humidity_ratio``, from ``max_db_c`` and the enthalpy; the relation is pressure
+    independent). A ratio outside :data:`HUMIDITY_RATIO_RANGE` raises ``ValueError``; nothing
+    is clamped.
     """
 
     month: int
@@ -118,6 +138,11 @@ class DesignDay:
             default = DEFAULT_COOLING_CLEARNESS if self.kind == "Cooling" else HEATING_CLEARNESS
             object.__setattr__(self, "sky_clearness", default)
         _check_range("sky_clearness", self.sky_clearness, _CLEARNESS_RANGE)  # type: ignore[arg-type]
+        if self.kind == "Heating" and self.sky_clearness != HEATING_CLEARNESS:
+            raise ValueError(f"heating days must have sky_clearness 0.0, got {self.sky_clearness}")
+        if self.reencoded_as_humidity_ratio:
+            ratio = self.humidity_ratio
+            _check_range("humidity ratio from enthalpy", ratio, HUMIDITY_RATIO_RANGE)  # type: ignore[arg-type]
 
     @property
     def name(self) -> str:
@@ -128,8 +153,21 @@ class DesignDay:
         return DAY_TYPE[self.kind]
 
     @property
+    def reencoded_as_humidity_ratio(self) -> bool:
+        """True for an enthalpy day whose enthalpy EnergyPlus would reject."""
+        h = self.enthalpy_j_kg
+        return h is not None and not ENTHALPY_RANGE_J_KG[0] <= h <= ENTHALPY_RANGE_J_KG[1]
+
+    @property
+    def humidity_ratio(self) -> float | None:
+        """W (kg/kg) at ``max_db_c`` for a re-encoded day, else ``None``."""
+        if not self.reencoded_as_humidity_ratio:
+            return None
+        return float(w_from_t_h(self.max_db_c, self.enthalpy_j_kg))
+
+    @property
     def humidity_type(self) -> str:
-        return HUMIDITY_TYPE[self.metric]
+        return "HumidityRatio" if self.reencoded_as_humidity_ratio else HUMIDITY_TYPE[self.metric]
 
 
 @dataclass(frozen=True)
@@ -148,4 +186,11 @@ class DdyFile:
         _check_range("site latitude", self.site.lat, (-90.0, 90.0))
         _check_range("site longitude", self.site.lon, (-180.0, 180.0))
         _check_range("site time zone", self.site.tz_offset_h, (-12.0, 14.0))
-        _check_range("site elevation", self.site.elevation_m, (-300.0, 8900.0))
+        elev = self.site.elevation_m
+        if not math.isfinite(elev) or not _ELEVATION_MIN <= elev < _ELEVATION_MAX_EXCLUSIVE:
+            raise ValueError(
+                f"site elevation must be within {_ELEVATION_MIN}..<{_ELEVATION_MAX_EXCLUSIVE}, "
+                f"got {elev}"
+            )
+        if not sanitise_name(self.site.name):
+            raise ValueError(f"site name {self.site.name!r} is empty after sanitising")

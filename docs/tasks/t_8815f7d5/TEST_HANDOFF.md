@@ -49,3 +49,22 @@ Expected: all green, 0 failures. DDY tests: `uv run pytest tests/unit/ddy -q`.
 ## Files you may add
 `tests/unit/ddy/test_writer_tester.py` (tests/unit/ddy is a package, so the name does not clash with epw tests); scripts under
 `docs/tasks/t_8815f7d5/tester/`.
+
+## Round 1
+Setup: `uv sync --locked`. Full suite: `uv run pytest -q` (all pass; DDY only: `uv run pytest tests/unit/ddy -q`).
+
+Owner decision (enthalpy encoding). Build `dataclasses.replace(COOLING_ENTHALPY, enthalpy_j_kg=h, max_db_c=T)` (from `tests/unit/ddy/canned.py`):
+| h (J/kg), Max DB (C) | Expected |
+|---|---|
+| 0, 0 | type `Enthalpy`, field `0.0`, no comment |
+| 130000, 30 | type `Enthalpy`, field `130000.0` |
+| -0.1, -10 | type `HumidityRatio`, W field `0.004052`, Enthalpy field blank, comment above |
+| 130000.1, 60 | type `HumidityRatio`, Enthalpy blank |
+| -0.1, 0 / -20000, 0 / 200000, 30 | `ValueError` containing "humidity ratio" (W outside 0..0.03); never clamped |
+Golden: `tests/fixtures/ddy/golden_four_days.ddy` Jan Heating Enthalpy day (h=-9650, Max DB -13.7) is `HumidityRatio` `0.001669` with two `!` comment lines directly above `SizingPeriod:DesignDay,`; name and Enthalpy-in-name unchanged. The July enthalpy day stays `Enthalpy` `78500.0` with no comment. (AC4)
+
+Defect fixes:
+1. `dataclasses.replace(HEATING_DB, sky_clearness=0.9)` -> `ValueError`; 0.0 accepted; cooling override 0.9 still works.
+2. `Site` name `""`, `"   "`, `",;!"` in `DdyFile` -> `ValueError` ("site name").
+3. Elevation 8900, 8900.5, inf, nan, -300.1 -> `ValueError`; 8899.99 written `8899.99`; 8899.999 written `8899.99`; -300 and 201.8 unchanged.
+Edge: the day name and other humidity fields (wet-bulb, DewPoint) stay blank on a re-encoded day. EnergyPlus is not available in CI yet (T8); if you have EnergyPlus 26.2, run the golden DDY through it and report.

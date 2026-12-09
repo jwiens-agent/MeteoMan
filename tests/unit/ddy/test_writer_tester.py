@@ -209,9 +209,9 @@ def test_golden_days_match_expected_field_values():
             "WinterDesignDay",
             "-13.7",
             "8.4",
-            "Enthalpy",
+            "HumidityRatio",
             "",
-            "-9650.0",
+            "",
             "0.0",
         ),
     }
@@ -221,7 +221,8 @@ def test_golden_days_match_expected_field_values():
         assert len(v) == 28
         got = (v[3], v[4], v[5], v[8], v[9], v[12], v[25])
         assert got == expected[v[0]]
-        assert v[10] == v[11] == v[13] == ""
+        assert v[10] == v[13] == ""
+        assert v[11] == ("0.001669" if v[8] == "HumidityRatio" else "")
 
 
 def test_write_ddy_roundtrip_bytes(tmp_path):

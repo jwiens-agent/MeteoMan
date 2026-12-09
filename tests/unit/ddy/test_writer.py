@@ -178,13 +178,67 @@ def test_heating_db_day_fields_non_zero_range():
     assert f["Sky Clearness"] == "0.0"
 
 
-def test_heating_enthalpy_day_fields_negative_enthalpy():
+def test_heating_enthalpy_day_negative_h_is_written_as_humidity_ratio():
     f = day_fields(HEATING_ENTHALPY)
     assert f["Day Type"] == "WinterDesignDay"
-    assert f["Humidity Condition Type"] == "Enthalpy"
-    assert f["Enthalpy at Maximum Dry-Bulb"] == "-9650.0"
+    assert f["Humidity Condition Type"] == "HumidityRatio"
+    assert f["Humidity Ratio at Maximum Dry-Bulb"] == "0.001669"
+    assert f["Enthalpy at Maximum Dry-Bulb"] == ""
     assert f["Wetbulb or DewPoint at Maximum Dry-Bulb"] == ""
     assert f["Sky Clearness"] == "0.0"
+    assert HEATING_ENTHALPY.name == "MeteoMan Jan Heating Enthalpy 99.6% MCDB"
+    assert HEATING_ENTHALPY.enthalpy_j_kg == -9650.0  # the day keeps the original h
+
+
+def test_reencoded_day_has_comment_line_above_it():
+    text = ddy_text(GOLDEN_FILE)
+    lines = text.splitlines()
+    i = [n for n, x in enumerate(lines) if x == "SizingPeriod:DesignDay,"][3]
+    assert lines[i - 2].startswith(
+        "! MeteoMan Jan Heating Enthalpy 99.6% MCDB: written as HumidityRatio"
+    )
+    assert "rejects" in lines[i - 2] and "0-130000 J/kg" in lines[i - 1]
+    assert "-9650.0 J/kg" in lines[i - 1]
+    assert text.count("written as HumidityRatio") == 1  # only the re-encoded day
+
+
+def test_in_range_enthalpy_day_stays_enthalpy_without_comment():
+    f = day_fields(COOLING_ENTHALPY)
+    assert f["Humidity Condition Type"] == "Enthalpy"
+    assert f["Enthalpy at Maximum Dry-Bulb"] == "78500.0"
+    assert f["Humidity Ratio at Maximum Dry-Bulb"] == ""
+    assert w.design_day_text(COOLING_ENTHALPY).startswith("SizingPeriod:DesignDay,")
+
+
+def _enthalpy_day(h, max_db=30.5):
+    return dataclasses.replace(COOLING_ENTHALPY, enthalpy_j_kg=h, max_db_c=max_db)
+
+
+@pytest.mark.parametrize("h", [0.0, 130000.0])
+def test_enthalpy_boundaries_stay_enthalpy(h):
+    d = _enthalpy_day(h, max_db=0.0 if h == 0.0 else 30.0)
+    assert d.humidity_type == "Enthalpy"
+    assert day_fields(d)["Enthalpy at Maximum Dry-Bulb"] == f"{h:.1f}"
+
+
+def test_slightly_negative_h_with_positive_w_is_humidity_ratio():
+    d = _enthalpy_day(-0.1, max_db=-10.0)  # W = (h + 10060) / 2.48e6 > 0
+    assert d.humidity_type == "HumidityRatio"
+    assert d.humidity_ratio == pytest.approx((-0.1 + 10060.0) / (2.501e6 - 18600.0))
+    assert day_fields(d)["Humidity Ratio at Maximum Dry-Bulb"] == "0.004052"
+
+
+def test_h_above_130000_is_humidity_ratio():
+    d = _enthalpy_day(130000.1, max_db=60.0)
+    assert d.humidity_type == "HumidityRatio"
+    assert day_fields(d)["Enthalpy at Maximum Dry-Bulb"] == ""
+    assert 0.0 < d.humidity_ratio < 0.03
+
+
+@pytest.mark.parametrize("h,max_db", [(-0.1, 0.0), (-20000.0, 0.0), (200000.0, 30.0)])
+def test_humidity_ratio_out_of_idd_range_rejected_not_clamped(h, max_db):
+    with pytest.raises(ValueError, match="humidity ratio"):
+        _enthalpy_day(h, max_db)
 
 
 @pytest.mark.parametrize("day", ALL_DAYS)
@@ -221,6 +275,31 @@ def test_fractional_time_zone_and_name_sanitised():
     assert [v for v, _, _ in fields] == ["A B C D", "-33.5", "151.0", "5.75", "10.0"]
 
 
+@pytest.mark.parametrize("name", ["", "   ", ",;!", " ,\n; "])
+def test_site_name_empty_after_sanitising_rejected(name):
+    site = Site(lat=0.0, lon=0.0, elevation_m=0.0, tz_offset_h=0.0, name=name)
+    with pytest.raises(ValueError, match="site name"):
+        DdyFile(site, ())
+
+
+def _elev_site(m):
+    return Site(lat=0.0, lon=0.0, elevation_m=m, tz_offset_h=0.0, name="x")
+
+
+@pytest.mark.parametrize("m", [8900.0, 8900.5, float("inf"), float("nan"), -300.1])
+def test_elevation_outside_idd_range_rejected(m):
+    with pytest.raises(ValueError, match="elevation"):
+        DdyFile(_elev_site(m), ())
+
+
+@pytest.mark.parametrize(
+    "m,text", [(8899.99, "8899.99"), (8899.999, "8899.99"), (-300.0, "-300.0"), (201.8, "201.8")]
+)
+def test_elevation_serialised_without_rounding_up_to_max(m, text):
+    _, fields = parse_objects(ddy_text(DdyFile(_elev_site(m), ())))[0]
+    assert fields[4][0] == text
+
+
 def test_empty_design_day_list_still_has_site():
     objs = parse_objects(ddy_text(DdyFile(SITE, ())))
     assert [o for o, _ in objs] == ["Site:Location"]
@@ -229,6 +308,14 @@ def test_empty_design_day_list_still_has_site():
 def test_clearness_override_for_cooling():
     d = dataclasses.replace(COOLING_DB, sky_clearness=0.9)
     assert day_fields(d)["Sky Clearness"] == "0.9"
+
+
+def test_clearness_override_for_heating_rejected():
+    with pytest.raises(ValueError, match="heating days must have sky_clearness 0.0"):
+        dataclasses.replace(HEATING_DB, sky_clearness=0.9)
+    with pytest.raises(ValueError, match="sky_clearness"):
+        dataclasses.replace(HEATING_ENTHALPY, sky_clearness=0.9)
+    assert dataclasses.replace(HEATING_DB, sky_clearness=0.0).sky_clearness == 0.0
 
 
 def test_heating_clearness_default_zero_and_cooling_default_one():

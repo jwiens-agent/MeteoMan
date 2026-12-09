@@ -98,6 +98,8 @@ SizingPeriod:DesignDay,
     ,                                           !- Maximum Number Warmup Days
     ;                                           !- Begin Environment Reset Mode
 
+! MeteoMan Jan Heating Enthalpy 99.6% MCDB: written as HumidityRatio, not Enthalpy, because EnergyPlus rejects
+! enthalpy outside 0-130000 J/kg. Original enthalpy: -9650.0 J/kg at -13.7 C.
 SizingPeriod:DesignDay,
     MeteoMan Jan Heating Enthalpy 99.6% MCDB,   !- Name
     1,                                          !- Month
@@ -107,11 +109,11 @@ SizingPeriod:DesignDay,
     8.4,                                        !- Daily Dry-Bulb Temperature Range {deltaC}
     DefaultMultipliers,                         !- Dry-Bulb Temperature Range Modifier Type
     ,                                           !- Dry-Bulb Temperature Range Modifier Day Schedule Name
-    Enthalpy,                                   !- Humidity Condition Type
+    HumidityRatio,                              !- Humidity Condition Type
     ,                                           !- Wetbulb or DewPoint at Maximum Dry-Bulb {C}
     ,                                           !- Humidity Condition Day Schedule Name
-    ,                                           !- Humidity Ratio at Maximum Dry-Bulb {kgWater/kgDryAir}
-    -9650.0,                                    !- Enthalpy at Maximum Dry-Bulb {J/kg}
+    0.001669,                                   !- Humidity Ratio at Maximum Dry-Bulb {kgWater/kgDryAir}
+    ,                                           !- Enthalpy at Maximum Dry-Bulb {J/kg}
     ,                                           !- Daily Wet-Bulb Temperature Range {deltaC}
     98900.0,                                    !- Barometric Pressure {Pa}
     4.3,                                        !- Wind Speed {m/s}
