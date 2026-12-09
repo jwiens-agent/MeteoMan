@@ -1,8 +1,10 @@
 # PLAN: MeteoMan v1
 
-Status: proposed by the architect, for owner approval.
-Requirements live in [SPEC.md](../SPEC.md) (main, commit 9085f26). This plan says how they get built.
+Status: revision 1 (2026-12-09), for owner approval. Revision 0 was approved with PR #3.
+Requirements live in [SPEC.md](../SPEC.md) (main, commit e9e983d; D5 enthalpy-day encoding as amended by PR #25, owner option A 2026-12-09; PR #25 is open and should merge before or with this revision). This plan says how they get built.
 If this plan and SPEC.md disagree, SPEC.md wins and the plan has a defect.
+
+Revision 1 adds the plan notes the architect recorded while T1–T9, T14–T17, T19, T21, T23, T25 and T31 were merged (PRs #4–#24). It changes no merged code. §10 lists each change and its source PR.
 
 Contents:
 1. Architecture (components, data flow, interfaces, decisions)
@@ -14,6 +16,7 @@ Contents:
 7. Risks and open questions for the owner
 8. Task list (T1–T34), schedule and parallel lanes
 9. Release gate
+10. Revision 1 change log
 
 ---
 
@@ -72,7 +75,7 @@ Domain packages (`psychro`, `timegrid`, `solar`, `preprocess`, `epw`, `ddy`, `tm
 
 1. `POST /api/jobs` validates a `JobRequest` (pydantic) and stores a queued job. The runner picks it up.
 2. `pipeline.build_history(site, years, mode, registry, options, progress)`:
-   1. **acquire**: for each UTC year needed (the requested LST years plus the neighbouring year when the time-zone offset pushes LST hours across the UTC year boundary), call `registry.station.fetch_year(...)`, `registry.solar.fetch_year(...)` and, when gaps need it, `registry.reanalysis.fetch_year(...)`. Each adapter reads through `RawCache` first.
+   1. **acquire**: for each UTC year needed (the requested LST years plus the neighbouring year when the time-zone offset pushes LST hours across the UTC year boundary; computed per source with `timegrid.utc_years_needed` and that source's keying, D10a), call `registry.station.fetch_year(...)`, `registry.solar.fetch_year(...)` and, when gaps need it, `registry.reanalysis.fetch_year(...)`. Each adapter reads through `RawCache` first.
    2. **regularise** (P2): GHCNh reports → one value per variable per LST-grid instant.
    3. **align**: gridded sources (POWER, ERA5) → the same LST hour-ending grid (§3.1).
    4. **QC** (P4): failed values become NaN and are counted.
@@ -83,7 +86,7 @@ Domain packages (`psychro`, `timegrid`, `solar`, `preprocess`, `epw`, `ddy`, `tm
 4. `report.build` → `report.json` + `report.md`; the job directory is zipped.
 5. `GET /api/jobs/{id}` reports progress; `GET /api/jobs/{id}/files/{name}` downloads.
 
-Reanalysis mode is the same path with `registry.station` replaced by the ERA5 adapter (no regularisation step, no gap fill from itself). DDY-from-upload skips steps 2.1–2.5: `epw.read` → `History` with every value flagged `OBSERVED` → `design`.
+Reanalysis mode is the same path with `registry.station` replaced by the ERA5 adapter (no regularisation step, no gap fill from itself). DDY-from-upload skips steps 2.1–2.5: `epw.read` → `epw.convert.to_hourly` → `History` with the flags decoded from the EPW flag field → `design` with the upload eligibility policy T24 defines (§3.7). Values whose provenance is unknown (`?9` → `MODELLED`) are never relabelled `OBSERVED`.
 
 ### Key interfaces (fixed by the task that introduces them; later tasks consume them and do not change them without an architect note on the card)
 
@@ -124,7 +127,7 @@ class SourceKind(StrEnum): STATION = "station"; REANALYSIS = "reanalysis"; SOLAR
 class SourceData:
     source: str; frame: pd.DataFrame   # UTC tz-aware index, canonical columns. Interval quantities are labelled
                                        # with the interval END; instantaneous ones with their instant.
-    raw_obs: bool                      # True for station reports needing regularisation (extra cols obs_time_utc, report_type)
+    raw_obs: bool                      # True for station reports needing regularisation (raw-report contract: T11, §2.1)
     meta: dict                         # urls, dataset id/version, grid point used, retrieved_utc, cache hit
 class SourceAdapter(Protocol):
     name: str; kind: SourceKind; licence: str; attribution: str; citation: str
@@ -163,12 +166,13 @@ def build_history(site: Site, years: range, mode: Literal["station", "reanalysis
 | D8 | GHCNh **by-year PSV** files, parsed by header name (never by column position); stored gzipped in the cache. | No pyarrow dependency (Parquet); 12.6 MB/yr PSV compresses to ~1 MB; the format went from 238 to 329 columns in v1.1.0, so positions are unsafe. |
 | D9 | Source adapters receive an injected `httpx.Client` (tests: `httpx.MockTransport` serving recorded fixtures) and ERA5 a `CdsClient` protocol (tests: fake). | Offline unit tests without a mocking library. |
 | D10 | Cache unit = (source, location key, UTC year). Years that ended > 90 days ago are permanent; newer years expire after 24 h. | ERA5T and POWER NRT values are revised for ~2–3 months; complete years never change. |
+| D10a | (rev. 1, T4/PR #8) **Per-source UTC-year keying.** Each adapter caller computes its years with `timegrid.utc_years_needed(lst_years, tz_offset_h, *, keyed_by, margin_h)`; `keyed_by` has no default. POWER (T12) passes `keyed_by="interval_start"` (its `HH` stamp is the interval start). ERA5 (T13, instantaneous and accumulated) and GHCNh (T11) pass `keyed_by="valid_time"`; GHCNh also passes `margin_h=0.5` for the ±30 min report window of §3.2. The pipeline (T18) uses the same per-source calls. The T4 rule "previous year for positive offsets, next year for negative" holds for `interval_start` only. | A source file for year Y holds valid times in Y (ERA5, GHCNh) or interval starts in Y (POWER); one rule for all three fetched the wrong years at tz ∈ [0, 1). |
 | D11 | In station mode ERA5 is still needed for long-gap fill and pre-2001 solar; missing CDS credentials make a station job fail **only if** it needs ERA5, as soon as that is known (after the station data is fetched, before processing), with a clear message. | Users without a CDS key can still run short, gap-free requests; no silent degradation. |
 | D12 | Solar: POWER GHI is the master value. Keep POWER DNI/DHI when closure (§3.5) holds; otherwise decompose GHI with **DIRINT** (Erbs if DIRINT fails) and flag `MODELLED`. ERA5 solar uses `ssrd` as GHI and the same decomposition path. | One tested GHI→DNI/DHI path; avoids dividing ERA5 direct horizontal by cos(zenith) near the horizon. |
 | D13 | Horizontal IR is computed from dry-bulb, dew point and opaque sky cover with the EnergyPlus/Clark–Allen sky-emissivity formula, for every mode. | Same formula EnergyPlus uses when the field is missing; consistent across sources. |
 | D14 | Illuminance and zenith luminance from the Perez (1990) luminous-efficacy model, implemented in-house in `solar/illuminance.py`. | pvlib has no illuminance model; AC1 asks for no missing values. |
 | D15 | Fields MeteoMan has no data for use the standard EPW missing codes (visibility 9999, ceiling 99999, present weather 9/999999999, precipitable water 999, aerosol 0.999, snow depth 999, days since snow 99, albedo 999, rain quantity 99). These are not "missing values" for AC1. | They are optional in EPW and EnergyPlus ignores them; documented in the report. |
-| D16 | EPW header: DESIGN CONDITIONS `0`, TYPICAL/EXTREME PERIODS `0`, HOLIDAYS/DAYLIGHT SAVINGS `<leap>,0,0,0`, GROUND TEMPERATURES at 0.5/2/4 m (Kusuda–Achenbach from monthly mean DB, with the soil properties the EnergyPlus Weather Converter documents in Auxiliary Programs; cited in code). | Spec A2 allows valid empty blocks; ground temperatures are cheap and expected by tools. |
+| D16 | EPW header: DESIGN CONDITIONS `0`, TYPICAL/EXTREME PERIODS `0`, HOLIDAYS/DAYLIGHT SAVINGS `<leap>,0,0,0`, GROUND TEMPERATURES at 0.5/2/4 m (Kusuda–Achenbach from monthly mean DB, with the soil properties the EnergyPlus Weather Converter documents in Auxiliary Programs; cited in code). (rev. 1; T17/PR #15) Soil diffusivity 0.025 ft²/h = 0.0557418 m²/day (Kusuda & Achenbach); the Weather Converter documentation prints the digits `2.3225760E-03` with the wrong time unit (per day instead of per hour). | Spec A2 allows valid empty blocks; ground temperatures are cheap and expected by tools. |
 | D17 | Job system: SQLite (stdlib `sqlite3`) job table + in-process `ProcessPoolExecutor` (`METEOMAN_MAX_WORKERS`, default 1); UI polls `GET /api/jobs/{id}` every 1.5 s. | No Redis/Celery; v1 runs locally or in one container (§8); a process pool keeps the API responsive during pandas work. |
 | D18 | Reports: JSON (pydantic model, `schema_version: 1`) + Markdown rendered from it. | Spec allows HTML or Markdown; Markdown needs no template engine; UI reads the JSON. |
 | D19 | Front end: Vite + React + TypeScript, **Leaflet used directly** (no react-leaflet), OpenStreetMap tiles with a configurable tile URL. | react-leaflet v3+ is under the Hippocratic License (not allowed, §5); Leaflet is BSD-2. |
@@ -179,7 +183,7 @@ def build_history(site: Site, years: range, mode: Literal["station", "reanalysis
 | D24 | **Heating design days treat the percentile dry-bulb as the day's minimum**: Max DB field = T_p + daily range. Cooling days treat it as the maximum. See §3.7 and owner question Q1. | With the owner's non-zero heating range (D3 of the spec), using T_p as the maximum would make the day colder than the design level. |
 | D25 | A Python licence check (`scripts/check_licenses.py`, stdlib `importlib.metadata`) and an npm licence check run in CI against an allow-list. | Spec §5 requires every dependency to allow commercial hosted use; CI keeps it true. |
 | D26 | Live-service tests live in `tests/live/` (marker `live`), drive-dependent tests use marker `external`; both are deselected by default and never run in CI. | Spec §5: unit tests offline; live tests separate. |
-| D27 | EnergyPlus check (AC4) runs **in CI** as a step of the single `ci` job, with EnergyPlus 26.2.0 x86_64 cached by `actions/cache`; locally the same test runs against `ENERGYPLUS_DIR` (arm64 build exists). | A minimal sizing + annual run takes seconds; it guards the writers on every PR. |
+| D27 | EnergyPlus check (AC4) runs **in CI** as a step of the single `ci` job, with EnergyPlus 26.2.0 x86_64 cached by `actions/cache` (the extracted install, version-keyed; §6); locally the same test runs against `ENERGYPLUS_DIR` (arm64 build exists). | A minimal sizing + annual run takes seconds; it guards the writers on every PR. |
 
 ---
 
@@ -191,6 +195,13 @@ def build_history(site: Site, years: range, mode: Literal["station", "reanalysis
 - Data: `.../hourly/access/by-year/{YEAR}/psv/GHCNh_{ID}_{YEAR}.psv` (pipe-separated, UTC `DATE`, per variable: value + `_Measurement_Code`, `_Quality_Code`, `_Report_Type`, `_Source_Code`, `_Source_Station_ID`). Temperatures in °C, pressure in hPa, wind in m/s, visibility in km, precipitation in mm (check units in the GHCNh documentation v1.1.0 Table 1 and assert them in the parser tests).
 - Used: `temperature`, `dew_point_temperature`, `station_level_pressure` (else `sea_level_pressure`/`altimeter` reduced to station level, else standard pressure from elevation), `wind_speed`, `wind_direction`, `precipitation`, `sky_cover_layer_1..4` (oktas codes → tenths; total = max layer cover; opaque = total), `visibility`, `ceiling_height`, `snow_depth`.
 - Values whose source `_Quality_Code` marks them erroneous/suspect (per documentation Table 3) are dropped at parse time and counted as QC failures.
+- **Raw-report contract (rev. 1; T14/PR #17, T31/PR #7).** T11 emits `SourceData(raw_obs=True)` whose frame has one row per report and these columns, which is what `preprocess.regularise` (T14, merged) accepts:
+  - `obs_time_utc` (tz-aware UTC, no NaT) and `report_type` (the `_Report_Type` code in the spelling `regularise` ranks: `FM15`, `FM16`, `FM12`; if the PSV writes another spelling, T11 normalises it and tests that);
+  - one float64 column per canonical variable, already in EPW units (D4); no id or flag columns, and no string columns other than `report_type` and the source codes below;
+  - `precip_mm` comes only from the GHCNh `precipitation` field, with `precip_period_h = 1`; the `precipitation_N_hour` fields are not emitted. Without `precip_period_h` `regularise` leaves precipitation missing (§3.2 rule 4);
+  - a 404 year gives an empty frame with the same typed schema (`obs_time_utc` stays tz-aware UTC `datetime64` even when empty);
+  - `<var>_source_code` (string) for every variable column: that observation's `<var>_Source_Code`, kept per value, not per station. Licence filtering (DATA_LICENSING.md §8 option 1, T32) needs it. `regularise` accepts only numeric variable columns, so the caller (T18; T32 once merged) applies any source-code filter to the values and then drops the `*_source_code` columns before calling `regularise`.
+- Cache location key (rev. 1; T2/PR #5): the GHCN station ID as published (e.g. `USW00094846`), which matches the `RawCache` key rule `[A-Za-z0-9+-][A-Za-z0-9._=+@,-]*`.
 - Attribution: Menne et al. 2023, GHCNh, NOAA NCEI, doi:10.25921/jp3d-3v19. Non-US data may carry WMO Resolution 40 conditions → §9 release gate.
 
 ### 2.2 ERA5 (Copernicus) — decision: CDS API, time-series dataset
@@ -206,7 +217,8 @@ Options considered:
 The time-series dataset is the only option fast enough for an interactive tool. Variables available there cover everything MeteoMan needs: `2m_temperature`, `2m_dewpoint_temperature`, `surface_pressure`, `mean_sea_level_pressure`, `10m_u_component_of_wind`, `10m_v_component_of_wind`, `total_precipitation`, `total_cloud_cover`, `surface_solar_radiation_downwards`, `surface_thermal_radiation_downwards`.
 - Request: one point (`location: {latitude, longitude}`), one UTC calendar year (`date: "YYYY-01-01/YYYY-12-31"`), `data_format: csv`. T13 copies the exact request body from the dataset's download form and pins it in a test. Requests are made **sequentially** (CDS policy; parallel or invalid requests can get the account suspended).
 - Conventions: instantaneous variables at the valid time; accumulations (`ssrd`, `tp`) over the hour **ending** at the valid time (J/m² → Wh/m² by /3600; m → mm by ×1000).
-- Credentials: `CDSAPI_URL` (default `https://cds.climate.copernicus.eu/api`) and `CDSAPI_KEY` environment variables, read by `cdsapi`. Never a file in the repo.
+- Credentials: `CDSAPI_URL` (default `https://cds.climate.copernicus.eu/api`) and `CDSAPI_KEY` environment variables, read by `cdsapi`. Never a file in the repo, never printed or logged. (rev. 1) The owner has a CDS account; `CDSAPI_KEY` is set in the developer and tester sandboxes, so the T13 live test runs there (it still skips when the variable is unset, and never runs in CI).
+- Cache location key (rev. 1; T2/PR #5): the requested point rounded to 0.01°, formatted `f"{lat:+.2f},{lon:+.2f}"` (e.g. `+41.98,-87.90`); the request uses the same rounded point. POWER (§2.3) uses the same key format.
 - Licence: the dataset page states CC-BY 4.0 (the spec's "Copernicus licence"; both allow any lawful use with attribution). Attribution: "Contains modified Copernicus Climate Change Service information [year range]" + Hersbach et al., ERA5, doi:10.24381/1cf1ad76.
 - Fallback if the time-series entry is withdrawn: implement a second `Era5ClassicAdapter` against `reanalysis-era5-single-levels` (small area, netCDF) behind the same interface (risk R1).
 
@@ -214,6 +226,7 @@ The time-series dataset is the only option fast enough for an interactive tool. 
 - `https://power.larc.nasa.gov/api/temporal/hourly/point?parameters=ALLSKY_SFC_SW_DWN,ALLSKY_SFC_SW_DNI,ALLSKY_SFC_SW_DIFF&community=RE&longitude=..&latitude=..&start=YYYY0101&end=YYYY1231&format=JSON&time-standard=UTC` (≤ 15 parameters per request; no key).
 - Verified on 2026-12-08 (Chicago, 2023-06-21): units `Wh/m^2`, `fill_value: -999.0`, sources `SYN1DEG`. POWER timestamps mark the **start** of the hour (POWER FAQ), so the value stamped `HH` is the interval ending at `HH+1` UTC. The probe agrees: solar noon at 17:53 UTC, highest value stamped 17.
 - Available 2001-01-01 to near real time. Years before 2001, or a POWER failure after retries, use ERA5 solar with a report warning.
+- UTC years to fetch: `utc_years_needed(..., keyed_by="interval_start")` (D10a).
 - Licence: "no restrictions on the use … we request that you cite the NASA POWER Project"; AWS Open Data registry lists CC BY 4.0. To be confirmed in T31 (§9).
 
 ### 2.4 Not used
@@ -225,16 +238,20 @@ Open-Meteo (free API is non-commercial), ladybug-tools (AGPL-3.0), NSRDB (later,
 
 ### 3.1 Time conventions (P3)
 - Target grid: LST hour-ending instants `t_k`; in UTC, `t_k − tz_offset_h`.
+- (rev. 1; T4/PR #8, T15/PR #21) **One conversion path.** `timegrid.to_lst` (UTC → LST) and `timegrid.from_lst` (LST → UTC) are the only conversions between the two, in both directions. Every consumer (alignment, EPW date fields, TMY daily grouping and LST month bucketing, QC/fill counts per LST month, EPW import) calls them instead of adding an offset itself. They use `timegrid._offset`, which rounds `tz_offset_h` to **whole seconds** (`round(tz_offset_h · 3600)` s), so every consumer sees the same instants. The one remaining stand-in, the private `epw.build.local_fields` (T5), is replaced by `timegrid.epw_fields` in T20.
 - Instantaneous source values (GHCNh reports, ERA5 instantaneous): GHCNh → nearest report within ±30 min of `t_k` (§3.2); ERA5 at whole UTC hours → linear interpolation in time when the offset has a fractional part.
-- Interval values (solar, precipitation): a source interval ending at UTC hour `u` covers `[u−1h, u)`. With fractional part `f` of the offset (0 for whole-hour zones), the target interval is the overlap-weighted mean `(1−f)·I(u) + f·I(u+1)` (precipitation: weighted sum). After shifting, solar is zeroed where the sun is below the horizon for the whole target interval.
+- Interval values (solar, precipitation): a source interval ending at UTC hour `u` covers `[u−1h, u)`. With **g = (−tz_offset_h) mod 1** (0 for whole-hour zones; e.g. +5.75 → g = 0.25, −0.5 → g = 0.5), the target interval ending at `u0 + g` covers `[u0+g−1, u0+g)`, which overlaps `[u0−1, u0)` for `1−g` hours and `[u0, u0+1)` for `g` hours; the target value is the overlap-weighted mean `(1−g)·I(u0) + g·I(u0+1)` (precipitation: weighted sum). A source interval with weight 0 is not read, so its missing value does not propagate. After shifting, solar is zeroed where the sun is below the horizon for the whole target interval (§3.5).
 - POWER `HH` stamp → interval ending at `HH+1` UTC before any of the above.
+- Which UTC years each source must fetch: D10a.
 - Solar position for an interval is computed at the interval midpoint (pvlib `solarposition.get_solarposition`, NREL SPA), used for decomposition and for the AC7 test.
 
 ### 3.2 Regularisation (P2)
-1. Drop exact duplicates (same `DATE` and values).
-2. For each target instant, candidates = reports within `[t_k − 30 min, t_k + 30 min)`. Per variable, take the non-null value from the report closest in time; ties prefer report type `FM15` (METAR) over `FM16` (SPECI) over `FM12` (SYNOP) over others (codes as they appear in the `_Report_Type` columns).
+(rev. 1: erratum from T14/PR #17; `preprocess/regularise.py` is the reference.) Input: the raw-report contract of §2.1.
+1. Drop duplicate reports. The duplicate key is the same `obs_time_utc` **and** every value column, including `precip_period_h`, with NaN equal to NaN. The report type is not part of the key: of a duplicate group, keep the row with the best type rank (FM15 > FM16 > FM12 > other), then the first in input order.
+2. For each target instant, candidates = reports within `[t_k − 30 min, t_k + 30 min)`. Per variable, take the non-null value from the report closest in time; ties prefer report type `FM15` (METAR) over `FM16` (SPECI) over `FM12` (SYNOP) over others (codes as they appear in the `_Report_Type` columns), then input order. Hours with more than one report in the window are counted (`multi_report_hours`).
 3. Synoptic (3- or 6-hourly) stations end up with gaps; these are handled by fill (§3.4), not by regularisation.
-4. Precipitation is summed over reports that are hourly totals within the interval; multi-hour totals are not distributed (left missing → filled).
+4. Precipitation is **one hourly total, never a sum**: among the in-window reports with `precip_period_h == 1`, take the closest FM15; if there is none, the closest hourly total of any type. Multi-hour totals (3, 6, 24 h, …) are ignored, not distributed (left missing → filled). When the `precip_period_h` column is absent, precipitation stays missing.
+5. Other numeric columns pass through as variables with the same nearest-report rule (e.g. the altimeter setting T17 reduces to station pressure). A frame with zero rows gives every instant `MISSING`. The grid must be tz-aware UTC, strictly increasing, with spacing ≥ 1 h.
 
 ### 3.3 QC (P4)
 Each failed value becomes NaN and is counted per variable, month and check.
@@ -243,26 +260,36 @@ Each failed value becomes NaN and is counted per variable, month and check.
 - Stuck: same DB, DP or wind speed for ≥ 12 consecutive non-null hours (wind speed 0 excluded: calm spells are real).
 - Consistency: DP > DB + 0.5 K → DP fails; DP in (DB, DB+0.5] → DP set to DB (counted as corrected).
 - All thresholds live in `QcConfig` with these defaults.
+- (rev. 1; T15/PRs #19, #21; `preprocess/qc.py` is the reference) Clarifications:
+  - **First check wins.** A value that fails several checks is counted once, under the first failing check in the order range → step → stuck → consistency. Counts are per variable, LST (year, month) (via `to_lst`, §3.1) and check.
+  - **Step = spike.** A value fails only when it differs from **both** neighbours by more than the limit **in the same direction**. A sustained jump, a steep monotonic ramp or a two-hour plateau does not flag anything. A value with a missing neighbour cannot be compared and passes. Step, stuck and consistency see the data after the range check, so a range failure never feeds a neighbour comparison.
+  - **Stuck** means exactly equal (no tolerance); calm wind (speed exactly 0) is excluded; every hour of the run fails.
+  - **Consistency** compares only DB/DP pairs where both values survived the range, step and stuck checks. The band endpoint is inclusive with a float tolerance (`_BAND_TOL_K = 1e-9`): fail if `DP − DB > band + tol`, correct to DB if `0 < DP − DB ≤ band + tol`. A corrected DP keeps its provenance flag (it stays `OBSERVED`) and is counted under `consistency_corrected`, not as a failure.
 
 ### 3.4 Gap fill (P5)
 - Gaps ≤ `short_gap_hours` (default 6): linear interpolation for DB, DP, pressure, wind speed, sky cover; wind direction via interpolated u/v; precipitation 0. Flag `INTERPOLATED`.
 - Longer gaps: ERA5 value at the same instant, bias-corrected. Bias per variable and calendar month from overlapping valid hours (needs ≥ 240 overlap hours): additive for DB, DP, pressure; multiplicative (ratio of means) for wind speed; none for direction, sky cover, precipitation. Without enough overlap the ERA5 value is used uncorrected and a warning is logged. Flag `FILLED_REANALYSIS`.
 - Month exclusion: share of non-`OBSERVED` hours over the core variables (DB, DP, wind speed, pressure) > `max_fill_share` (default 0.20) → excluded from TMY candidates and design-day statistics; the report lists each one.
+- (rev. 1; T16/PR #16) **Absent-column rule.** The core share is (non-`OBSERVED` core cells) / (4 × hours in the month). A core variable missing from the frame counts as non-`OBSERVED` for every hour, the same as an all-`MISSING` column, and never raises. Bias models and fills use only finite station and ERA5 values; a non-finite corrected value is never written (the gap stays `MISSING`).
 - AMY output still contains excluded months (AMY is "what happened", filled), with the warning.
 
 ### 3.5 Derived quantities and solar consistency (P6, P7)
 - Psychrometrics per ASHRAE Handbook—Fundamentals (2021) ch. 1: saturation pressure (Hyland–Wexler, eqs. 5–6), humidity ratio, RH, enthalpy, wet-bulb (iterative, eq. 33/35), station pressure from elevation (eq. 3).
 - Closure: for zenith < 85°, |GHI − (DNI·cos z + DHI)| ≤ max(5 % of GHI, 10 Wh/m²) → keep; else recompute DNI/DHI by decomposition (D12). Night (sun below horizon for the whole interval) → GHI = DNI = DHI = 0.
+- (rev. 1; T9/PR #12) **Closure is unchecked at midpoint zenith ≥ 85°.** Present POWER DNI/DHI are kept there. Night zeroing still applies.
+- (rev. 1; T9/PR #12) **Night tolerance.** `sun_up` = apparent zenith < 90° + `HORIZON_TOL_DEG` (0.05°) at any of three probes: interval start, interval end and the upper transit clamped into `[end − 1 h, end]`. Interior samples no longer decide `sun_up`; `sun_up_fraction` stays sample-based and does not classify rows. Guarantee, scoped: no false night whenever pvlib's apparent elevation just above its refraction cut-off is ≤ −0.05°, which includes every default-atmosphere call (elevation ≥ −1000 m, 12 °C). Limits: a false day can occur when the sun stays within 0.05° below the horizon all hour; with explicit atmospheres beyond that bound, a false night can occur only within pvlib's refraction jump.
+- (rev. 1; T17/PR #15) **Solar flag rule.** GHI keeps its input flag; only DNI and DHI that were decomposed are flagged `MODELLED`. A night value changed to 0 is `DERIVED` (an exact 0 keeps its flag). A NaN DNI/DHI (e.g. daytime GHI missing) is `MISSING`, never left with an `OBSERVED` flag.
 - Sky cover in reanalysis mode: `total_cloud_cover × 10`, opaque = total.
 - Ground temperatures: D16.
+- Psychrometrics near 0 °C (rev. 1; T3/PR #6): ASHRAE eqs. 33 and 35 do not join at 0 °C, so some (T, W) pairs have two valid wet bulbs. `psychro` prefers the water root and documents it; the (T, WB) round-trip criterion is relaxed for |WB| < 1 °C (both roots reproduce W within 1e-7). Out-of-range inputs (supersaturated W, p ≤ pw) are left to QC.
 
 ### 3.6 TMY3 (T2–T5 of the spec)
 Reference: Wilcox & Marion 2008, NREL/TP-581-43156; method details as in Marion & Urban 1995 (TMY2), which TMY3 reuses. Each function cites the page in its docstring.
-- Daily indices per LST day: max/min/mean DB, max/min/mean DP, max/mean wind speed, total GHI, total DNI.
+- Daily indices per LST day: max/min/mean DB, max/min/mean DP, max/mean wind speed, total GHI, total DNI. (rev. 1; T21/PR #13) The day of an interval-end instant is `(to_lst(t) − 1 h).normalize()`, the same rule as `timegrid.epw_fields`: the interval ending 00:00 LST is hour 24 of the previous day.
 - Default weights (sum 1): DB max 1/20, min 1/20, mean 2/20; DP max 1/20, min 1/20, mean 2/20; wind max 1/20, mean 1/20; GHI 5/20; DNI 5/20. Configurable.
-- Long-term CDF per calendar month from all included years (excluded months are neither candidates nor part of the long-term CDF). FS = mean over the candidate month's days of |CDF_candidate(x_i) − CDF_longterm(x_i)|; WS = Σ weight × FS.
-- Pre-select the 5 lowest WS; rank them by closeness of the month's mean and median daily GHI to the long-term mean and median (as in TMY2 step 3).
-- Persistence: using long-term 33rd/67th percentiles of daily mean DB and the 33rd percentile of daily GHI, count runs of consecutive days above 67th DB, below 33rd DB, below 33rd GHI. Exclude a candidate with the longest run, the most runs, or zero runs for any criterion; select the highest-ranked survivor; if none survive, the first-ranked.
+- Long-term CDF per calendar month from all included years (excluded months are neither candidates nor part of the long-term CDF). FS = mean over the candidate month's days of |CDF_candidate(x_i) − CDF_longterm(x_i)|; WS = Σ weight × FS. (rev. 1; T21/PR #13) This is the published candidate-point statistic (W&M eq. 1, p. 11): both CDFs count `≤`, so tied readings share the same right-continuous value; there is no separate tie correction. The `disjoint = 1` override in `tmy/fs.py` stays; selection never reaches it, because the pooled long-term data always contain the candidate.
+- Pre-select the 5 lowest WS; rank them by closeness of the month's mean and median daily GHI to the long-term mean and median (as in TMY2 step 3). (rev. 1; T21/PR #13, project convention, W&M does not prescribe it) Score = rank by |mean diff| + rank by |median diff| (ties share the better rank); remaining ties go to the lower WS, then the earlier year.
+- Persistence: using long-term 33rd/67th percentiles of daily mean DB and the 33rd percentiles of daily GHI and daily DNI (rev. 1; T21/PR #13, W&M §2.2 p. 14; quantiles with NumPy's `linear` method, a project convention), count runs of consecutive days above 67th DB, below 33rd DB, below 33rd GHI and below 33rd DNI. Exclude a candidate with the longest run, with **strictly more runs than every other candidate** (a tie for the most runs excludes none; W&M §2.3 p. 14), or with zero runs for any criterion; select the highest-ranked survivor; if none survive, the first-ranked.
 - Assembly: concatenate selected months; Feb 29 removed (8760 h). Smooth ±6 h across each month boundary (and Dec→Jan) for DB, DP, wind speed, wind direction (via u/v), pressure: over the 12 boundary hours, value = (1 − w)·A + w·B with w rising linearly from 1/13 to 12/13, where A continues the earlier month's source year and B the later month's source year (both available in the history). Recompute derived quantities after smoothing. Solar is not smoothed.
 - Year column in the EPW = source year of each month (TMY3 convention).
 - `TypicalYearMethod` protocol (`select(history, config) -> TmySelection`) so ISO 15927-4 can be added later (spec §8).
@@ -270,13 +297,15 @@ Reference: Wilcox & Marion 2008, NREL/TP-581-43156; method details as in Marion 
 ### 3.7 Design days (spec §4.5)
 For month m, pool all eligible hours (D23) of that month across the years used.
 - Percentiles: cooling value exceeded by p % of hours = `numpy.quantile(x, 1 − p/100, method="linear")`; heating value at the 99.6 % / 99 % level = `numpy.quantile(x, 0.004 / 0.010, method="linear")`. Same for enthalpy.
-- Coincident means: hours with the design variable within ±0.5 K (DB) or ±1 000 J/kg (enthalpy) of the percentile value; if fewer than 10 hours, double the band up to 4 times; the band and hour count go to the CSV. MCWB / MCDB / mean coincident dew point / mean coincident wind speed are arithmetic means over these hours; coincident wind direction is the modal 10° sector of those hours with speed > 0.5 m/s (ASHRAE PCWD).
-- Daily range: exceedance hours = hours ≥ T_p (cooling) or ≤ T_p (heating). Days = LST days containing at least one exceedance hour and ≥ 20 valid DB hours. Range = mean of (daily max − daily min) DB over those days.
+- Coincident means: hours with the design variable within ±0.5 K (DB) or ±1 000 J/kg (enthalpy) of the percentile value; if fewer than 10 hours, double the band up to 4 times; the band and hour count go to the CSV. MCWB / MCDB / mean coincident dew point / mean coincident wind speed are arithmetic means over these hours; coincident wind direction is the modal 10° sector of those hours with speed > 0.5 m/s (ASHRAE PCWD). (rev. 1; T23/PR #14) Sectors are centred on multiples of 10°; north is reported as 360; ties go to the northernmost sector. Only speeds > 0.5 m/s vote, and direction votes only where its own flag is eligible; an hour whose direction is ineligible still counts for all other statistics.
+- Daily range: exceedance hours = hours ≥ T_p (cooling) or ≤ T_p (heating). Days = LST days containing at least one exceedance hour and ≥ 20 valid DB hours. Range = mean of (daily max − daily min) DB over those days. (rev. 1; T23/PR #14) The 20-hour minimum counts hours from the all-core eligible pool. Enthalpy rows select days by h and report the range in dry bulb.
+- (rev. 1; T6/PR #10, T23/PR #14) Eligibility for uploaded EPWs (DDY from upload, T24): real TMYx/TMY3 files carry `?9` source flags, which T6 maps to `MODELLED`, so the observed-only default leaves no dry-bulb hours. T24 defines the eligibility policy for uploaded values of unknown provenance (recommended in PR #14: any non-`MISSING` finite value), passes it to `design.stats` as an explicit flag set or per-value rule, states it in the report, and proves it with a real-style `?9` fixture. Those values are never relabelled `OBSERVED`. T23's `OBSERVED`-only default (D23) stays unchanged for generated histories.
 - Construction (EnergyPlus `SizingPeriod:DesignDay`, day of month 21, `DefaultMultipliers` for the DB range):
   - Cooling DB: Max DB = T_p; range as above; Humidity `WetBulb` = MCWB.
   - Cooling enthalpy: Max DB = MCDB; Humidity `Enthalpy` = h_p.
   - Heating DB (D24): Max DB = T_p + range, so the day's minimum equals T_p. Humidity `WetBulb` = the wet-bulb at Max DB that gives the humidity ratio of (T_p, mean coincident WB), so the moisture content of the design hour is preserved.
   - Heating enthalpy (D24): Max DB = MCDB + range; Humidity `Enthalpy` = h(Max DB, W_p), where W_p = humidity ratio of (MCDB, h_p); the coldest hour then has enthalpy h_p.
+  - (rev. 1; T7/PR #11, SPEC D5 as amended by PR #25, owner option A) **Enthalpy-day encoding.** An enthalpy day writes Humidity type `Enthalpy` where EnergyPlus accepts the value (0–130000 J/kg). Outside that range it writes type `HumidityRatio` = W(Max DB, h) in the IDD humidity-ratio slot, leaves the other humidity fields blank, and puts a DDY comment line directly above the object giving the original enthalpy. EnergyPlus simulates the same air state either way. The object name and the CSV value h_p are unchanged. A W outside the IDD range [0, 0.03] raises `ValueError`; values are never clamped and days are never skipped. (`ddy/model.py` `ENTHALPY_RANGE_J_KG`, `HUMIDITY_RATIO_RANGE`.)
   - Barometric pressure = standard pressure at site elevation (ASHRAE eq. 3). Wind: mean coincident speed and PCWD.
   - Solar: cooling `ASHRAEClearSky`, Sky Clearness = `clearness` option (default 1.0); heating `ASHRAEClearSky`, Sky Clearness 0.
   - Day type `SummerDesignDay` (cooling) / `WinterDesignDay` (heating); rain/snow indicators No; DST No.
@@ -313,23 +342,25 @@ Rules:
 All allow commercial hosted use. The CI licence checks (D25) enforce the allow-list `MIT, BSD-2-Clause, BSD-3-Clause, Apache-2.0, ISC, 0BSD, PSF-2.0, Python-2.0, MPL-2.0, Unlicense, CC0-1.0, CC-BY-4.0, BlueOak-1.0.0` and reject anything else (GPL/LGPL/AGPL, SSPL, BUSL, Hippocratic, any non-commercial licence) unless the owner approves an override in `licenses-overrides.toml` / `frontend/license-overrides.json`.
 
 ### Python runtime
+(rev. 1; T1/PR #4) Matches `uv.lock` as locked on main 6b9ddb9: 11 direct runtime dependencies (`pyproject.toml`), the rest transitive. `scripts/check_licenses.py` checks 46 installed packages on Linux, 4 of them via `licenses-overrides.toml`.
+
 | Package | Licence | Use |
 |---|---|---|
-| fastapi | MIT | HTTP API |
+| fastapi (+ annotated-doc MIT, opentelemetry-api Apache-2.0, typing-inspection MIT) | MIT | HTTP API |
 | starlette | BSD-3-Clause | (fastapi) |
-| pydantic, pydantic-core | MIT | schemas, report model |
-| uvicorn | BSD-3-Clause | ASGI server |
+| pydantic, pydantic-core (+ annotated-types MIT, typing-extensions PSF-2.0) | MIT | schemas, report model |
+| uvicorn (+ click BSD-3-Clause; colorama BSD-3-Clause on Windows only) | BSD-3-Clause | ASGI server |
 | python-multipart | Apache-2.0 | EPW upload |
 | httpx, httpcore, anyio, h11, certifi (MPL-2.0), idna (BSD-3) | BSD-3 / MIT / MPL-2.0 | HTTP client |
-| numpy | BSD-3-Clause | arrays |
-| pandas (+ python-dateutil Apache-2.0/BSD, tzdata Apache-2.0) | BSD-3-Clause | time series |
-| pvlib (+ scipy BSD-3, h5py BSD-3, requests Apache-2.0, pytz MIT) | BSD-3-Clause | solar position, clear sky, DIRINT/Erbs |
-| cdsapi, ecmwf-datastores-client, multiurl | Apache-2.0 | ERA5 CDS API |
+| numpy | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 (override: all permissive) | arrays |
+| pandas (+ python-dateutil BSD-3-Clause, tzdata Apache-2.0) | BSD-3-Clause | time series |
+| pvlib (+ scipy BSD-3, h5py BSD-3, requests Apache-2.0 with urllib3 MIT and charset-normalizer MIT, pytz MIT) | BSD-3-Clause | solar position, clear sky, DIRINT/Erbs |
+| cdsapi, ecmwf-datastores-client (+ attrs MIT), multiurl | Apache-2.0 | ERA5 CDS API |
 | tqdm (via cdsapi) | MPL-2.0 AND MIT | progress bars (unmodified; MPL is file-level copyleft, fine for hosted use) |
-| timezonefinder (+ h3 Apache-2.0, cffi MIT) | MIT; bundled boundary data ODbL-1.0 | lat/lon → time zone (ODbL attribution in the report and UI) |
+| timezonefinder (+ timezonefinder-data, flatbuffers Apache-2.0, cffi MIT-0 (override) with pycparser BSD-3-Clause) | MIT (override: free-text licence); timezonefinder-data boundary data ODbL-1.0 (override) | lat/lon → time zone (ODbL attribution in the report and UI). timezonefinder 9.2 no longer uses h3. |
 
 ### Python dev/test
-pytest (MIT), ruff (MIT), psychrolib (MIT; cross-check in T3 tests only).
+pytest (MIT; + iniconfig MIT, pluggy MIT, packaging Apache-2.0 OR BSD-2-Clause, Pygments BSD-2-Clause), ruff (MIT), psychrolib (MIT; cross-check in T3 tests only).
 
 ### Front end (runtime)
 react, react-dom (MIT); leaflet (BSD-2-Clause). Not allowed: react-leaflet (Hippocratic-2.1).
@@ -348,7 +379,7 @@ EnergyPlus 26.2.0 (BSD-3-Clause-style EnergyPlus licence; test only). GHCNh (US 
 - **Fixtures:** `tests/fixtures/<source>/…`, each file ≤ 200 KB and the folder ≤ 3 MB. Recorded from real responses and trimmed (a few days). Committed GHCNh fixtures come only from US stations (public domain); POWER/ERA5 fixtures carry attribution in `tests/fixtures/README.md`. Recording is done with one script per source, `scripts/record/<source>.py` (live network, run by the developer, output reviewed before commit), so parallel adapter tasks never edit the same file.
 - **Synthetic data:** `tests/support/synth.py` builds deterministic multi-year histories (sinusoidal DB/DP, clear-sky solar from pvlib) for TMY, design-day and pipeline tests with known answers.
 - **Live tests** (`uv run pytest -m live`): one per adapter, small requests; ERA5 skips with a message if `CDSAPI_KEY` is unset. Run by the developer/tester when an adapter changes and by T33; never in CI.
-- **EnergyPlus (AC4):** `tests/eplus/test_energyplus.py` writes an EPW and a DDY from synthetic data, runs `energyplus` on `tests/eplus/minimal.idf` (+ DDY objects) with sizing, then annual; asserts exit 0 and 0 severe errors in `eplusout.err`. CI downloads and caches the x86_64 tarball; locally use the arm64 tarball under `$HOME`.
+- **EnergyPlus (AC4):** `tests/eplus/test_energyplus.py` writes an EPW and a DDY from synthetic data, runs `energyplus` on `tests/eplus/minimal.idf` (+ DDY objects) with sizing, then annual; asserts exit 0 and 0 severe errors in `eplusout.err`. (rev. 1; T8/PR #22) CI downloads the x86_64 tarball only on a cache miss and caches the **extracted EnergyPlus install** (`~/energyplus`), keyed by the EnergyPlus version; the tarball itself is deleted after extraction. Locally use the arm64 tarball under `$HOME`.
 - **Front end:** vitest + Testing Library unit tests in CI; Playwright e2e (AC9) runs locally against `METEOMAN_FAKE_SOURCES=1`, not in CI (browser install cost and sandbox issues).
 
 ---
@@ -430,7 +461,7 @@ Notation: **Deps** = tasks that must be merged first. **Owner approval before me
 
 ### T7 — DDY model and writer
 **Build:** `ddy/model.py` (`DesignDay` dataclass with the `SizingPeriod:DesignDay` fields used in §3.7; `DdyFile(site, design_days)`), `ddy/writer.py` (IDF text: `Site:Location` + one `SizingPeriod:DesignDay` per design day, field comments `!- Field Name {units}` as in EnergyPlus DDYs, field order per the EnergyPlus 26.2 IDD).
-**Acceptance:** golden-file test for one cooling DB, one cooling enthalpy, one heating DB, one heating enthalpy day; names follow §3.7; humidity type `WetBulb`/`Enthalpy` written in the right fields with other humidity fields blank; `ASHRAEClearSky` with clearness 1.0 (cooling) and 0 (heating); a test asserts the field count and order against a vendored extract of the 26.2 IDD object (`tests/fixtures/ddy/designday_idd_26_2.txt`).
+**Acceptance:** golden-file test for one cooling DB, one cooling enthalpy, one heating DB, one heating enthalpy day; names follow §3.7; humidity type `WetBulb`/`Enthalpy` written in the right fields with other humidity fields blank; `ASHRAEClearSky` with clearness 1.0 (cooling) and 0 (heating); a test asserts the field count and order against a vendored extract of the 26.2 IDD object (`tests/fixtures/ddy/designday_idd_26_2.txt`). (rev. 1, as amended in PR #11 per SPEC D5/PR #25) An enthalpy day whose value lies outside 0–130000 J/kg is written as `HumidityRatio` = W(Max DB, h) with the comment line of §3.7, keeping its name; a W outside [0, 0.03] raises `ValueError`; a golden test covers one such day.
 **Files:** `src/meteoman/ddy/*.py`, `tests/unit/ddy/*`, `tests/fixtures/ddy/*`.
 **Deps:** T2. **Parallel:** with T6.
 
@@ -450,29 +481,30 @@ Notation: **Deps** = tasks that must be merged first. **Owner approval before me
 **Build:** `stations/catalog.py`: download (through `RawCache`, TTL 30 days) and parse the station list and inventory; reduce the inventory to a per-station summary (POR start/end, per-year completeness = Σ min(count, hours)/hours); `search(q, limit)` by name/ID/WMO/ICAO/country; `nearby(lat, lon, radius_km, limit)` (haversine); `get(id) -> StationInfo`; `stations/timezone.py` (D21). `tests/live/test_ghcnh_catalog_live.py`.
 **Acceptance:** fixture-based tests (trimmed list + inventory, ~50 stations) for search ranking (exact ID first, then name prefix), nearby ordering and radius, completeness for a hand-checked station-year; time zone for Chicago −6, Madrid +1, Mumbai +5.5, Kathmandu +5.75, Adelaide +9.5, ocean point falls back to `round(lon/15)` with a warning; a second call uses the cache (no HTTP request, asserted with MockTransport); live test passes locally.
 **Files:** `src/meteoman/stations/*.py`, `tests/unit/stations/*`, `tests/fixtures/ghcnh/station-list.csv`, `inventory.txt`, `tests/live/test_ghcnh_catalog_live.py`, `scripts/record/ghcnh_catalog.py`.
-**Deps:** T2. **Parallel:** with T9.
+**Licensing (rev. 1; T31/PR #7):** no change under any option of DATA_LICENSING.md §8 row 1. `StationInfo` carries the country taken from the station ID prefix, which T32 uses; the catalog does not mark stations restricted (source codes are per observation, not per station).
+**Deps:** T2. **Parallel:** with T13 (rev. 1 schedule).
 
 ### T11 — GHCNh observation adapter ⚠ (live network: NOAA)
-**Build:** `sources/ghcnh.py` (`GhcnhAdapter.fetch_year`): download by-year PSV via cache (D8, D10), parse by header, drop source-flagged values (counted), convert units and sky cover, emit raw reports (`raw_obs=True`, with `obs_time_utc`, `report_type`). 404 for a year → empty frame + warning (not an error).
-**Acceptance:** fixture of 3 days of a US station (USW…) with duplicate, SPECI and SYNOP rows parses to expected values; units asserted against GHCNh doc v1.1.0 Table 1; header with columns in a different order parses identically; a column missing from the file yields NaN for that variable, not an exception; live test fetches one recent year for USW00094846 and checks > 8 000 reports.
+**Build:** `sources/ghcnh.py` (`GhcnhAdapter.fetch_year`): download by-year PSV via cache (D8, D10), parse by header, drop source-flagged values (counted), convert units and sky cover, emit raw reports per the raw-report contract of §2.1 (rev. 1): `raw_obs=True`, `obs_time_utc`, `report_type`, variable columns, `precip_period_h`, and `<var>_source_code` for each variable column (per value). 404 for a year → empty frame + warning (not an error). Callers compute UTC years with `keyed_by="valid_time"`, `margin_h=0.5` (D10a); the adapter docstring says so.
+**Acceptance:** fixture of 3 days of a US station (USW…) with duplicate, SPECI and SYNOP rows parses to expected values; units asserted against GHCNh doc v1.1.0 Table 1; header with columns in a different order parses identically; a column missing from the file yields NaN for that variable, not an exception; (rev. 1) every variable column has a `<var>_source_code` column carrying that row's `<var>_Source_Code` unchanged; `precip_mm` comes only from `precipitation` with `precip_period_h == 1`, and no `precipitation_N_hour` column is emitted; a 404 year gives an empty frame with the same typed schema; after the caller drops the `*_source_code` columns, the frame passes `preprocess.regularise` (T14) unchanged and a test runs it through; live test fetches one recent year for USW00094846 and checks > 8 000 reports.
 **Files:** `src/meteoman/sources/ghcnh.py`, `tests/unit/sources/test_ghcnh.py`, `tests/fixtures/ghcnh/*.psv`, `tests/live/test_ghcnh_live.py`, `scripts/record/ghcnh.py`.
-**Deps:** T2, T10 (shares the `tests/fixtures/ghcnh/` folder). **Parallel:** with T9.
+**Deps:** T2, T10 (shares the `tests/fixtures/ghcnh/` folder), T14 (merged; regularise contract). **Parallel:** with T12 or T13.
 
 ### T12 — NASA POWER adapter ⚠ (live network: NASA)
-**Build:** `sources/power.py`: per-UTC-year request (§2.3), fill value → NaN, stamp → interval end (T4), retries with backoff on 429/5xx (max 3), `available_years` from 2001.
+**Build:** `sources/power.py`: per-UTC-year request (§2.3), fill value → NaN, stamp → interval end (T4), retries with backoff on 429/5xx (max 3), `available_years` from 2001. Callers compute UTC years with `keyed_by="interval_start"` (D10a). `meta` records the request URL and retrieval time for the citation (DATA_LICENSING.md §8 row 4; text in `report/attribution.py`).
 **Acceptance:** fixture (the recorded 2023-06-21 Chicago day, plus a day with fill values) converts to interval-end UTC with the max value in the interval containing 17:53 UTC; request URL built exactly as §2.3 (asserted); 429 then 200 succeeds; three failures raise `SourceUnavailable` (triggers ERA5 fallback in T18); live test fetches 2 days.
 **Files:** `src/meteoman/sources/power.py`, `tests/unit/sources/test_power.py`, `tests/fixtures/power/*.json`, `tests/live/test_power_live.py`, `scripts/record/power.py`.
 **Deps:** T2, T4. **Parallel:** with T13.
 
 ### T13 — ERA5 adapter (CDS time series) ⚠ (credentials, live network)
-**Build:** `sources/era5.py`: `CdsClient` protocol + `CdsApiClient` (cdsapi, reads `CDSAPI_URL`/`CDSAPI_KEY` from the environment only; a process-wide lock makes requests sequential), request builder (§2.2), CSV parser (K→°C, Pa, u/v→speed/direction, J/m²→Wh/m², m→mm, cloud 0–1→tenths), grid point actually used recorded in `meta`, elevation estimate (D22). Missing key → `CredentialsMissing` with the variable names in the message.
-**Acceptance:** fake-client tests with a recorded 3-day CSV fixture; request dict asserted field by field; accumulations labelled as interval end; elevation estimate within 30 m on a synthetic case; no test or log prints the key (a test sets a dummy key and asserts it is absent from captured logs and `meta`); live test (skips without key) fetches 3 days and passes on the owner's/tester's machine.
+**Build:** `sources/era5.py`: `CdsClient` protocol + `CdsApiClient` (cdsapi, reads `CDSAPI_URL`/`CDSAPI_KEY` from the environment only; a process-wide lock makes requests sequential), request builder (§2.2), CSV parser (K→°C, Pa, u/v→speed/direction, J/m²→Wh/m², m→mm, cloud 0–1→tenths), grid point actually used recorded in `meta`, elevation estimate (D22). Missing key → `CredentialsMissing` with the variable names in the message. Callers compute UTC years with `keyed_by="valid_time"` for instantaneous and accumulated variables alike (D10a). `meta` records dataset id, DOI and retrieval time for the attribution "Contains modified Copernicus Climate Change Service information [Year]" (DATA_LICENSING.md §8 row 5; text in `report/attribution.py`).
+**Acceptance:** fake-client tests with a recorded 3-day CSV fixture; request dict asserted field by field; accumulations labelled as interval end; elevation estimate within 30 m on a synthetic case; no test or log prints the key (a test sets a dummy key and asserts it is absent from captured logs and `meta`); live test (skips without key) fetches 3 days and passes. (rev. 1) `CDSAPI_KEY` is set in the developer and tester sandboxes, so the live test must run there and its pass is part of acceptance; the tester report shows it ran (not skipped) without showing the key.
 **Files:** `src/meteoman/sources/era5.py`, `tests/unit/sources/test_era5.py`, `tests/fixtures/era5/*.csv`, `tests/live/test_era5_live.py`, `scripts/record/era5.py`.
 **Deps:** T2, T4. **Parallel:** with T12.
 
 ### T14 — Regularisation (P2)
 **Build:** `preprocess/regularise.py` per §3.2: raw reports → values on the LST grid, with flags `OBSERVED`/`MISSING` and counts of dropped duplicates and multi-report hours.
-**Acceptance:** hand-built cases: METAR at :51 lands on the next hour; SPECI closer to the hour wins over METAR only when closer; tie → FM15; synoptic 3-hourly station yields gaps; precipitation hourly totals summed, 6-hour totals ignored; works on a +5.5 offset grid.
+**Acceptance:** hand-built cases: METAR at :51 lands on the next hour; SPECI closer to the hour wins over METAR only when closer; tie → FM15; synoptic 3-hourly station yields gaps; precipitation is one hourly total, never summed (rev. 1 erratum, §3.2 rule 4), 6-hour totals ignored; works on a +5.5 offset grid.
 **Files:** `src/meteoman/preprocess/regularise.py`, `tests/unit/preprocess/test_regularise.py`.
 **Deps:** T2, T4. **Parallel:** with T15.
 
@@ -495,7 +527,7 @@ Notation: **Deps** = tasks that must be merged first. **Owner approval before me
 **Deps:** T3, T9.
 
 ### T18 — History pipeline, source registry and fakes
-**Build:** `sources/registry.py` (`SourceRegistry.from_settings`: real adapters, or fakes when `METEOMAN_FAKE_SOURCES=1`), `sources/fake.py` (fixture/synthetic-backed adapters + fake catalog with 3 stations), `pipeline/history.py` (`build_history` §1, station and reanalysis modes, POWER → ERA5 solar fallback, `HistoryStats`, progress callbacks with stages `fetch`, `regularise`, `qc`, `fill`, `derive`), `tests/support/synth.py`.
+**Build:** `sources/registry.py` (`SourceRegistry.from_settings`: real adapters, or fakes when `METEOMAN_FAKE_SOURCES=1`), `sources/fake.py` (fixture/synthetic-backed adapters + fake catalog with 3 stations), `pipeline/history.py` (`build_history` §1, station and reanalysis modes, POWER → ERA5 solar fallback, `HistoryStats`, progress callbacks with stages `fetch`, `regularise`, `qc`, `fill`, `derive`), `tests/support/synth.py`. (rev. 1) UTC years per source via D10a (`keyed_by`, GHCNh margin 0.5 h); GHCNh frames have their `*_source_code` columns removed before `regularise` (§2.1; any licence filter is T32's).
 **Acceptance:** end-to-end offline test (fake adapters fed by the committed fixtures) for a 3-day station-mode history: values at observed hours equal the regularised GHCNh values; fill counts reported; reanalysis mode produces no `OBSERVED` flags (all `SOURCE_GRIDDED`) and a `REANALYSIS_SMOOTHS_EXTREMES` warning; POWER failure → ERA5 solar with `SOLAR_FALLBACK_ERA5` warning; pre-2001 year uses ERA5 solar; station mode with long gaps and no CDS key fails with `CredentialsMissing` right after the station fetch (no other source is called), and a gap-free request succeeds without a key; progress fractions are monotonic and end at 1.0.
 **Files:** `src/meteoman/sources/registry.py`, `fake.py`, `src/meteoman/pipeline/*.py`, `tests/support/synth.py`, `tests/unit/pipeline/*`.
 **Deps:** T10–T17.
@@ -504,23 +536,30 @@ Notation: **Deps** = tasks that must be merged first. **Owner approval before me
 **Build:** `report/model.py` (pydantic `Report`, `schema_version: 1`: job, site, mode, sources with licence/attribution/citation/retrieval, software versions (meteoman, python, numpy, pandas, pvlib, EnergyPlus version targeted), QC stats, fill stats per variable × month, excluded months, solar sources per year + decomposition model, TMY section, design-day section, outputs with sha256, warnings `[{code, message}]`), `report/attribution.py` (texts for GHCNh, ERA5, POWER, timezonefinder/ODbL, OSM), `report/markdown.py`.
 **Acceptance:** JSON schema snapshot test (`Report.model_json_schema()` committed as `schemas/report.schema.json` and compared); Markdown golden test for a populated example; every warning code in `report/codes.py` has a human message; attribution text for each used source appears in both renderings.
 **Files:** `src/meteoman/report/*.py`, `schemas/report.schema.json`, `tests/unit/report/*`.
+**Report contract for producers (rev. 1; T19/PR #18; binding on T20, T22, T24, T26, T27):**
+1. `job.request` holds `JobRequest.model_dump(mode="json")` verbatim. Do not flatten it or add derived keys.
+2. `Report.mode` is the effective mode after defaulting, `"station"` or `"reanalysis"`, for amy/tmy/ddy (JobRequest.mode is optional). It is `None` only for `ddy_upload`.
+3. Floats must be finite. Producers omit missing values; they never write NaN or inf, because the build raises.
+4. Licence and attribution text come only from `report/attribution.py`. Internal document references stay in comments and `todo`.
+5. In `report.schema.json`, `request` appears as an unconstrained `{}`. T26 may tighten it to a `$ref` to the JobRequest schema (optional). T27 must not rely on its shape for type generation.
+6. (T7/PR #11, SPEC D5) The design-day section reports h_p for enthalpy days whichever humidity type the DDY wrote (§3.7 enthalpy-day encoding).
 **Deps:** T2. **Parallel:** with any of T9–T17.
 
 ### T20 — AMY product (A1, A2)
-**Build:** `products/common.py` (EPW header assembly: LOCATION from `Site`, COMMENTS 1 = sources + attribution summary, COMMENTS 2 = processing summary, ground temps; output naming `MeteoMan_AMY_<siteid>_<year>.epw`; zip bundling with `report.json`/`report.md`), `products/amy.py` (`run_amy(request, registry, settings, progress) -> ProductResult`): one EPW per calendar year, partial first/last years with DATA PERIODS, zip when > 1 file.
-**Acceptance:** with fake sources: a 2023-03-15→2024-02-10 request gives two EPWs (2023 partial from 3/15, 2024 partial to 2/10, leap flag Yes for 2024) + report + zip; full-year output has 8760 rows, no NaN in core fields, values at `OBSERVED` hours equal the regularised source values at EPW precision (AC1 offline); COMMENTS contain all attributions; files pass `read_epw` validation; report lists fill counts and warnings.
-**Files:** `src/meteoman/products/__init__.py`, `common.py`, `amy.py`, `tests/unit/products/test_amy.py`.
+**Build:** `products/common.py` (EPW header assembly: LOCATION from `Site`, COMMENTS 1 = sources + attribution summary, COMMENTS 2 = processing summary, ground temps; output naming `MeteoMan_AMY_<siteid>_<year>.epw`; zip bundling with `report.json`/`report.md`), `products/amy.py` (`run_amy(request, registry, settings, progress) -> ProductResult`): one EPW per calendar year, partial first/last years with DATA PERIODS, zip when > 1 file. (rev. 1; T5/PR #9) `run_amy` passes `leap=calendar.isleap(year)` to `epw.build.from_hourly` explicitly (its default, "the data contains Feb 29", is the EPW dictionary's definition); replace the private `epw.build.local_fields` with `timegrid.epw_fields` (one conversion path, §3.1) and keep the existing writer tests green.
+**Acceptance:** with fake sources: a 2023-03-15→2024-02-10 request gives two EPWs (2023 partial from 3/15, 2024 partial to 2/10, leap flag Yes for 2024) + report + zip; full-year output has 8760 rows, no NaN in core fields, values at `OBSERVED` hours equal the regularised source values at EPW precision (AC1 offline); COMMENTS contain all attributions; files pass `read_epw` validation; report lists fill counts and warnings; the report follows the T19 report contract (rev. 1), with `job.request` verbatim and `mode` the effective mode.
+**Files:** `src/meteoman/products/__init__.py`, `common.py`, `amy.py`, `tests/unit/products/test_amy.py`, `src/meteoman/epw/build.py` (rev. 1).
 **Deps:** T5, T6, T18, T19.
 
 ### T21 — TMY3 selection (T2 of the spec, AC3)
 **Build:** `tmy/method.py` (`TypicalYearMethod` protocol, `TmyConfig` with weights), `tmy/fs.py` (daily indices, CDFs, FS, WS), `tmy/tmy3.py` (pre-selection, mean/median ranking, persistence, selection; `TmySelection` with per-month candidates, WS, ranks, persistence results, chosen year).
-**Acceptance:** FS of identical distributions is 0 and of disjoint ones is 1; hand-checked fixture (`tests/fixtures/tmy/handcheck.json`, 6 years × 1 month of daily indices with expected FS/WS computed in a spreadsheet and committed as a CSV) reproduces every FS and WS to 1e-9; the 5 candidates and ranking match; persistence excludes the candidate with the longest run, the one with most runs, and one with zero runs in three crafted cases; fallback to first-ranked when all excluded; excluded months never appear as candidates or in the long-term CDF; weights configurable and validated (sum 1).
+**Acceptance:** FS of identical distributions is 0 and of disjoint ones is 1 (rev. 1; T21/PR #13: FS is the candidate-point statistic of W&M eq. 1, p. 11; the `disjoint = 1` override in `fs.py` stays, and pooled selection never reaches it because the pool contains the candidate); hand-checked fixture (`tests/fixtures/tmy/handcheck.json`, 6 years × 1 month of daily indices with expected FS/WS computed in a spreadsheet and committed as a CSV) reproduces every FS and WS to 1e-9; the 5 candidates and ranking match; persistence excludes the candidate with the longest run, the one with strictly the most runs (a tie excludes none), and one with zero runs in three crafted cases; (rev. 1) a DNI-only persistence case changes the chosen year; days are grouped by the hour-24 rule of §3.6; fallback to first-ranked when all excluded; excluded months never appear as candidates or in the long-term CDF; weights configurable and validated (sum 1).
 **Files:** `src/meteoman/tmy/method.py`, `fs.py`, `tmy3.py`, `tests/unit/tmy/*`, `tests/fixtures/tmy/*`.
 **Deps:** T2. **Parallel:** with T23 (and with any T9–T19).
 
 ### T22 — TMY product (T1, T3–T5 of the spec)
 **Build:** `tmy/assemble.py` (splice, smoothing §3.6, Feb 29 removal, re-derive), `products/tmy.py` (`run_tmy`): year-range validation (< 3 usable years → `RequestRejected`; < 10 → `FEW_YEARS` warning), EPW with source years per month, COMMENTS list of selected years, report TMY section.
-**Acceptance:** 8760 rows always (including ranges with leap years); selected year per month in COMMENTS 2 and report; smoothing: DB across a boundary with a 6 K step becomes monotone over the 12 hours, solar unchanged byte for byte; 2-year range rejected with a clear message; 5-year range warns; output passes `read_epw` validation.
+**Acceptance:** 8760 rows always (including ranges with leap years); selected year per month in COMMENTS 2 and report; smoothing: DB across a boundary with a 6 K step becomes monotone over the 12 hours, solar unchanged byte for byte; 2-year range rejected with a clear message; 5-year range warns; output passes `read_epw` validation; the report follows the T19 report contract (rev. 1).
 **Files:** `src/meteoman/tmy/assemble.py`, `src/meteoman/products/tmy.py`, `tests/unit/tmy/test_assemble.py`, `tests/unit/products/test_tmy.py`.
 **Deps:** T20, T21.
 
@@ -532,7 +571,7 @@ Notation: **Deps** = tasks that must be merged first. **Owner approval before me
 
 ### T24 — DDY products (history and upload) (D1, D4–D7, AC6)
 **Build:** `design/days.py` (stats → `DesignDay` per §3.7 including D24), `products/ddy.py` (`run_ddy` from history; `run_ddy_upload` from an uploaded EPW via T6 with the typical-year warning `TYPICAL_YEAR_INPUT`), outputs `.ddy` + `_design_stats.csv` + report.
-**Acceptance:** 12 months × (3 cooling DB + 3 cooling enthalpy + 2 heating DB + 2 heating enthalpy) = 120 design days by default; heating DB day: minimum of the EnergyPlus default-multiplier profile equals T_p within 0.05 K and the humidity ratio equals W(T_p, MCWB) within 1e-5; cooling enthalpy day's peak-hour enthalpy equals h_p within 100 J/kg; typical-year upload fixture produces a DDY and the warning; a non-typical AMY-style upload has no warning; `scripts/eplus_check.py` accepts the generated DDY (eplus marker test added to `tests/eplus/`).
+**Acceptance:** 12 months × (3 cooling DB + 3 cooling enthalpy + 2 heating DB + 2 heating enthalpy) = 120 design days by default; heating DB day: minimum of the EnergyPlus default-multiplier profile equals T_p within 0.05 K and the humidity ratio equals W(T_p, MCWB) within 1e-5; cooling enthalpy day's peak-hour enthalpy equals h_p within 100 J/kg; (rev. 1, SPEC D5 as amended by PR #25) enthalpy days whose value lies outside 0–130000 J/kg are written as `HumidityRatio` = W(Max DB, h) with the DDY comment line, keep their name, and the CSV still holds h_p; a test covers a cold-site heating enthalpy day (h < 0) and the eplus check accepts it; uploads use the T24 eligibility policy of §3.7 (explicit rule, stated in the report, `?9` values never relabelled `OBSERVED`), proven with a real-style `?9` fixture; the report follows the T19 report contract (rev. 1, `mode` is `None` for `ddy_upload`); typical-year upload fixture produces a DDY and the warning; a non-typical AMY-style upload has no warning; `scripts/eplus_check.py` accepts the generated DDY (eplus marker test added to `tests/eplus/`).
 **Files:** `src/meteoman/design/days.py`, `src/meteoman/products/ddy.py`, `tests/unit/design/test_days.py`, `tests/unit/products/test_ddy.py`, `tests/eplus/test_ddy_eplus.py`.
 **Deps:** T6, T7, T8, T18, T19, T23.
 
@@ -540,6 +579,7 @@ Notation: **Deps** = tasks that must be merged first. **Owner approval before me
 **Build:** `jobs/store.py` (SQLite at `$METEOMAN_JOBS_DIR/jobs.sqlite`: id (uuid4), product, request JSON, state `queued|running|succeeded|failed|expired`, stage, progress, error, warnings, created/started/finished/expires UTC), `jobs/runner.py` (`ProcessPoolExecutor`, progress written back through a `multiprocessing` queue, crash → `failed` with message; on startup, `running` jobs from a previous process → `failed: interrupted`), `jobs/retention.py` (delete job dirs and mark `expired` after `METEOMAN_RETENTION_DAYS`; runs at startup and hourly).
 **Acceptance:** with a dummy product function: queued → running → succeeded with monotonic progress; exception → failed with the message and no traceback leak in `error` (traceback logged server-side); restart recovery; retention deletes only directories under the jobs dir whose job is expired (test guards against deleting anything else, including `._*` files' parents outside the jobs dir).
 **Files:** `src/meteoman/jobs/*.py`, `tests/unit/jobs/*`.
+**Merged (PR #20).** Queued jobs found at `start()` are replayed (accepted behaviour). Follow-ups (a)–(c) are listed under T26.
 **Deps:** T2. **Parallel:** with T20–T24.
 
 ### T26 — HTTP API (W1–W3 server side)
@@ -551,13 +591,24 @@ Notation: **Deps** = tasks that must be merged first. **Owner approval before me
 - static `frontend/dist` at `/` when present.
 
 `JobRequest`: `{product: "amy"|"tmy"|"ddy"|"ddy_upload", location: {station_id} | {lat, lon, elevation_m?, tz_offset_h?, name?}, mode?: "station"|"reanalysis", period: {start, end} (dates, AMY) | {start_year, end_year} (TMY/DDY), upload_id? (ddy_upload), options?: {short_gap_hours, max_fill_share, tmy_weights, cooling_percentiles, heating_percentiles, clearness, decomposition}}`. Limits: AMY ≤ 30 years, TMY/DDY ≤ 40 years.
-**Acceptance:** TestClient tests with fake sources for every route, including: AMY/TMY/DDY/DDY-upload jobs reach `succeeded` and their files download; path traversal in `{name}` → 404; malformed EPW upload → 422 with the line-specific message; invalid request (e.g. TMY with 2 years, lat 95) → 422; `GET /api/config` never contains `CDSAPI_KEY`; OpenAPI schema committed as `schemas/openapi.json` and compared in a test (the front end generates types from it).
-**Files:** `src/meteoman/api/*.py`, `src/meteoman/__main__.py` (`python -m meteoman serve`), `schemas/openapi.json`, `tests/unit/api/*`.
+**Acceptance:** TestClient tests with fake sources for every route, including: AMY/TMY/DDY/DDY-upload jobs reach `succeeded` and their files download; path traversal in `{name}` → 404; malformed EPW upload → 422 with the line-specific message; invalid request (e.g. TMY with 2 years, lat 95) → 422; `GET /api/config` never contains `CDSAPI_KEY`; the job-runner rules and follow-ups (a)–(c) above have their tests; reports follow the T19 report contract (rev. 1); OpenAPI schema committed as `schemas/openapi.json` and compared in a test (the front end generates types from it).
+**Files:** `src/meteoman/api/*.py`, `src/meteoman/__main__.py` (`python -m meteoman serve`), `schemas/openapi.json`, `tests/unit/api/*`; (rev. 1, T25 follow-ups) `src/meteoman/jobs/runner.py`, `tests/unit/jobs/*`, `docs/tasks/t_231bac5c/OWNER_GUIDE.md` (T25 owner guide).
+**Job runner rules (rev. 1; T25/PR #20):**
+- Call `JobRunner.start()` exactly once per process, in the app lifespan. Do not retry after a failed start; a failed lifespan ends the process.
+- Call `JobRunner.shutdown()` only after the server has drained its requests (uvicorn finishes in-flight requests before lifespan shutdown).
+- One server process owns a jobs database.
+- Queued replay on start is accepted T25 behaviour.
+- Public `error` message policy (from T25 item 4): T26 decides and documents what the API returns in `JobStatus.error`. Raw diagnostics stay in the server log; a message that carries a stack dump falls back to a short summary. Add a regression with a wrapped diagnostic.
+
+**T25 follow-ups, done in this card (small, not gating T25):**
+- (a) `_unwind`/`start()`: once the lock is released, wait for a detached generation that already had work dispatched to it (`close(True)`), or have the next `start()` wait until that generation has stopped. Add a gated regression that aborts replay after a product has begun.
+- (b) `_dispatch_inner`: when no generation exists at handoff, choose one documented outcome: either fail the job, matching what `shutdown` does to cancelled pending jobs, or leave it `queued` on purpose for replay. Add the barrier test (pause `submit()` after the insert, run `shutdown()`, resume).
+- (c) Narrow the T25 owner-guide line "A `start()` that fails halfway undoes itself" (`docs/tasks/t_231bac5c/OWNER_GUIDE.md`) to match (a).
 **Deps:** T10, T20, T22, T24, T25.
 
 ### T27 — Front-end scaffold and CI update
 **Build:** `frontend/` (Vite + React + TS, strict mode), `package.json` with every front-end dependency from §5 (D2), `package-lock.json`, `.nvmrc` (24), ESLint config, vitest + jsdom setup, `src/api/types.ts` generated from `schemas/openapi.json` with `openapi-typescript` (`npm run gen:types`) and a CI check that it is up to date, `src/api/client.ts`, app shell with the step layout (W1), Vite dev proxy. CI: add setup-node (cache npm, `cache-dependency-path: frontend/package-lock.json`), `npm ci`, lint, typecheck, vitest, build, `license-checker-rseidelsohn --production --onlyAllow …` (§5) to the existing `ci` job.
-**Acceptance:** still exactly one job `ci` with ≤ 10 min; `npm run build` output served by `python -m meteoman serve` at `/`; a vitest test renders the shell; type generation is deterministic and CI fails if `types.ts` is stale; licence check passes and fails on a fake `GPL-3.0` entry (unit test of the wrapper script or documented probe in the PR).
+**Acceptance:** still exactly one job `ci` with ≤ 10 min; `npm run build` output served by `python -m meteoman serve` at `/`; a vitest test renders the shell; type generation is deterministic and CI fails if `types.ts` is stale; licence check passes and fails on a fake `GPL-3.0` entry (unit test of the wrapper script or documented probe in the PR); (rev. 1, T19 report contract item 5) types come from `schemas/openapi.json` only, and nothing relies on the shape of `request` in `schemas/report.schema.json`.
 **Files:** `frontend/**`, `.github/workflows/ci.yml`, `README.md`.
 **Deps:** T26. Touches `ci.yml`: not in parallel with T8.
 
@@ -588,6 +639,7 @@ Notation: **Deps** = tasks that must be merged first. **Owner approval before me
 ### T32 — Enforce the licensing decision ⚠ (restricts or excludes data)
 **Build:** after the owner records a decision on T31: `stations/restrictions.py` driven by `src/meteoman/data/restrictions.toml` (e.g. allowed country codes or GHCNh source codes per variable); catalog marks restricted stations; station mode on a restricted station is refused or falls back to reanalysis per the decision; UI shows why; report notes it.
 **Acceptance:** per the owner's decision, with tests on fixtures for an allowed and a restricted station; API and UI behaviour covered by tests; no change when the decision is "allow all" except the notice text.
+(rev. 1; T31/PR #7) `_Source_Code` is a property of each observation, not of the station, and the station list carries none. Under 1(b) or 1(c), enforcement filters on the `<var>_source_code` columns T11 keeps, not on a catalog mark; the architect fixes the mechanism in this card once the owner has decided. The notice names each CC BY provider (codes 88, 158, 253, 272, 297, 331, 332).
 **Files:** `src/meteoman/stations/restrictions.py`, `src/meteoman/data/restrictions.toml`, catalog/pipeline/API/UI touch points.
 **Deps:** T31 + owner decision, T26, T29.
 
@@ -605,30 +657,31 @@ Notation: **Deps** = tasks that must be merged first. **Owner approval before me
 **Files:** `Dockerfile`, `.dockerignore`, `README.md`.
 **Deps:** T27 (better after T30).
 
+### Licensing alternatives (rev. 1; DATA_LICENSING.md §8 row 1 not yet decided)
+T10–T13 are written for the recommended answers: row 1 **(b)** (US stations, plus non-US stations only where every value used is open-access or CC BY; the rest from reanalysis), row 2 exclude source 357, rows 4–6 attribution as listed. Those answers change no T10–T13 text; enforcement is T32. If the owner picks differently:
+- **1(a) allow all, with a notice:** T10–T13 unchanged. T11 still keeps `<var>_source_code` (cheap, and the report can list sources). T32 shrinks to the notice text in the report, EPW COMMENTS and UI; no filtering.
+- **1(c) exclude restricted source codes per variable:** T10–T13 unchanged. T32 filters values by `<var>_source_code` per variable (removed values become `MISSING` and are filled per §3.4) instead of switching non-US stations to reanalysis.
+- Row 2 or rows 4–6 answered differently: no T10–T13 change; only T32 and the texts in `report/attribution.py`.
+
 ### Schedule (at most two cards at once)
+(rev. 1) **Merged:** T1–T9, T14–T17, T19, T21, T23, T25, T31.
 
-| Wave | Cards (parallel pairs share no files) |
+| Wave | Remaining cards (parallel pairs share no files) |
 |---|---|
-| 1 | T1 |
-| 2 | T2 ∥ T3 |
-| 3 | T4 ∥ T5 (T31 may take the second slot whenever one is free) |
-| 4 | T6 ∥ T7 |
-| 5 | T8 ∥ T10 ⚠ |
-| 6 | T9 ∥ T11 ⚠ |
-| 7 | T12 ⚠ ∥ T13 ⚠ |
-| 8 | T14 ∥ T15 |
-| 9 | T16 ∥ T19 |
-| 10 | T17 ∥ T21 |
-| 11 | T18 ∥ T23 |
-| 12 | T20 ∥ T25 |
-| 13 | T22 ∥ T24 |
-| 14 | T26 |
-| 15 | T27 |
-| 16 | T28 ∥ T33 ⚠ |
-| 17 | T29 ∥ T34 |
-| 18 | T30, then T32 ⚠ after the owner's T31 decision |
+| 1 | T10 ⚠ ∥ T13 ⚠ (ERA5 live risk R1/R2 checked first now that `CDSAPI_KEY` is set) |
+| 2 | T11 ⚠ ∥ T12 ⚠ |
+| 3 | T18 |
+| 4 | T20 |
+| 5 | T22 ∥ T24 |
+| 6 | T26 (includes the T25 follow-ups) |
+| 7 | T27 |
+| 8 | T28 ∥ T33 ⚠ |
+| 9 | T29 ∥ T34 |
+| 10 | T30, then T32 ⚠ after the owner's T31 decision |
 
-Hotspots to keep sequential: `.github/workflows/ci.yml` (T1, T8, T27), `pyproject.toml`/`uv.lock` (T1 only), `frontend/package.json` (T27 only), `README.md` (small appended sections; rebase conflicts are trivial), `sources/registry.py` (T18 only).
+T20 runs alone because T24 also writes under `src/meteoman/products/`, which T20 creates.
+
+Hotspots to keep sequential: `.github/workflows/ci.yml` (T27; T1 and T8 merged), `pyproject.toml`/`uv.lock` (T1 only), `frontend/package.json` (T27 only), `README.md` (small appended sections; rebase conflicts are trivial), `sources/registry.py` (T18 only).
 
 ---
 
@@ -640,3 +693,32 @@ Public release requires all of:
 3. **Validation:** `docs/VALIDATION.md` (T33) passes AC1, AC2, AC4, AC7, and the owner has done the AC5 manual comparison.
 4. **Licence checks** green in CI for Python and npm with no unreviewed overrides.
 5. **Hosting** (spec §9 Q2) decided, including a map-tile provider whose terms allow the expected traffic (R5).
+
+---
+
+## 10. Revision 1 change log
+
+Revision 1 changes only the plan text. Each entry gives the source of the note.
+
+| # | Where | Change | Source |
+|---|---|---|---|
+| 1 | §5 | Python dependency tables match `uv.lock` on main (timezonefinder 9.2 pulls flatbuffers, timezonefinder-data and cffi MIT-0, not h3; fastapi pulls opentelemetry-api, annotated-doc and typing-inspection; numpy's compound licence; dev transitive packages). | T1/PR #4 |
+| 2 | §3.1, D10a, §1 acquire step, §2.1–§2.3, T11–T13, T18 | g = (−tz) mod 1; `_offset` has whole-second precision; `to_lst`/`from_lst` are the single conversion path; per-source UTC-year keying (POWER `interval_start`; ERA5 and GHCNh `valid_time`; GHCNh margin 0.5 h). | T4/PR #8, T15/PR #21 |
+| 3 | §2.1, §2.2 | Cache location keys: GHCN station ID; point rounded to 0.01° as `{lat:+.2f},{lon:+.2f}`. | T2/PR #5 |
+| 4 | §3.5 | Near-0 °C wet bulb: water root preferred; round-trip criterion relaxed for \|WB\| < 1 °C. | T3/PR #6 |
+| 5 | §3.1, T20 | T20 replaces `epw.build.local_fields` with `timegrid.epw_fields` and passes `leap=calendar.isleap(year)`. | T5/PR #9 |
+| 6 | §1 DDY-from-upload, §3.7, T24 | Upload eligibility: `?9` → `MODELLED`, never relabelled `OBSERVED`; T24 defines, reports and tests the policy; T23's default stays. | T6/PR #10, T23/PR #14 |
+| 7 | header, §3.7, T7, T19, T24 | Enthalpy days: `Enthalpy` within 0–130000 J/kg, else `HumidityRatio` = W(Max DB, h) with a DDY comment; name and CSV h_p unchanged; W outside [0, 0.03] raises `ValueError`. Consistent with SPEC D5 as amended. | T7/PR #11, PR #25 |
+| 8 | §6, §7 | CI caches the extracted EnergyPlus install, keyed by version, not the tarball. | T8/PR #22 |
+| 9 | §3.5 | Closure unchecked at midpoint zenith ≥ 85°; night tolerance with its scoped guarantee. | T9/PR #12 |
+| 10 | §1 `SourceData`, §2.1, §3.2, T11, T14 | Raw-report contract for T11 (typed columns, `FM15`/`FM16`/`FM12` spelling, `precip_mm` only from `precipitation` with `precip_period_h = 1`, typed empty frame). §3.2 erratum: precipitation is one hourly total, never summed; the duplicate key ignores report type. | T14/PR #17 |
+| 11 | §2.1, T10, T11, T32, §8 licensing subsection | T11 keeps `<var>_source_code` per value; T10 unchanged; T10–T13 written for recommended options 1(b), 2 and 4–6; what changes under 1(a)/1(c) listed. | T31/PR #7 |
+| 12 | §3.3 | QC: first check wins; step = spike (plateau and missing neighbour pass); consistency sees only surviving values; inclusive DP band with float tolerance; LST-month counts via `to_lst`. | T15/PRs #19, #21 |
+| 13 | §3.4 | An absent core column counts as non-`OBSERVED`; only finite values enter bias models and fills. | T16/PR #16 |
+| 14 | §3.5, D16 | Solar flag rule; soil diffusivity time unit (0.0557418 m²/day). | T17/PR #15 |
+| 15 | T19, T20, T22, T24, T26, T27 | Report contract for producers (`job.request` verbatim, effective `mode`, finite floats, licence text only from `report/attribution.py`, `request` unconstrained in the schema). | T19/PR #18 |
+| 16 | §3.6, T21 | Hour-24 day rule; candidate-point FS; `dni_low` persistence; unique-maximum most-runs rule; rank-sum, tiebreaks and linear quantile recorded as project conventions. | T21/PR #13 |
+| 17 | §3.7 | PCWD convention (centred sectors, 360 for north, northernmost tie, direction's own flag); 20-hour daily-range count from the eligible pool; enthalpy rows give the range in DB. | T23/PR #14 |
+| 18 | T25, T26 | Runner rules (`start()` once in the lifespan, no retry; shut the runner down only after the server drains; one process per jobs DB; queued replay accepted); follow-ups (a)–(c); public `error` message policy belongs to T26. | T25/PR #20 |
+| 19 | §2.2, T13, §8 schedule | `CDSAPI_KEY` is set in the developer and tester sandboxes, so the T13 live test runs there. | owner note 2026-12-09 |
+| 20 | §8 schedule | Merged tasks marked; remaining cards rescheduled with at most 2 at a time. | plan-revision card |
