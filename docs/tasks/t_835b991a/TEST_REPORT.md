@@ -23,3 +23,35 @@ None. Quarter-hour no-change is covered by the unchanged existing suite.
 
 ## CI (exact head)
 Filled in below after the push.
+
+---
+
+# Round 1 (head 352258d, merged main 6e0137a)
+
+## Sandbox results (fresh `uv sync --locked`, Linux aarch64, Python 3.12)
+Tests: `tests/unit/test_lst_tester_r1.py` (28 cases, all PASS). Commands:
+`uv run pytest tests/unit/test_lst_tester_r1.py tests/unit/test_lst_tester.py -q` -> 37 passed.
+
+| Case | Result |
+|---|---|
+| `_BAND_TOL_K == 1e-9` exists in `preprocess/qc.py` | PASS |
+| DB sweep -60.0..34.4 step 0.1 (945 values parsed from text via Decimal), DP = DB+0.5: DP corrected to DB exactly, flag stays OBSERVED, `qc_failed` unset, `consistency_corrected` == 945, `consistency` == 0 | PASS |
+| Same sweep, DP = DB+0.6: DP NaN, `qc_failed` set, `consistency` == 945, no corrected, DB untouched | PASS |
+| Spot values 0.6, 31.7, -1.1, -8.3, -32.2, -0.4, -0.8, DP = DB+0.5 and DB+0.6 (14 single-value runs) | PASS |
+| DP = DB and DP = DB-0.3 over the sweep: no consistency hit, no correction | PASS (2) |
+| `epw_fields` source calls `to_lst` after `_check_utc` | PASS |
+| `epw_fields` New Year hour 1 -> 2024-01-01 h1, to_lst whole hours, tz 5.1, -9.3, 5.75, -3.5, 0.0 | PASS (5) |
+| "not yet merged" gone from `epw/build.py` | PASS |
+| OWNER_GUIDE: no suite count, no "integer", says EPW-to-UTC import, fractional offsets, out of scope | PASS |
+| `epw/convert.py` unchanged vs origin/main | PASS |
+| Earlier round LST checks (`test_lst_tester.py`, 9 cases) | PASS |
+| Mutation: `_BAND_TOL_K = 0.0` | 7 of my +0.5 spot cases fail (as intended); restored |
+| Full gate: ruff check, ruff format --check, check_licenses.py, `uv run pytest -q` | PASS: 1462 passed |
+
+## Notes
+- The task asked for a sweep to 60.0 °C. DP = DB+0.5 exceeds the 35 °C dew-point range limit above DB 34.5, so range QC would fail them for a different reason; the sweep stops at 34.4 (same as the developer's). Negative end is -60.0 as asked. Not a defect.
+- The wide sweep passes with the tolerance at 0.0 (only some decimal values round badly in a long run), so the single-value spot cases are the sharper regression; both are kept.
+- Ground month-bucketing regression was added by the developer (exists in the diff); I did not duplicate it.
+
+## CI (exact head)
+Filled in below after the push.
