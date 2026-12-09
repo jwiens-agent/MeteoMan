@@ -221,7 +221,7 @@ def epw_fields(
     year starts ``Y/1/1 hour 1`` and ends ``Y/12/31 hour 24``.
     """
     _check_utc(grid, "grid")
-    lst = grid.tz_localize(None) + _offset(tz_offset_h)
+    lst = to_lst(grid, tz_offset_h)
     if (lst != lst.floor("h")).any():
         raise ValueError("grid is not aligned to whole hours of local standard time")
     hour = lst.hour.to_numpy()

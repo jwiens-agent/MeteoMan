@@ -36,6 +36,10 @@ from meteoman.timegrid import to_lst
 
 __all__ = ["CHECKS", "QcConfig", "QcStats", "qc"]
 
+# Absorbs binary rounding (e.g. 31.7 + 0.5 - 31.7 > 0.5 in floats), so that the inclusive
+# DB + band endpoint holds for decimal-resolution inputs.
+_BAND_TOL_K = 1e-9
+
 #: Check names as they appear in ``QcStats.counts``.
 CHECKS: tuple[str, ...] = ("range", "step", "stuck", "consistency", "consistency_corrected")
 _FAIL_CHECKS = ("range", "step", "stuck", "consistency")
@@ -215,7 +219,7 @@ def qc(
         dp[claimed[v.DEW_POINT]] = np.nan
         diff = dp - db
         with np.errstate(invalid="ignore"):
-            above = diff > cfg.dp_correction_band_k
+            above = diff > cfg.dp_correction_band_k + _BAND_TOL_K
             corrected = (diff > 0.0) & ~above
         record(v.DEW_POINT, "consistency", above)
         if corrected.any():

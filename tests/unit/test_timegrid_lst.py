@@ -103,3 +103,17 @@ def test_epw_build_local_fields_match_epw_fields(tz, bounds):
     exp = epw_fields(grid, tz)
     for col, arr in zip(got.columns, exp, strict=True):
         assert got[col].to_numpy().tolist() == arr.tolist()
+
+
+@pytest.mark.parametrize("tz", OFFSETS)
+def test_ground_monthly_mean_buckets_jan1_hour1_in_january(tz):
+    from meteoman.preprocess.ground import monthly_mean_dry_bulb
+
+    grid = lst_grid("2023-01-01", "2023-12-31", tz)
+    hd = HourlyData.empty(grid, (v.DRY_BULB,))
+    vals = np.zeros(len(grid))
+    vals[0] = 744.0  # Jan 1 hour 1 sentinel: January mean 1.0, December mean 0.0
+    hd.values[v.DRY_BULB] = vals
+    monthly = monthly_mean_dry_bulb(hd, tz)
+    assert monthly[0] == pytest.approx(1.0)
+    assert monthly[11] == 0.0
