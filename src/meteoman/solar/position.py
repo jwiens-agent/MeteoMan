@@ -78,6 +78,28 @@ def solar_position(
     return out
 
 
+def _nearest_transit(mid: pd.DatetimeIndex, lon: float) -> pd.DatetimeIndex:
+    """Upper transit (UTC) nearest each time in ``mid``, from the Spencer EoT formula."""
+    naive = mid.tz_localize(None)
+    mid_ns = naive.to_numpy()
+    day0 = naive.normalize()
+    best = None
+    bestd = None
+    for k in (-1, 0, 1):
+        day = day0 + pd.Timedelta(days=k)
+        eot = np.asarray(solarposition.equation_of_time_spencer71(np.asarray(day.day_of_year)))
+        hours = 12.0 - lon / 15.0 - eot / 60.0
+        cand = day.to_numpy() + (hours * 3.6e12).astype("int64").astype("timedelta64[ns]")
+        dist = np.abs(cand - mid_ns)
+        if best is None:
+            best, bestd = cand, dist
+        else:
+            m = dist < bestd
+            best = np.where(m, cand, best)
+            bestd = np.where(m, dist, bestd)
+    return pd.DatetimeIndex(best).tz_localize("UTC")
+
+
 def interval_sun(
     grid: pd.DatetimeIndex,
     lat: float,
@@ -92,8 +114,10 @@ def interval_sun(
     Columns: ``zenith`` and ``apparent_zenith`` at the midpoint (degrees),
     ``cos_zenith`` (cosine of the midpoint zenith), ``sun_up_fraction`` (share of
     the interval with apparent elevation above 0, sample-based), ``sun_up`` (True
-    unless the sun is below the horizon throughout ``[end - 1 h, end]``; both
-    endpoints and the interior samples are tested), ``etr_dni`` (I0 in Wh/m2 when
+    unless the sun is below the horizon throughout ``[end - 1 h, end]``; exact:
+    apparent zenith is tested at both endpoints and at the upper transit clamped
+    into the interval, plus the samples; each row uses only its own endpoints),
+    ``etr_dni`` (I0 in Wh/m2 when
     ``sun_up``, else 0) and ``etr_horiz`` (I0 times the
     mean of ``max(cos z, 0)`` over the interval, Wh/m2).
     """
@@ -108,11 +132,21 @@ def interval_sun(
         method="nrel_numpy",
     )
     n = len(grid)
-    # Endpoint test: the sun is up at the start or end of the interval (same apparent
-    # elevation criterion), so a sunrise/sunset in the first or last minutes is caught.
-    edge_times = (grid - _HOUR).append(grid[-1:])
+    # Exact whole-interval test: within one hour the apparent elevation peaks at the
+    # start, the end or the upper transit, so test those three instants per row.
+    start = grid - _HOUR
+    transit = _nearest_transit(grid - _HOUR / 2, lon)
+    clamped = pd.DatetimeIndex(
+        np.clip(
+            transit.tz_localize(None).to_numpy(),
+            start.tz_localize(None).to_numpy(),
+            grid.tz_localize(None).to_numpy(),
+        )
+    ).tz_localize("UTC")
+    probe = start.append(grid).append(clamped)
+    uniq = probe.unique()
     edge = solarposition.get_solarposition(
-        edge_times,
+        uniq,
         lat,
         lon,
         altitude=elevation_m,
@@ -120,14 +154,16 @@ def interval_sun(
         temperature=temperature_c,
         method="nrel_numpy",
     )
-    edge_up = edge["apparent_zenith"].to_numpy() < 90.0
+    # Map back by timestamp, never by position, so a row ignores its neighbours.
+    edge_up_s = pd.Series(edge["apparent_zenith"].to_numpy() < 90.0, index=uniq)
+    edge_up = edge_up_s.reindex(probe).to_numpy().reshape(3, n)
     cosz = np.cos(np.radians(sub["zenith"].to_numpy())).reshape(n, substeps)
     up = (sub["apparent_zenith"].to_numpy() < 90.0).reshape(n, substeps)
     i0 = irradiance.get_extra_radiation(
         grid - _HOUR / 2, solar_constant=SOLAR_CONSTANT, method="spencer"
     ).to_numpy()
     fraction = up.mean(axis=1)
-    any_up = up.any(axis=1) | edge_up[:-1] | edge_up[1:]
+    any_up = up.any(axis=1) | edge_up.any(axis=0)
     out["cos_zenith"] = np.cos(np.radians(out["zenith"].to_numpy()))
     out["sun_up_fraction"] = fraction
     out["sun_up"] = any_up
