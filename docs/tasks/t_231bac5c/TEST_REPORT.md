@@ -43,3 +43,31 @@ All four criteria (lifecycle with monotonic progress, failure without traceback 
 
 ## Exact-head CI
 See the pull request checks (`ci` job) for the pushed head; the tester records the exact sha and conclusion in the Round 1 section.
+
+## Round 1 (head 7eaba40 plus tester tests)
+
+Tests: `tests/unit/jobs/test_jobs_tester_r1.py` (10 cases, all PASS).
+
+### Sandbox results (fresh `uv sync --locked`)
+* `uv run ruff check .`, `ruff format --check .`, `scripts/check_licenses.py`: OK.
+* Full suite `uv run pytest`: 1189 passed (developer's 1179 + my 10).
+* `uv run python docs/tasks/t_231bac5c/tester/run_spawn.py` (forced spawn, whole jobs folder, 60 tests) run 6 times: 60 passed each, no flakes.
+* Mutation check: temporarily disabling the worker's `mark_running` made 6 of my 10 tests fail (including the 40-job batch); source restored afterwards, no application file changed.
+
+| Case | Required change | Result |
+|---|---|---|
+| test_batch_every_job_is_running_before_product[24] and [40] (4 workers; each job sees `running`, `started` set, `started < finished`) | 1 | PASS |
+| test_crashing_product_was_running_and_ends_failed (product saw `running`, then died; next job still runs) | 1 | PASS |
+| test_raising_product_failed_after_running | 1 | PASS |
+| test_run_job_skips_when_not_queued (product not called) | 1 | PASS |
+| test_run_job_marks_running_before_calling_fn | 1 | PASS |
+| test_start_contains_bad_job_dir_and_continues (file at job 1's dir: failed with "could not prepare job directory", job 2 succeeded, start() did not raise) | 2 | PASS |
+| test_submit_does_not_strand_queued_row | 2 | PASS |
+| test_failed_start_unwinds_and_retry_works (`_gen` and `_retention` None, second start() works) | 2 | PASS |
+| test_spawn_context_in_use | spawn | PASS |
+
+Original T25 criteria (lifecycle, failure without traceback leak, restart recovery, retention guard): the round-0 tester tests in test_jobs_tester.py still pass in the full suite.
+Not tested: Windows, ExFAT.
+
+### Exact-head CI
+Recorded below after the push (sha and `ci` conclusion).
