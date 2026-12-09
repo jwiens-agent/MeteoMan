@@ -119,10 +119,12 @@ NCEI's CC0 statement (§4.1) and the per-source Res. 40 flags (§4.2) are not re
 
 | # | Question | Options | Recommended | Decision (owner fills) |
 |---|---|---|---|---|
-| 1 | GHCNh non-US / Res. 40 stations | (a) allow all + notice; (b) US, plus non-US only when every value used is open-access/CC BY; rest reanalysis; (c) exclude restricted source codes per variable | **(b)**, relax after NCEI's written reply | |
-| 2 | Source 357 (CC-BY-NC) | exclude | exclude | |
-| 3 | Write to NCEI (§7)? | yes / no | yes | |
-| 4 | NASA POWER | ship with citation | allowed with conditions | |
-| 5 | ERA5 | ship with attribution "Contains modified Copernicus Climate Change Service information [Year]" | allowed with conditions | |
-| 6 | timezonefinder / OSM | attribute; do not ship the ODbL database in a public image without review; plan a tile provider if traffic grows | allowed with conditions | |
-| 7 | Legal review before launch | yes / no | yes (this is not legal advice) | |
+| 1 | GHCNh non-US / Res. 40 stations | (a) allow all + notice; (b) US, plus non-US only when every value used is open-access/CC BY; rest reanalysis; (c) exclude restricted source codes per variable | **(b)**, relax after NCEI's written reply | (b) |
+| 2 | Source 357 (CC-BY-NC) | exclude | exclude | exclude |
+| 3 | Write to NCEI (§7)? | yes / no | yes | yes |
+| 4 | NASA POWER | ship with citation | allowed with conditions | approved |
+| 5 | ERA5 | ship with attribution "Contains modified Copernicus Climate Change Service information [Year]" | allowed with conditions | approved |
+| 6 | timezonefinder / OSM | attribute; do not ship the ODbL database in a public image without review; plan a tile provider if traffic grows | allowed with conditions | approved |
+| 7 | Legal review before launch | yes / no | yes (this is not legal advice) | yes |
+
+Owner decisions recorded 2026-12-09 (all recommendations approved).
