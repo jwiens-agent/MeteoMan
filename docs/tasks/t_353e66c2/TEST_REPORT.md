@@ -31,4 +31,4 @@ Nothing else changed: within the permitted scope.
 - All card criteria 1–4 covered. Uncovered: none.
 
 ## Exact-head CI
-(filled in below after push)
+A report cannot name its own commit SHA, so the exact-head SHA, CI run id and `ci` conclusion are recorded in the PR #15 Verification section and the card's completion summary. Prior commit 12348c2 (developer ba4e15e + tester tests) had `ci` success (run 48225708947, 950 passed in CI vs 914 in the sandbox; the difference was not investigated). This report-only commit's CI result is quoted in the PR body.
