@@ -55,3 +55,17 @@ fixture (pipe-separated, header on line 1, columns found by name) and compare.
 
 ## Not covered by the unit tests
 - Real multi-year behaviour, non-US stations (other source codes and report types), and the `sky_cover_layer_*` fields on real data (the U.S. fixture only has `sky_cover_summation_*`; layers are tested with synthetic cells).
+
+## Round 1 (architect CHANGES on PR #29)
+Setup as above. Full suite: `uv run ruff check . && uv run ruff format --check . && uv run python scripts/check_licenses.py && uv run pytest` (developer run: 1869 passed, 8 skipped, 5 deselected). `uv run pytest tests/unit/sources/test_ghcnh.py -q` → 129 passed. Live test: `uv run pytest -m live tests/live/test_ghcnh_live.py -s -q` → 2 passed, 13532 reports for 2025. No sleeping happens in the retry tests (the `sleep=` argument is injected).
+
+| # | Item | Test(s) in test_ghcnh.py | Expected |
+|---|---|---|---|
+| 1 | Cache only parsed payloads | `test_html_200_is_not_cached_and_the_next_call_recovers`, `test_unparsable_cache_entry_is_refetched_and_replaced`, `test_bad_cache_entry_stays_when_the_refetch_is_also_unparsable` | HTML 200 raises `GhcnhFormatError`, nothing cached; next call parses; bad seeded entry refetched and replaced; if the refetch is bad too, the old entry stays |
+| 2 | Accumulations | `test_precip_accumulations` (parametrised), `test_accumulations_reach_meta_and_not_qc_failed` | 220–223/347/348 code 4, 382 hours ≠ 1, 382 QC `A` → NaN value and period, `meta["precip_accumulations_dropped"]` counts them, `qc_failed["precip_mm"]` does not; 382 hour 1 kept; 382 QC `X` is a normal QC failure |
+| 3 | Sky max | `test_sky_total_is_the_max_with_the_winning_source_code`, `test_sky_cover_in_tenths` (last case) | FEW:02 + SCT:04 + sky_condition 08 → 10.0 with the sky_condition source code; with sky_condition 02 the SCT layer's code wins |
+| 4 | Okta code 2 | `test_summation_okta_code_2_wins_over_code_1` | `;06` → 7.5, `FEW:02;01` → 1.25, `FEW:02;` → 2.5 |
+| 5 | `FM12:` | `test_report_type_spellings` | `FM12:FM12-SYNOP-fixed-land-stn` → `FM12` |
+| 6 | Client + retries | `test_retries_503_503_200_…`, `test_three_failures_raise_ghcnh_error` (500/503/429), `test_transport_error_is_retried_then_recovers`, `test_other_4xx_raises_at_once` (400/401/403/410), `test_404_is_not_retried`, `test_the_client_the_adapter_creates_is_closed`, `test_an_injected_client_is_left_open` | 3 attempts, waits [2.0, 4.0]; 404 → empty frame after 1 call; other 4xx 1 call; created client closed, injected one left open |
+| 7 | Calm provenance | `test_calm_direction_takes_the_wind_speed_source_code`, `test_calm_direction_provenance_without_wind_speed_requested` | direction 0 with the `wind_speed` source code; a reported direction keeps its own |
+| 8 | Docs | read `output_columns` docstring, TEST_REPORT "CI (exact head)" | no dangling "appended below" |

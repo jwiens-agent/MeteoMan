@@ -42,13 +42,15 @@ PY
 
 ## Decisions I made (not spelled out in the plan)
 - **Extra pressure columns:** `sea_level_pressure_pa` and `altimeter_pa` (with source codes) are emitted whenever station pressure is requested, since §2.1 says T17 reduces them to station level when `station_level_pressure` is missing. They are not canonical variables; `regularise` passes them through. Say if you would rather T11 left them out.
-- **Sky cover:** U.S. METARs (sources 343/344) write cloud layers to `sky_cover_summation_*`, not `sky_cover_layer_*` (GHCNh sky-cover documentation), so total sky = maximum over both families; `sky_condition` is only a fallback. Oktas × 1.25 → tenths (8 oktas = 10), "obscured" = 10; partial obscuration and thin/dark codes are ignored. Opaque = total, as in the plan.
-- **Quality codes** depend on the data source (Table 3): legacy NCEI sources fail on 2, 3, 6, 7; sources 220–223/347/348 on 2, 3, 5; 345 on 1, 3; 382 on its precipitation letters; lower-case GHCNh check letters always fail (except 382). `A` ("suspect but accepted") is kept.
-- **Wind:** direction 999 (variable) → NaN; calm (speed 0 with no direction) → direction 0.
+- **Sky cover:** U.S. METARs (sources 343/344) write cloud layers to `sky_cover_summation_*`, not `sky_cover_layer_*` (GHCNh sky-cover documentation), so total sky = maximum over layers, summations and the `sky_condition` total (round 1; the winning element's source code is kept). A summation's okta code 2 wins over code 1. Oktas × 1.25 → tenths (8 oktas = 10), "obscured" = 10; partial obscuration and thin/dark codes are ignored. Opaque = total, as in the plan.
+- **Quality codes** depend on the data source (Table 3): legacy NCEI sources fail on 2, 3, 6, 7; sources 220–223/347/348 on 2, 3, 5; 345 on 1, 3; 382 on its precipitation letters; lower-case GHCNh check letters always fail (except 382). Source 382 `A` is not a QC failure: it is an accumulation (next point).
+- **Multi-hour precipitation** (sources 220–223/347/348 Measurement_Code 4; 382 hour count other than 1, or QC `A`) becomes NaN and is counted in `meta["precip_accumulations_dropped"]`, not in `qc_failed`.
+- **Cache:** only payloads that parse are stored; an unparsable cache entry is refetched.
+- **Wind:** direction 999 (variable) → NaN; calm (speed 0 with no direction) → direction 0, with the wind speed's source code.
 - **Snow depth** is millimetres in Table 1 and is divided by 10 to give `snow_depth_cm`.
 
 ## Known limits
 - Precipitation in a METAR is a running total within the hour; `precip_period_h` is set to 1 for every value in `precipitation`, and `regularise` picks the closest METAR (the last report of the hour), as PLAN §3.2 specifies. SPECI running totals can therefore be used on hours without a METAR total.
-- No retry on HTTP errors: a 5xx or network failure raises `GhcnhError`.
+- Retries: 3 attempts (waits 2 s, 4 s) on network errors, 429 and 5xx; 404 is an empty year; other 4xx raise at once. SPECI precipitation is a running total for part of the hour but labelled period 1 (accepted limitation).
 - README not changed (the task's file list excludes it).
 - Not tested: non-U.S. stations, `sky_cover_layer_*` on real data, the full year in CI (live only).

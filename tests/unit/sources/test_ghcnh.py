@@ -350,7 +350,7 @@ def test_without_precip_requested_there_is_no_period_column():
         ),
         ({"sky_cover_summation_1": "", "sky_condition": "06;;02"}, 7.5),
         ({"sky_cover_summation_1": "", "sky_condition": ""}, np.nan),
-        ({"sky_cover_summation_1": "SCT:04;", "sky_condition": "08;;"}, 5.0),  # layers win
+        ({"sky_cover_summation_1": "SCT:04;", "sky_condition": "08;;"}, 10.0),  # max wins
     ],
 )
 def test_sky_cover_in_tenths(cells, expected):
@@ -414,7 +414,7 @@ def _fails(quality: str, source: str) -> bool:
         ("1;", "343", False),
         ("X", "382", True),
         ("N", "382", True),
-        ("A", "382", True),  # multi-hour accumulation, not an hourly total
+        ("A", "382", False),  # accumulation: counted apart (test_precip_accumulations)
         ("", "382", False),
         ("q", "382", False),
     ],
@@ -456,7 +456,7 @@ def test_missing_value_with_bad_quality_is_not_counted():
         ("FM-15", "FM15"),
         ("fm15", "FM15"),
         ("FM15-METAR-Aviation-routine-wx", "FM15"),
-        ("FM12:FM12-SYNOP-fixed-land-stn", "FM12:FM12-SYNOP-FIXED-LAND-STN"),
+        ("FM12:FM12-SYNOP-fixed-land-stn", "FM12"),
         ("METAR", "FM15"),
         ("SPECI", "FM16"),
         ("SYNOP", "FM12"),
@@ -656,3 +656,232 @@ def test_empty_year_passes_regularise_as_all_missing():
     grid = pd.date_range("1999-01-01T01:00:00Z", periods=24, freq="1h")
     result = regularise(_drop_source_codes(data.frame), grid)
     assert (result.data.flags.to_numpy() == Flag.MISSING).all()
+
+
+# --- round 1: cache, accumulations, sky max, okta code 2, retries, calm provenance ----------
+
+
+def _no_sleep(waits: list[float] | None = None):
+    def sleep(seconds: float) -> None:
+        if waits is not None:
+            waits.append(seconds)
+
+    return sleep
+
+
+def _sequence_client(responses: list[httpx.Response], calls: list[str] | None = None):
+    queue = list(responses)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if calls is not None:
+            calls.append(str(request.url))
+        return queue.pop(0)
+
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_html_200_is_not_cached_and_the_next_call_recovers(tmp_path):
+    cache = RawCache(tmp_path)
+    html = httpx.Response(200, content=b"<html><body>Maintenance</body></html>")
+    ok = httpx.Response(200, content=fixture_bytes())
+    adapter = GhcnhAdapter(client=_sequence_client([html, ok]), cache=cache, sleep=_no_sleep())
+    with pytest.raises(GhcnhFormatError):
+        adapter.fetch_year(SITE, 2020, ALL)
+    assert cache.years("ghcnh", ORD) == []
+    data = adapter.fetch_year(SITE, 2020, ALL)
+    assert len(data.frame) == 160 and data.meta["cache_hit"] is False
+    assert cache.get("ghcnh", ORD, 2020, None) == fixture_bytes()
+
+
+def test_unparsable_cache_entry_is_refetched_and_replaced(tmp_path):
+    cache = RawCache(tmp_path)
+    stamp = dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
+    cache.put("ghcnh", ORD, 2015, b"<html>oops</html>", {"url": "x", "retrieved_utc": stamp})
+    calls: list[str] = []
+    adapter = GhcnhAdapter(client=client_for(fixture_bytes(), calls), cache=cache)
+    data = adapter.fetch_year(SITE, 2015, ALL)
+    assert len(calls) == 1 and data.meta["cache_hit"] is False and len(data.frame) == 160
+    assert cache.get("ghcnh", ORD, 2015, None) == fixture_bytes()
+    assert adapter.fetch_year(SITE, 2015, ALL).meta["cache_hit"] is True
+
+
+def test_bad_cache_entry_stays_when_the_refetch_is_also_unparsable(tmp_path):
+    cache = RawCache(tmp_path)
+    stamp = dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
+    cache.put("ghcnh", ORD, 2015, b"bad-old", {"url": "x", "retrieved_utc": stamp})
+    adapter = GhcnhAdapter(client=client_for(b"<html>still down</html>"), cache=cache)
+    with pytest.raises(GhcnhFormatError):
+        adapter.fetch_year(SITE, 2015, ALL)
+    assert cache.get("ghcnh", ORD, 2015, None) == b"bad-old"
+
+
+@pytest.mark.parametrize(
+    ("source", "mcode", "quality", "dropped"),
+    [
+        *[(s, "4", "1", True) for s in ("220", "221", "222", "223", "347", "348")],
+        *[(s, "2", "1", False) for s in ("220", "223", "347", "348")],
+        ("382", "1", "", False),
+        ("382", "3", "", True),
+        ("382", "24", "", True),
+        ("382", "1", "A", True),  # QC A: an accumulation, not a QC failure
+        ("382", "1", "X", False),  # a real QC failure stays one (NaN, counted in qc_failed)
+    ],
+)
+def test_precip_accumulations(source, mcode, quality, dropped):
+    data = one_row_psv(
+        precipitation="2.5",
+        precipitation_Source_Code=source,
+        precipitation_Measurement_Code=mcode,
+        precipitation_Quality_Code=quality,
+    )
+    frame, counts = parse_psv(data)
+    r = frame.iloc[0]
+    failed_qc = quality == "X"
+    if dropped or failed_qc:
+        assert np.isnan(r[V.PRECIP]) and np.isnan(r[ghcnh.PRECIP_PERIOD])
+    else:
+        assert r[V.PRECIP] == 2.5 and r[ghcnh.PRECIP_PERIOD] == 1.0
+    assert counts[ghcnh.ACCUMULATIONS_KEY] == int(dropped)
+    assert counts[V.PRECIP] == int(failed_qc)
+
+
+def test_accumulations_reach_meta_and_not_qc_failed():
+    data = one_row_psv(
+        precipitation="9.0",
+        precipitation_Source_Code="223",
+        precipitation_Measurement_Code="4",
+        precipitation_Quality_Code="1",
+    )
+    out = GhcnhAdapter(client=client_for(data)).fetch_year(SITE, 2023, ALL)
+    assert out.meta["precip_accumulations_dropped"] == 1
+    assert ghcnh.ACCUMULATIONS_KEY not in out.meta["qc_failed"]
+    assert np.isnan(out.frame[V.PRECIP].iloc[0])
+
+
+def test_sky_total_is_the_max_with_the_winning_source_code():
+    blank = {f"sky_cover_{k}_{i}": "" for k in ("layer", "summation") for i in range(1, 5)}
+    cells = {
+        **blank,
+        "sky_cover_layer_1": "FEW:02",
+        "sky_cover_layer_1_Source_Code": "313",
+        "sky_cover_layer_2": "SCT:04",
+        "sky_cover_layer_2_Source_Code": "314",
+        "sky_condition": "08;;",
+        "sky_condition_Source_Code": "345",
+    }
+    r = parse_psv(one_row_psv(**cells))[0].iloc[0]
+    assert r[V.TOTAL_SKY] == 10.0 == r[V.OPAQUE_SKY]
+    assert r[V.TOTAL_SKY + SRC_SUFFIX] == "345"
+    cells["sky_condition"] = "02;;"  # now the SCT layer wins
+    r = parse_psv(one_row_psv(**cells))[0].iloc[0]
+    assert r[V.TOTAL_SKY] == 5.0 and r[V.TOTAL_SKY + SRC_SUFFIX] == "314"
+
+
+@pytest.mark.parametrize(
+    ("cell", "expected"),
+    [(";06", 7.5), ("FEW:02;01", 1.25), ("FEW:02;", 2.5), ("BKN:07;07", 8.75), ("FEW:02", 2.5)],
+)
+def test_summation_okta_code_2_wins_over_code_1(cell, expected):
+    blank = {f"sky_cover_{k}_{i}": "" for k in ("layer", "summation") for i in range(1, 5)}
+    r = parse_psv(one_row_psv(**{**blank, "sky_condition": "", "sky_cover_summation_1": cell}))[
+        0
+    ].iloc[0]
+    assert r[V.TOTAL_SKY] == expected
+
+
+def test_retries_503_503_200_then_succeeds_with_backoff():
+    waits: list[float] = []
+    calls: list[str] = []
+    client = _sequence_client(
+        [httpx.Response(503), httpx.Response(503), httpx.Response(200, content=fixture_bytes())],
+        calls,
+    )
+    data = GhcnhAdapter(client=client, sleep=_no_sleep(waits)).fetch_year(SITE, 2023, ALL)
+    assert len(calls) == 3 and len(data.frame) == 160
+    assert waits == [2.0, 4.0]
+
+
+@pytest.mark.parametrize("status", [500, 503, 429])
+def test_three_failures_raise_ghcnh_error(status):
+    calls: list[str] = []
+    client = _sequence_client([httpx.Response(status)] * 3, calls)
+    with pytest.raises(GhcnhError, match=f"HTTP {status}"):
+        GhcnhAdapter(client=client, sleep=_no_sleep()).fetch_year(SITE, 2023, ALL)
+    assert len(calls) == 3
+
+
+def test_transport_error_is_retried_then_recovers():
+    state = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        state["n"] += 1
+        if state["n"] == 1:
+            raise httpx.ConnectError("reset")
+        return httpx.Response(200, content=fixture_bytes())
+
+    adapter = GhcnhAdapter(
+        client=httpx.Client(transport=httpx.MockTransport(handler)), sleep=_no_sleep()
+    )
+    assert len(adapter.fetch_year(SITE, 2023, ALL).frame) == 160 and state["n"] == 2
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 410])
+def test_other_4xx_raises_at_once(status):
+    calls: list[str] = []
+    client = _sequence_client([httpx.Response(status)] * 3, calls)
+    with pytest.raises(GhcnhError, match=f"HTTP {status}"):
+        GhcnhAdapter(client=client, sleep=_no_sleep()).fetch_year(SITE, 2023, ALL)
+    assert len(calls) == 1
+
+
+def test_404_is_not_retried():
+    calls: list[str] = []
+    client = _sequence_client([httpx.Response(404)] * 3, calls)
+    data = GhcnhAdapter(client=client, sleep=_no_sleep()).fetch_year(SITE, 1950, ALL)
+    assert len(calls) == 1 and len(data.frame) == 0
+
+
+def test_the_client_the_adapter_creates_is_closed(monkeypatch):
+    made: list[httpx.Client] = []
+    real = httpx.Client
+
+    def factory(*args, **kwargs):
+        c = real(transport=httpx.MockTransport(lambda r: httpx.Response(200, content=b"x")))
+        made.append(c)
+        return c
+
+    monkeypatch.setattr(ghcnh.httpx, "Client", factory)
+    assert GhcnhAdapter()._download("https://example.invalid/x") == b"x"
+    assert len(made) == 1 and made[0].is_closed
+
+
+def test_an_injected_client_is_left_open():
+    client = client_for(fixture_bytes())
+    GhcnhAdapter(client=client).fetch_year(SITE, 2023, ALL)
+    assert not client.is_closed
+
+
+def test_calm_direction_takes_the_wind_speed_source_code():
+    data = one_row_psv(
+        wind_speed="0.0",
+        wind_speed_Source_Code="313",
+        wind_direction="",
+        wind_direction_Source_Code="999",
+    )
+    r = parse_psv(data)[0].iloc[0]
+    assert r[V.WIND_DIR] == 0.0 and r[V.WIND_DIR + SRC_SUFFIX] == "313"
+    # a reported direction keeps its own source code
+    data = one_row_psv(
+        wind_speed="3.0",
+        wind_speed_Source_Code="313",
+        wind_direction="180",
+        wind_direction_Source_Code="314",
+    )
+    r = parse_psv(data)[0].iloc[0]
+    assert r[V.WIND_DIR] == 180.0 and r[V.WIND_DIR + SRC_SUFFIX] == "314"
+
+
+def test_calm_direction_provenance_without_wind_speed_requested():
+    data = one_row_psv(wind_speed="0.0", wind_speed_Source_Code="313", wind_direction="")
+    r = parse_psv(data, frozenset({V.WIND_DIR}))[0].iloc[0]
+    assert r[V.WIND_DIR] == 0.0 and r[V.WIND_DIR + SRC_SUFFIX] == "313"

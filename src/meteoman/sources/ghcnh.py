@@ -62,6 +62,7 @@ import datetime as dt
 import io
 import logging
 import re
+import time
 from collections.abc import Callable
 
 import httpx
@@ -89,6 +90,7 @@ PRECIP_PERIOD = "precip_period_h"
 SEA_LEVEL_PRESSURE = "sea_level_pressure_pa"
 ALTIMETER = "altimeter_pa"
 SOURCE_CODE_SUFFIX = "_source_code"
+ACCUMULATIONS_KEY = "precip_accumulations_dropped"  # key in parse_psv's counts dict
 
 #: Canonical variables this adapter provides.
 PROVIDED: frozenset[str] = frozenset(
@@ -142,6 +144,8 @@ _ORDER = [
     V.CEILING,
     V.SNOW_DEPTH,
 ]
+ATTEMPTS = 3
+BACKOFF_S = 2.0  # waits 2 s, then 4 s between the 3 attempts
 _MISSING_VALUE = -9999.0  # GHCNh's documented missing marker (e.g. precipitation)
 
 
@@ -167,9 +171,12 @@ def source_code_column(var: str) -> str:
 
 
 def output_columns(variables: frozenset[str] | set[str]) -> list[str]:
-    """Value columns for ``variables`` (extras included), then ``precip_period_h`` if wanted."""
-    cols = [c for c in _ORDER if c in variables or _extra_wanted(c, variables)]
-    return cols
+    """Value columns for ``variables`` (sea-level pressure and altimeter ride along with pressure).
+
+    ``precip_period_h`` is not included; ``frame_schema`` and ``parse_psv`` add it after the
+    value columns when precipitation is wanted.
+    """
+    return [c for c in _ORDER if c in variables or _extra_wanted(c, variables)]
 
 
 def _extra_wanted(col: str, variables: frozenset[str] | set[str]) -> bool:
@@ -197,11 +204,12 @@ def empty_frame(variables: frozenset[str] | set[str]) -> pd.DataFrame:
 # --- report types -------------------------------------------------------------------------
 
 _ALIASES = {"METAR": "FM15", "SPECI": "FM16", "SYNOP": "FM12"}
-_FM = re.compile(r"FM-?(\d{2})(?:-.*)?\Z")
+_FM = re.compile(r"FM-?(\d{2})(?:[-:].*)?\Z")
 
 
 def normalise_report_type(raw: str) -> str:
-    """``FM-15``, ``FM15-METAR-Aviation-routine-wx``, ``METAR`` -> ``FM15``; others upper-cased."""
+    """``FM-15``, ``FM15-METAR-...``, ``FM12:FM12-SYNOP-...``, ``METAR`` -> ``FM15``/``FM12``;
+    others upper-cased."""
     s = (raw or "").strip().upper()
     if s in _ALIASES:
         return _ALIASES[s]
@@ -213,10 +221,11 @@ def normalise_report_type(raw: str) -> str:
 
 _SRC_220 = frozenset({"220", "221", "222", "223", "347", "348"})  # 0-5 scale, 5 = removed
 _BAD_220 = frozenset({"2", "3", "5"})
+_ACCUM_CODE_220 = "4"  # Table 2: end of an accumulated (multi-hour) period
 _SRC_345 = "345"
 _BAD_345 = frozenset({"1", "3"})
-_SRC_382 = "382"  # C-HPD precipitation letters; "A" is a multi-hour accumulation
-_BAD_382 = frozenset("XNYKGOZAMDQR")
+_SRC_382 = "382"  # C-HPD precipitation letters; "A" (multi-hour accumulation) is counted apart
+_BAD_382 = frozenset("XNYKGOZMDQR")
 _BAD_LEGACY = frozenset({"2", "3", "6", "7"})  # suspect / erroneous (NCEI variants)
 
 
@@ -274,13 +283,15 @@ _PLAIN_CODE = re.compile(r"(\d{1,2})")
 
 
 def _sky_tenths(text: pd.Series, element: str) -> pd.Series:
-    """Parse ``FEW:02`` / ``BKN:07;07`` (layer, summation) or ``02;;`` (sky_condition)."""
+    """Parse ``FEW:02`` (layer), ``BKN:07;07`` (summation; okta code 2 wins over code 1) or
+    ``02;;`` (sky_condition)."""
     if element == _SKY_CONDITION:
-        pat = _PLAIN_CODE
-        text = text.str.split(";").str[0]
+        code = text.str.split(";").str[0].str.extract(_PLAIN_CODE.pattern, expand=False)
     else:
-        pat = _COLON_CODE
-    code = text.str.extract(pat.pattern, expand=False)
+        code = text.str.split(";").str[0].str.extract(_COLON_CODE.pattern, expand=False)
+        if element in _SKY_SUMMATIONS:  # okta code 2 (after ``;``) wins over code 1
+            second = text.str.split(";").str[1].str.extract(_PLAIN_CODE.pattern, expand=False)
+            code = second.fillna(code)
     return pd.to_numeric(code, errors="coerce").map(_okta_tenths).astype("float64")
 
 
@@ -322,6 +333,8 @@ def _wanted_columns(variables: frozenset[str] | set[str]) -> tuple[set[str], lis
                 f"{e}_Source_Code",
             }
         )
+    if V.PRECIP in variables:
+        cols.add("precipitation_Measurement_Code")
     if V.WIND_DIR in variables:
         cols.update({"wind_speed", "wind_speed_Quality_Code", "wind_speed_Source_Code"})
     return cols, elements
@@ -370,13 +383,19 @@ def parse_psv(
             val, src, _, n = clean(element, scale)
             values[col], codes[col] = val, src
             qc_failed[col] = n
+    if V.PRECIP in variables:
+        accum = _accumulations(df)
+        qc_failed[ACCUMULATIONS_KEY] = int((accum & values[V.PRECIP].notna()).sum())
+        values[V.PRECIP] = values[V.PRECIP].mask(accum)
     if V.WIND_DIR in variables:
         d, d_src, _, n = clean(_WIND_DIR)
         d = d.where((d >= 0) & (d <= 360))  # 999 = variable direction
-        speed = values.get(V.WIND_SPEED)
-        if speed is None:
-            speed = clean("wind_speed")[0]
-        d = d.mask(d.isna() & (speed == 0), 0.0)  # calm: direction 0 (§1)
+        speed, speed_src = values.get(V.WIND_SPEED), codes.get(V.WIND_SPEED)
+        if speed is None or speed_src is None:
+            speed, speed_src = clean("wind_speed")[:2]
+        calm = d.isna() & (speed == 0)
+        d = d.mask(calm, 0.0)  # calm: direction 0 (§1), sourced from the wind speed
+        d_src = d_src.where(~calm, speed_src)
         values[V.WIND_DIR], codes[V.WIND_DIR] = d, d_src
         qc_failed[V.WIND_DIR] = n
     if V.TOTAL_SKY in variables or V.OPAQUE_SKY in variables:
@@ -398,8 +417,25 @@ def parse_psv(
     return pd.DataFrame(out), qc_failed
 
 
+def _accumulations(df: pd.DataFrame) -> pd.Series:
+    """True where the precipitation value spans more than one hour (§3.2 rule 4, Table 2).
+
+    Sources 220-223, 347, 348: Measurement_Code ``4`` ends an accumulated period. Source 382:
+    the Measurement_Code is the hour count, so anything but ``1`` is an accumulation, as is
+    quality code ``A``. Such values cannot be placed in one hour, so they are dropped.
+    """
+    src = _column(df, "precipitation_Source_Code")
+    mcode = _column(df, "precipitation_Measurement_Code")
+    qual = _column(df, "precipitation_Quality_Code").str.split(";").str[0].str.strip()
+    hours = pd.to_numeric(mcode, errors="coerce")
+    old = src.isin(_SRC_220) & (mcode == _ACCUM_CODE_220)
+    chpd = (src == _SRC_382) & (((hours.notna()) & (hours != 1)) | (qual == "A"))
+    return (old | chpd).astype(bool)
+
+
 def _sky_total(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, int]:
-    """Total sky cover in tenths, the source code of the winning element and the QC count."""
+    """Total sky cover in tenths = max over layers, summations and ``sky_condition``; the source
+    code of the winning element; the QC count."""
     failed = 0
     tenths_cols: list[np.ndarray] = []
     src_cols: list[np.ndarray] = []
@@ -412,21 +448,18 @@ def _sky_total(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, int]:
         failed += int(bad.sum())
         return tenths.mask(bad).to_numpy(dtype=float), src.to_numpy(dtype=object)
 
-    for name in [*_SKY_LAYERS, *_SKY_SUMMATIONS]:
-        t, s = element(name)
+    for name in _SKY_ELEMENTS:
+        t, src = element(name)
         tenths_cols.append(t)
-        src_cols.append(s)
-    cond_t, cond_s = element(_SKY_CONDITION)
+        src_cols.append(src)
     mat = np.column_stack(tenths_cols)
     srcs = np.column_stack(src_cols)
     rows = np.arange(len(df))
-    has_main = ~np.isnan(mat).all(axis=1)
-    best = np.where(np.isnan(mat), -np.inf, mat).argmax(axis=1)
-    total = np.where(has_main, mat[rows, best], cond_t)
-    winner = np.where(has_main, srcs[rows, best], cond_s)
+    best = np.where(np.isnan(mat), -np.inf, mat).argmax(axis=1)  # first element wins ties
+    total = np.where(np.isnan(mat).all(axis=1), np.nan, mat[rows, best])
+    winner = srcs[rows, best]
     # without any value, carry the first non-empty source code of the row
-    every = np.column_stack([srcs, cond_s]).tolist()
-    first = np.array([next((c for c in row if c), "") for row in every], dtype=object)
+    first = np.array([next((c for c in row if c), "") for row in srcs.tolist()], dtype=object)
     code = np.where(np.isnan(total), first, winner)
     return (
         pd.Series(total, index=df.index, dtype="float64"),
@@ -457,7 +490,9 @@ class GhcnhAdapter:
         client: httpx.Client | None = None,
         cache: RawCache | None = None,
         now: Callable[[], dt.datetime] | None = None,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
+        self._sleep = sleep
         self._client = client
         self._cache = cache
         self._now: Callable[[], dt.datetime] = now or (lambda: dt.datetime.now(dt.UTC))
@@ -483,18 +518,23 @@ class GhcnhAdapter:
         url = psv_url(station, year)
         key = location_key(station)
         cache = self._cache
-        payload: bytes | None = None
+        parsed: tuple[pd.DataFrame, dict[str, int]] | None = None
         retrieved: str | None = None
         cache_hit = False
         if cache is not None:
-            payload = cache.get(CACHE_SOURCE, key, year, max_age_for_year(year, self._now()))
-            side = cache.sidecar(CACHE_SOURCE, key, year) if payload is not None else None
-            if payload is not None and side and side.get("retrieved_utc"):
-                retrieved, cache_hit = str(side["retrieved_utc"]), True
-            else:
-                payload = None
+            cached = cache.get(CACHE_SOURCE, key, year, max_age_for_year(year, self._now()))
+            side = cache.sidecar(CACHE_SOURCE, key, year) if cached is not None else None
+            if cached is not None and side and side.get("retrieved_utc"):
+                try:
+                    parsed = parse_psv(cached, variables)
+                except GhcnhFormatError:
+                    log.warning(
+                        "GHCNh: unreadable cache entry for %s %s; refetching", station, year
+                    )
+                else:
+                    retrieved, cache_hit = str(side["retrieved_utc"]), True
         warnings: list[str] = []
-        if payload is None:
+        if parsed is None:
             payload = self._download(url)
             if payload is None:
                 msg = f"GHCNh: no file for {station} in {year} (HTTP 404): {url}"
@@ -503,7 +543,8 @@ class GhcnhAdapter:
                 return self._data(
                     site, empty_frame(variables), variables, url, None, False, {}, warnings, 0
                 )
-            retrieved = dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
+            parsed = parse_psv(payload, variables)  # raises GhcnhFormatError; nothing cached
+            retrieved = self._now().astimezone(dt.UTC).isoformat(timespec="seconds")
             if cache is not None:
                 cache.put(
                     CACHE_SOURCE,
@@ -512,22 +553,38 @@ class GhcnhAdapter:
                     payload,
                     {"url": url, "retrieved_utc": retrieved, "station_id": station},
                 )
-        frame, qc_failed = parse_psv(payload, variables)
+        frame, counts = parsed
+        counts = dict(counts)
+        dropped = counts.pop(ACCUMULATIONS_KEY, 0)
         return self._data(
-            site, frame, variables, url, retrieved, cache_hit, qc_failed, warnings, len(frame)
+            site, frame, variables, url, retrieved, cache_hit, counts, warnings, len(frame), dropped
         )
 
     def _download(self, url: str) -> bytes | None:
+        """GET with 3 attempts (backoff on transport errors, 429, 5xx); 404 -> ``None``."""
+        owned = self._client is None
         client = self._client or httpx.Client(timeout=httpx.Timeout(120.0), follow_redirects=True)
         try:
-            resp = client.get(url)
-        except httpx.HTTPError as exc:
-            raise GhcnhError(f"GET {url} failed: {exc}") from exc
-        if resp.status_code == 404:
-            return None
-        if resp.status_code != 200:
-            raise GhcnhError(f"GET {url} returned HTTP {resp.status_code}")
-        return resp.content
+            last = ""
+            for attempt in range(ATTEMPTS):
+                if attempt:
+                    self._sleep(BACKOFF_S * 2 ** (attempt - 1))
+                try:
+                    resp = client.get(url)
+                except httpx.HTTPError as exc:
+                    last = f"GET {url} failed: {exc}"
+                    continue
+                if resp.status_code == 404:
+                    return None
+                if resp.status_code == 200:
+                    return resp.content
+                last = f"GET {url} returned HTTP {resp.status_code}"
+                if resp.status_code != 429 and resp.status_code < 500:
+                    raise GhcnhError(last)
+            raise GhcnhError(f"{last} (after {ATTEMPTS} attempts)")
+        finally:
+            if owned:
+                client.close()
 
     def _data(
         self,
@@ -540,6 +597,7 @@ class GhcnhAdapter:
         qc_failed: dict[str, int],
         warnings: list[str],
         n_reports: int,
+        accumulations_dropped: int = 0,
     ) -> SourceData:
         meta = {
             "source": self.name,
@@ -551,6 +609,7 @@ class GhcnhAdapter:
             "cache_hit": cache_hit,
             "reports": n_reports,
             "qc_failed": dict(qc_failed),
+            "precip_accumulations_dropped": accumulations_dropped,
             "warnings": warnings,
         }
         return SourceData(source=self.name, frame=frame, raw_obs=True, meta=meta)

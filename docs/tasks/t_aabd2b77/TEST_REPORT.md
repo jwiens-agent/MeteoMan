@@ -24,4 +24,4 @@
 Uncovered criteria: none. Handoff: accurate and followable; no problems found.
 
 ## CI (exact head)
-See the section appended below after the run.
+See the PR #29 checks and the card handoff for the exact-head `ci` run; it is not repeated here.
