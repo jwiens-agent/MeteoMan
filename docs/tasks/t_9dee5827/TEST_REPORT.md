@@ -34,4 +34,4 @@ Not verified: W&M 2008 pp. 11-14 could not be fetched in the sandbox, so I check
 - Handoff says the probe has longest runs (1,1,5): matches.
 
 ## CI (exact head)
-(filled below)
+Head 7857033 (developer cb252fa + my tests/report): run 48216779599, `ci` job = success, 737 passed, 1 warning. The final head (this report-only update on top) is recorded in the PR body Verification section and the card summary.
