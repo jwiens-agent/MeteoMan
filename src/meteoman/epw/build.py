@@ -18,25 +18,17 @@ from meteoman.epw.model import (
     GroundTemperatureLayer,
     weekday_name,
 )
-from meteoman.timegrid import to_lst
+from meteoman.timegrid import epw_fields
 
 
 def local_fields(index: pd.DatetimeIndex, tz_offset_h: float) -> pd.DataFrame:
-    """EPW year, month, day, hour (1-24) of each interval-end instant (PLAN D3).
+    """EPW year, month, day, hour (1-24) of each interval-end instant (PLAN D3, §3.1).
 
-    Hour ``h`` of day ``d`` is the interval ending at ``d h:00`` local standard time, so the
-    interval END minus one hour gives the (date, hour-1) the row belongs to.
+    A thin wrapper over :func:`meteoman.timegrid.epw_fields`, the one conversion path. It only
+    gives the result as a DataFrame, for callers and tests that index by column name.
     """
-    local = to_lst(index, tz_offset_h) - pd.Timedelta(hours=1)
-    return pd.DataFrame(
-        {
-            f.YEAR: local.year.to_numpy(),
-            f.MONTH: local.month.to_numpy(),
-            f.DAY: local.day.to_numpy(),
-            f.HOUR: local.hour.to_numpy() + 1,
-        },
-        index=index,
-    )
+    year, month, day, hour = epw_fields(index, tz_offset_h)
+    return pd.DataFrame({f.YEAR: year, f.MONTH: month, f.DAY: day, f.HOUR: hour}, index=index)
 
 
 def _pair_tables() -> dict[str, np.ndarray]:
