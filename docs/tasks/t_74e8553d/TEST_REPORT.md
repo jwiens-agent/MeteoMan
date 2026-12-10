@@ -71,5 +71,5 @@ Items 1-4 of the architect's decision are verified: the clamp and `enthalpy_writ
 * `origin/main` has moved on (T22 merged, f5f9344) and is not merged into this branch; the changed files do not overlap, so the PR should merge cleanly.
 
 ### Exact-head CI
-(see below, filled in after the push)
+Head 5db2a1f (the architect's ACCEPT record): CI run 48479239058 passed, and its EnergyPlus step ran `test_ddy_eplus.py`. (Placeholder "see below, filled in after the push" replaced in cleanup 4.)
 Head 43babed (developer's 9403113 plus my tests and this report): CI run 48475884647, job `ci` **cancelled by the 10-minute job timeout** during the `Tests` step (Lint, Licence check passed; EnergyPlus steps skipped). The developer's run on 9403113 (48473390173) took 7m28s, so the suite is already close to the cap and my ~15 s of added tests plus runner variance tipped it over. The re-run was refused (`Resource not accessible by personal access token`), so the result for the next head is recorded in the card, not here.

@@ -18,7 +18,7 @@ import re
 import zipfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -55,11 +55,14 @@ __all__ = [
     "product_name",
     "qc_stats",
     "resolve_site",
+    "scoped_warnings",
     "select_rows",
     "site_id",
     "software_versions",
     "source_infos",
     "source_key",
+    "whole_number",
+    "iso_date",
     "write_bundle",
     "write_report_files",
 ]
@@ -127,27 +130,66 @@ def effective_mode(request: Mapping[str, Any]) -> Mode:
     return mode  # type: ignore[return-value]
 
 
+def _is_number(val: object) -> bool:
+    return not isinstance(val, bool) and isinstance(val, int | float) and bool(np.isfinite(val))
+
+
+def whole_number(val: object, what: str) -> int:
+    """``val`` as an int: an int, or a float with no fractional part. Anything else (a string,
+    a bool, 2.9, NaN) raises :class:`RequestError` naming ``what``."""
+    if not _is_number(val) or val != int(val):  # type: ignore[call-overload]
+        raise RequestError(f"{what} must be a whole number, got {val!r}")
+    return int(val)  # type: ignore[call-overload]
+
+
+_ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+
+def iso_date(val: object, what: str) -> date:
+    """A ``YYYY-MM-DD`` string as a date; other types and other formats raise ``RequestError``."""
+    if not isinstance(val, str) or not _ISO_DATE.fullmatch(val):
+        raise RequestError(f"{what} must be a date string YYYY-MM-DD, got {val!r}")
+    try:
+        return date.fromisoformat(val)
+    except ValueError:
+        raise RequestError(f"{what} is not a valid date: {val!r}") from None
+
+
 def processing_options(request: Mapping[str, Any]) -> ProcessingOptions:
-    """:class:`ProcessingOptions` from ``request['options']`` (unknown keys are ignored)."""
+    """:class:`ProcessingOptions` from ``request['options']`` (unknown keys are ignored).
+
+    A wrong type (a string, a bool, a non-integral ``short_gap_hours``) raises
+    :class:`RequestError`.
+    """
     opts = request.get("options") or {}
+    if not isinstance(opts, Mapping):
+        raise RequestError(f"request.options must be an object, got {opts!r}")
     kwargs: dict[str, Any] = {}
     if opts.get("short_gap_hours") is not None:
-        kwargs["short_gap_hours"] = int(opts["short_gap_hours"])
+        kwargs["short_gap_hours"] = whole_number(opts["short_gap_hours"], "options.short_gap_hours")
     if opts.get("max_fill_share") is not None:
-        kwargs["max_fill_share"] = float(opts["max_fill_share"])
+        share = opts["max_fill_share"]
+        if not _is_number(share):
+            raise RequestError(f"options.max_fill_share must be a number, got {share!r}")
+        kwargs["max_fill_share"] = float(share)
     try:
         return ProcessingOptions(**kwargs)
     except ValueError as exc:
         raise RequestError(str(exc)) from None
 
 
-def resolve_site(request: Mapping[str, Any], registry: SourceRegistry) -> tuple[Site, bool]:
+def resolve_site(
+    request: Mapping[str, Any],
+    registry: SourceRegistry,
+    years: Sequence[int] | None = None,
+) -> tuple[Site, bool]:
     """The :class:`Site` of the request, and whether its time zone came from coordinates.
 
     ``location`` is ``{station_id}`` (looked up in the registry's catalog) or ``{lat, lon,
     elevation_m?, tz_offset_h?, name?}``. A missing offset is taken from the coordinates
     (``timezonefinder``); a missing elevation in a coordinate request is estimated from the
-    reanalysis (D22), falling back to 0 m when the source gives no estimate.
+    reanalysis (D22) for the first of the requested ``years`` that it has, falling back to 0 m
+    when the source gives no estimate. Without ``years`` the latest complete year is used.
     """
     from meteoman.stations.timezone import standard_offset_h
 
@@ -196,18 +238,30 @@ def resolve_site(request: Mapping[str, Any], registry: SourceRegistry) -> tuple[
         name=str(loc.get("name") or f"{lat:.4f}, {lon:.4f}"),
     )
     if elevation is None:
-        site = replace(site, elevation_m=_estimate_elevation(site, registry))
+        site = replace(site, elevation_m=_estimate_elevation(site, registry, years))
     return site, derived
 
 
-def _estimate_elevation(site: Site, registry: SourceRegistry) -> float:
-    """ERA5 elevation estimate (D22) from one cached year; 0 m when the source gives none."""
+def _estimate_elevation(
+    site: Site, registry: SourceRegistry, years: Sequence[int] | None = None
+) -> float:
+    """ERA5 elevation estimate (D22) from one cached year; 0 m when the source gives none.
+
+    The year is the first requested one that the reanalysis has, so the history finds it in the
+    cache; with no ``years`` it is the latest complete year.
+    """
     reanalysis = registry.reanalysis
     avail = reanalysis.available_years(site)
     if avail is None or len(avail) == 0:
         return 0.0
     registry.require_reanalysis()
-    year = avail[-1] - 1 if len(avail) > 1 else avail[-1]
+    if years is None:
+        year = avail[-1] - 1 if len(avail) > 1 else avail[-1]
+    else:
+        usable = [int(y) for y in years if int(y) in avail]
+        if not usable:
+            return 0.0
+        year = usable[0]
     data = reanalysis.fetch_year(site, year, frozenset({v.PRESSURE, v.DRY_BULB}))
     est = data.meta.get("elevation_estimate_m")
     return float(est) if est is not None else 0.0
@@ -404,6 +458,44 @@ def qc_stats(hourly: HourlyData) -> list[rm.QcStat]:
     return out
 
 
+def _unfilled_rows(hourly: HourlyData, column: str) -> int:
+    """Rows of ``hourly`` where ``column`` has no value or is flagged MISSING."""
+    missing = hourly.flags[column].to_numpy() == Flag.MISSING
+    return int((missing | hourly.values[column].isna().to_numpy()).sum())
+
+
+def scoped_warnings(history: History, hourly: HourlyData) -> list[rm.ReportWarning]:
+    """The history's warnings that concern the rows of ``hourly`` (the delivered days).
+
+    The history always spans whole calendar years, so its warnings cover more than a partial
+    request delivers. ``MONTH_EXCLUDED`` is kept for the (year, month) pairs present in
+    ``hourly``; ``GAPS_UNFILLED`` is kept for a variable that has unfilled rows in ``hourly``,
+    with the message restated for those rows; every other warning passes through unchanged.
+    """
+    keys = {
+        f"{int(y)}-{int(m):02d}"
+        for y, m in zip(*month_keys(hourly, history.site.tz_offset_h), strict=True)
+    }
+    out: list[rm.ReportWarning] = []
+    for w in history.stats.warnings:
+        label = w.message.split(":", 1)[0]
+        if w.code == "MONTH_EXCLUDED":
+            if label not in keys:
+                continue
+        elif w.code == "GAPS_UNFILLED" and label in hourly.flags.columns:
+            n = _unfilled_rows(hourly, label)
+            if not n:
+                continue
+            w = type(w)(w.code, f"{label}: {n} hour(s) in the delivered rows were not filled.")
+        item = rm.ReportWarning(code=w.code, message=w.message)
+        if item not in out:
+            out.append(item)
+    return out
+
+
+_EXTRA_SECTIONS = frozenset({"design_days", "tmy"})
+
+
 def build_report(
     *,
     job_id: str,
@@ -419,6 +511,7 @@ def build_report(
     site: Site | None = None,
     warnings: Sequence[rm.ReportWarning] = (),
     extra_sections: Mapping[str, Any] | None = None,
+    scope_warnings: bool = False,
 ) -> Report:
     """The :class:`Report` of a product (T19 contract).
 
@@ -428,9 +521,15 @@ def build_report(
     A history-based product passes ``history``. A product made from an uploaded EPW
     (``ddy_upload``) has no history: it passes ``site`` and no ``mode`` (``None``), and the
     report then has no QC, fill, excluded-month or solar entries. ``warnings`` follow the
-    history's own. ``extra_sections`` are further :class:`Report` fields (``design_days``,
-    ``tmy``).
+    history's own; with ``scope_warnings`` the history's warnings are limited to the rows of
+    ``hourly`` (:func:`scoped_warnings`). ``extra_sections`` are further :class:`Report` fields
+    (only ``design_days`` and ``tmy`` are accepted).
     """
+    sections = dict(extra_sections or {})
+    if not set(sections) <= _EXTRA_SECTIONS:
+        raise ValueError(
+            f"extra_sections may only hold {sorted(_EXTRA_SECTIONS)}, got {sorted(sections)}"
+        )
     if history is not None:
         site = history.site
     elif site is None:
@@ -457,9 +556,11 @@ def build_report(
         ]
         qc = qc_stats(hourly)
         fill = fill_stats(hourly, site.tz_offset_h)
-        all_warnings = [
-            rm.ReportWarning(code=w.code, message=w.message) for w in history.stats.warnings
-        ]
+        all_warnings = (
+            scoped_warnings(history, hourly)
+            if scope_warnings
+            else [rm.ReportWarning(code=w.code, message=w.message) for w in history.stats.warnings]
+        )
     return Report(
         job=rm.JobInfo(
             job_id=job_id,
@@ -486,7 +587,7 @@ def build_report(
         solar=rm.SolarSection(years=solar_years),
         outputs=list(outputs),
         warnings=[*all_warnings, *warnings],
-        **dict(extra_sections or {}),
+        **sections,
     )
 
 

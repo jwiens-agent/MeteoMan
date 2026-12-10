@@ -12,3 +12,6 @@ __pycache__/
 *.ddy
 !tests/fixtures/**/*.epw
 !tests/fixtures/**/*.ddy
+
+# pytest basetemp folders left in the working tree by sandbox runs
+pytest-of-*/
