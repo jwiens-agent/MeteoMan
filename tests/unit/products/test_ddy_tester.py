@@ -202,9 +202,13 @@ def test_humid_site_enthalpy_days_in_range_stay_enthalpy_type(hot):
         assert "Original enthalpy" not in d["_comment"]
 
 
-def test_very_humid_site_does_not_crash_with_a_bare_value_error(tmp_path):
-    res = _run(tmp_path, 9.0)  # fake reanalysis +9 K: peak enthalpy ~ 135000 J/kg, W ~ 0.036
-    assert len(_days(res.files[0].read_text())) <= 120
+def test_very_humid_site_raises_request_error_naming_h_p_and_limit_and_writes_no_ddy(tmp_path):
+    # fake reanalysis +9 K: peak enthalpy ~ 135000 J/kg needs W ~ 0.036 at the coincident DB
+    with pytest.raises(RequestError) as e:
+        _run(tmp_path, 9.0)
+    msg = str(e.value)
+    assert "h_p" in msg and "0.03" in msg and "Max DB" in msg and "humidity ratio" in msg
+    assert list((tmp_path / "jobs").glob("*.ddy")) == []
 
 
 def test_report_carries_enthalpy_of_every_enthalpy_day(cold):
@@ -301,3 +305,25 @@ def test_unreadable_upload_is_a_request_error_and_leaves_no_files(tmp_path):
             out_dir=tmp_path / "jobs",
         )
     assert list((tmp_path / "jobs").iterdir()) == []
+
+
+def _sparse_month_epw(tmp_path: Path, month: int) -> Path:
+    """The TMYx fixture with one month reduced to a single dry-bulb hour a day (others 99.9)."""
+    out = []
+    for line in TMYX.read_text().splitlines(keepends=True):
+        parts = line.split(",")
+        keep = re.fullmatch(r"\d{4}", parts[0]) and len(parts) > 6
+        if keep and int(parts[1]) == month and parts[3] != "12":
+            parts[6] = "99.9"
+            line = ",".join(parts)
+        out.append(line)
+    path = tmp_path / "sparse.epw"
+    path.write_text("".join(out))
+    return path
+
+
+def test_upload_with_a_sparse_month_is_a_request_error_and_writes_no_ddy(tmp_path):
+    epw = _sparse_month_epw(tmp_path, 7)
+    with pytest.raises(RequestError, match="month 7"):
+        _upload(tmp_path, epw)
+    assert list((tmp_path / "jobs").glob("*.ddy")) == []

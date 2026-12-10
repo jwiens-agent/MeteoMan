@@ -78,7 +78,6 @@ UPLOAD_ELIGIBILITY_TEXT = (
     "(TMYx and TMY3 files mark most values '?9', source unknown). Flags are kept as read "
     "and no value is relabelled as observed."
 )
-_RULE_ENTRY = "Eligibility rule"
 
 
 # --- request ---------------------------------------------------------------------------------
@@ -152,7 +151,10 @@ def _write_products(
 ) -> tuple[list, list[Path]]:
     if not len(stats):
         raise RequestError("no eligible hours: no design day can be built from these data")
-    days = build_design_days(stats, site, clearness=clearness)
+    try:
+        days = build_design_days(stats, site, clearness=clearness)
+    except ValueError as exc:
+        raise RequestError(f"no DDY can be built from these data: {exc}") from None
     ddy_path = out / common.product_name(site, "DDY", label, "ddy")
     csv_path = out / common.product_name(site, "DDY", label, "csv", "_design_stats")
     write_ddy(DdyFile(site, days), ddy_path)
@@ -356,7 +358,7 @@ def run_ddy_upload(
                 + ".",
             )
         )
-    rule = rm.DesignDayEntry(name=f"{_RULE_ENTRY}: {UPLOAD_ELIGIBILITY_TEXT}", kind="policy")
+    rule = rm.DesignDayEntry(name=UPLOAD_ELIGIBILITY_TEXT, kind="policy")
     report = common.build_report(
         job_id=job_id,
         product="ddy_upload",

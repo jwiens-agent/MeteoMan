@@ -172,9 +172,23 @@ def test_heating_db_mcwb_above_t_p_still_gives_w_of_t_p_mcwb():
     assert w_day == pytest.approx(w_target, abs=1e-6)
 
 
-def test_cooling_enthalpy_needing_w_over_limit_is_limited_not_raised():
-    d = design_day_for_row(row("cooling", "Enthalpy", 0.4, 160000.0, coincident_db_c=30.0), P)
-    assert float(psychro.w_from_t_h(30.0, d.enthalpy_j_kg)) == pytest.approx(0.03, abs=1e-5)
-    entry = report_entries([d], DesignStats(rows=[row("cooling", "Enthalpy", 0.4, 160000.0)]))
-    assert entry[0].values["enthalpy_h_p_j_kg"] == 160000.0
-    assert entry[0].values["enthalpy_written_j_kg"] < 160000.0
+def test_cooling_enthalpy_needing_w_over_limit_raises_naming_the_row():
+    with pytest.raises(ValueError) as e:
+        design_day_for_row(row("cooling", "Enthalpy", 0.4, 160000.0, coincident_db_c=30.0), P)
+    msg = str(e.value)
+    for needle in ("month 1", "cooling", "Enthalpy", "0.4", "160000", "30.0", "0.03"):
+        assert needle in msg
+
+
+def test_cooling_enthalpy_above_130000_with_w_in_range_is_humidity_ratio_day():
+    r = row("cooling", "Enthalpy", 0.4, 135000.0, coincident_db_c=58.0)
+    d = design_day_for_row(r, P)
+    assert d.enthalpy_j_kg == 135000.0  # h_p, never altered
+    assert d.humidity_ratio == pytest.approx(float(psychro.w_from_t_h(58.0, 135000.0)))
+    assert 0.0 <= d.humidity_ratio <= 0.03
+    assert "Enthalpy" in d.name
+    text = ddy_text(DdyFile(SITE, [d]))
+    assert "HumidityRatio" in text and "Original enthalpy" in text
+    entry = report_entries([d], DesignStats(rows=[r]))[0]
+    assert entry.values["enthalpy_h_p_j_kg"] == 135000.0
+    assert "enthalpy_written_j_kg" not in entry.values

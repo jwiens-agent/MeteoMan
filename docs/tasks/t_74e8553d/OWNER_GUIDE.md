@@ -6,9 +6,13 @@ MeteoMan can now write EnergyPlus design-day files (`.ddy`). `run_ddy` builds th
 statistics, a report (JSON and Markdown) and a zip with all of it. The default is 120 design days:
 12 months x (3 cooling dry-bulb, 3 cooling enthalpy, 2 heating dry-bulb, 2 heating enthalpy).
 
-Very cold sites can have an enthalpy below 0 J/kg, which EnergyPlus rejects. Those days keep their name and
-are written with a humidity ratio instead, with a comment line giving the original enthalpy. The CSV and
-the report keep the enthalpy.
+Very cold sites can have an enthalpy below 0 J/kg, and very hot ones above 130000 J/kg; EnergyPlus rejects both.
+Those days keep their name and are written with a humidity ratio instead, with a comment line giving the
+original enthalpy. The CSV and the report keep the enthalpy h_p, and nothing is ever clamped. If the humidity
+ratio that encoding needs is outside 0..0.03 (only a very humid summer month, a dew point of about 32 C or
+more), the run fails with a clear error naming the month, kind, percentile, h_p, Max DB, the ratio needed and
+the 0.03 limit, and no .ddy is written. Days are never skipped either: one month with too little data (no
+usable daily range) fails the whole DDY. Owner question D1: a wet-bulb fallback for the humid case is not built.
 
 For uploads the rule is explicit and printed in the report: every value that is not missing counts, so
 `?9` (modelled) values in typical-year files are used and are never relabelled "observed". A typical-year
@@ -47,5 +51,5 @@ Look in `man/history` and `man/upload`: the `.ddy`, `_design_stats.csv`, `report
 ## Round 2 fixes
 
 - Heating DB: the mean coincident wet bulb is no longer clamped to T_p, so the written day has W = W(T_p, MCWB) at any site (the clamp caused the cold-site miss).
-- Cooling/heating enthalpy: an enthalpy whose humidity ratio would leave 0..0.03 at Max DB is limited to the enthalpy at W=0.03 (or 0); no ValueError. h_p stays in the CSV and report; the report adds `enthalpy_written_j_kg` for such days.
+- Cooling enthalpy writes h_p unchanged; heating enthalpy keeps the W_p >= 0 floor. Nothing is clamped (round 1): a needed humidity ratio outside 0..0.03 raises `RequestError` (month, kind, percentile, h_p, Max DB, W needed, 0.03) and no .ddy is written. The report has no `enthalpy_written_j_kg`. Any other content-driven failure while building the days (for example a sparse month with no usable daily range) is also a `RequestError`, so one sparse month fails the whole DDY (D4).
 - The two strict-xfail tests in test_ddy_tester.py are now plain tests.

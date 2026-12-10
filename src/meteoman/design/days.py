@@ -15,7 +15,11 @@ cooling enthalpy + 2 heating DB + 2 heating enthalpy) = 120 with the default per
 * Pressure is the standard pressure at the site elevation; wind is the mean coincident speed
   and the PCWD (0 when the coincident hours have no direction). A day whose enthalpy
   EnergyPlus would reject is written as ``HumidityRatio`` by :mod:`meteoman.ddy` (option A);
-  the name and h_p are unchanged.
+  the name and h_p are unchanged. Nothing is clamped (SPEC D5): when the humidity ratio that
+  encoding needs is outside 0..0.03 (an h above 130 kJ/kg at a Max DB below about 52 C, i.e. a
+  dew point near 32 C or more) ``build_design_days`` raises ``ValueError`` naming the month, kind,
+  percentile, h_p, Max DB, the ratio needed and the limit; the runners report it as a
+  ``RequestError`` and write no file. A month without usable statistics fails the whole DDY too.
 """
 
 from __future__ import annotations
@@ -48,19 +52,25 @@ def _finite(row: DesignStatsRow, name: str, value: float) -> float:
     return float(value)
 
 
-def _keep_ratio_valid(max_db: float, h: float) -> float:
-    """Limit an out-of-EnergyPlus-range enthalpy so its humidity ratio stays within 0..0.03.
+def _check_encodable(row: DesignStatsRow, max_db: float, h: float, h_p: float) -> float:
+    """Return ``h`` if the day can be written, else raise ``ValueError`` naming the row.
 
-    Such a day is written as ``HumidityRatio`` (option A); a W beyond the DDY model's range
-    would otherwise raise. The limit is the enthalpy at W = 0.03 (or 0), reached only at
-    extreme sites; the report keeps h_p and lists the enthalpy written.
+    An enthalpy outside EnergyPlus's range is written as ``HumidityRatio``; that ratio must lie
+    within the DDY model's range. Nothing is clamped (SPEC D5): a ratio outside it fails.
     """
     lo, hi = ENTHALPY_RANGE_J_KG
     if lo <= h <= hi:
         return h
-    h_min = float(psychro.enthalpy(max_db, 0.0))
-    h_max = float(psychro.enthalpy(max_db, HUMIDITY_RATIO_RANGE[1] * 0.9999))
-    return min(max(h, h_min), h_max)
+    w = float(psychro.w_from_t_h(max_db, h))
+    w_lo, w_hi = HUMIDITY_RATIO_RANGE
+    if not w_lo <= w <= w_hi:
+        raise ValueError(
+            f"month {row.month} {row.type} {row.metric} {row.percentile:g}: the design enthalpy "
+            f"h_p = {h_p:.0f} J/kg at Max DB {max_db:.1f} C needs a humidity ratio of {w:.4f}, "
+            f"outside the allowed {w_lo:g}..{w_hi:g} (limit {w_hi:g}); EnergyPlus cannot take "
+            "this design day, so no DDY is written"
+        )
+    return h
 
 
 def design_day_for_row(
@@ -87,9 +97,10 @@ def design_day_for_row(
             mcwb = min(_finite(row, "MCWB", row.coincident_wb_c), t_p)
             return DesignDay(max_db_c=t_p, wet_bulb_c=mcwb, **common)  # type: ignore[arg-type]
         mcdb = _finite(row, "MCDB", row.coincident_db_c)
+        h_cool = _finite(row, "design value", row.value)
         return DesignDay(
             max_db_c=mcdb,
-            enthalpy_j_kg=_keep_ratio_valid(mcdb, _finite(row, "design value", row.value)),
+            enthalpy_j_kg=_check_encodable(row, mcdb, h_cool, h_cool),
             **common,  # type: ignore[arg-type]
         )
     if row.metric == "DB":
@@ -107,7 +118,7 @@ def design_day_for_row(
     max_db = mcdb + rng
     return DesignDay(
         max_db_c=max_db,
-        enthalpy_j_kg=_keep_ratio_valid(max_db, float(psychro.enthalpy(max_db, w_p))),
+        enthalpy_j_kg=_check_encodable(row, max_db, float(psychro.enthalpy(max_db, w_p)), h_p),
         **common,  # type: ignore[arg-type]
     )
 
@@ -147,8 +158,6 @@ def report_entries(days: Iterable[DesignDay], stats: DesignStats) -> list[rm.Des
             values["enthalpy_h_p_j_kg"] = float(r.value)
             if d.humidity_ratio is not None:
                 values["humidity_ratio_written"] = float(d.humidity_ratio)
-            if d.enthalpy_j_kg is not None and abs(d.enthalpy_j_kg - float(r.value)) > 1.0:
-                values["enthalpy_written_j_kg"] = float(d.enthalpy_j_kg)  # h_p was limited
         if np.isfinite(r.coincident_wb_c):
             values["coincident_wb_c"] = float(r.coincident_wb_c)
         out.append(

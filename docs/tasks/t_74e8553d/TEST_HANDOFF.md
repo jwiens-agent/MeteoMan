@@ -60,5 +60,19 @@ Expect 4 passed, none skipped. Also run `scripts/eplus_check.py` on a generated 
 ## Round 2 fixes
 
 - Heating DB: the mean coincident wet bulb is no longer clamped to T_p, so the written day has W = W(T_p, MCWB) at any site (the clamp caused the cold-site miss).
-- Cooling/heating enthalpy: an enthalpy whose humidity ratio would leave 0..0.03 at Max DB is limited to the enthalpy at W=0.03 (or 0); no ValueError. h_p stays in the CSV and report; the report adds `enthalpy_written_j_kg` for such days.
+- Cooling enthalpy writes h_p unchanged; heating enthalpy keeps the W_p >= 0 floor. Superseded by the Round 1 section below: nothing is limited; an out-of-range humidity ratio raises `RequestError`.
 - The two strict-xfail tests in test_ddy_tester.py are now plain tests.
+
+## Round 1 (architect decision on PR #35: no clamp, typed errors)
+
+Setup: `uv sync --locked`. Full suite: `uv run pytest -q` (expected: all pass, 0 warnings; the eplus DDY test runs only where EnergyPlus is installed).
+
+| # | What | Input | Expected |
+|---|------|-------|----------|
+| R1 | Very humid site raises | `tests/unit/products/test_ddy_tester.py::test_very_humid_site_raises_request_error_naming_h_p_and_limit_and_writes_no_ddy` (fake reanalysis bias +9) | `RequestError`; message has the month, kind, percentile, `h_p`, `Max DB`, `humidity ratio` needed and `0.03`; no `.ddy` in the job dir |
+| R2 | Days level raise | `test_days.py::test_cooling_enthalpy_needing_w_over_limit_raises_naming_the_row` (h 160000, MCDB 30) | `ValueError` naming month 1, cooling, Enthalpy, 0.4, 160000, 30.0, 0.03 |
+| R3 | h > 130000 with W <= 0.03 | `test_days.py::test_cooling_enthalpy_above_130000_with_w_in_range_is_humidity_ratio_day` (MCDB 58, h 135000) | `HumidityRatio` day = W(58, 135000), name has "Enthalpy", comment "Original enthalpy", report has h_p and no `enthalpy_written_j_kg` |
+| R4 | Normal sites unchanged | `cold`/`hot` fixtures in test_ddy_tester.py | 120 days; every enthalpy day is h_p of the CSV (no clamp) |
+| R5 | Sparse month upload | `test_upload_with_a_sparse_month_is_a_request_error_and_writes_no_ddy` (tmyx_small with July reduced to one dry-bulb hour a day) | `RequestError` containing "month 7"; no `.ddy` |
+
+Also check: `run_ddy` raises `RequestError` (not `ValueError`) for the same causes; the upload report's policy entry name is the rule text with no doubled "Eligibility rule:" prefix. EnergyPlus: run `scripts/eplus_check.py` on a generated DDY with a HumidityRatio-encoded day (the existing eplus test covers it).
