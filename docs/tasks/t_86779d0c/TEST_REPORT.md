@@ -44,3 +44,25 @@ Handoff notes: the handoff's forced-failure recipe (`E2E_PORT=1`) works as writt
 
 ## C. Exact-head CI
 The head with these tests cannot name its own CI run in this file (a later commit would change the head). The exact-head `ci` result, run id and sha are in the card's completion summary. The developer's run 48663008621 on `ee0ac8b` was green.
+
+# Round 1 (head 22e4118)
+
+Fresh `uv sync --locked` and `npm ci`; TMPDIR under ~/scratch. My tests: `tests/unit/test_cleanup7_round1_tester.py` (6 tests, behavioural, no source-text checks).
+
+| # | Case | Result |
+|---|---|---|
+| 1 | No key, station AMY, licensing removed core values: CDS sentence appears exactly once, "Reason:" once, after the sentence | pass |
+| 2 | No key, all values open but solar lacks the year, so ERA5 is needed: plain message, CDS once, no "Reason", no "licens" | pass |
+| 3 | `__cause__` of the raised error is the original `CredentialsMissing` with the CDS sentence | pass |
+| 4 | Demo mode (`fake_sources=True`), Madrid and Adelaide, station mode: `report.licensing` is None; json+md contain no "CC BY" and no `cc_by_providers` name | pass (2) |
+| 5 | Real mode, Madrid, station mode: licensing section lists providers, "CC BY" in report.md, no demo marker (unchanged) | pass |
+| 6 | Mutation: `history.py` and `common.py` reverted to 4d1579f: cases 1 and 4 fail (3 failed); restored | as expected |
+| 7 | m4 by reading: "7 passed" is now 9 in both OWNER_GUIDEs, "4 passed" in t_08af0a60 TEST_HANDOFF now 9 (the files the architect named). The older `t_08af0a60/TEST_REPORT.md:8` still says "7 passed", true when written; a dated record not named by m4 | pass |
+| 8 | m3 by reading: `playwright.config.ts` comment and OWNER_GUIDE "Known deviation" explain config-time creation, reporter cleanup, the `--reporter`/`--list` leftover and the `E2E_DATA_DIR` escape | pass |
+| 9 | `npm run e2e`: 9 passed; no `meteoman-e2e-*` left in TMPDIR | pass |
+
+Full suite: `uv run pytest -q -n 2 --dist loadfile` **2802 passed, 11 skipped** (developer's 2796 plus my 6). `-n auto` crashes workers in this sandbox, so I used `-n 2`. Frontend: typecheck, lint clean; vitest 192 passed (21 files). `ruff check` and `ruff format --check` clean.
+
+Coverage: items 1-3 (tests), 4-5 (reading), e2e (run). Uncovered: none. Not tested: DN1 and m6, out of scope. Handoff: accurate.
+
+Exact-head CI: see the card completion summary.
