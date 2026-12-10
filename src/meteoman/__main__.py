@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
+import logging
 import sys
 import tempfile
 from pathlib import Path
@@ -18,6 +20,31 @@ def render_openapi(schema: dict) -> str:
     return json.dumps(schema, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
 
 
+def allowed_hosts_for(host: str) -> list[str]:
+    """Extra ``Host`` values the server accepts when bound to ``host``.
+
+    Loopback addresses add nothing (``localhost`` and ``127.0.0.1`` are always allowed). A
+    wildcard address (``0.0.0.0``, ``::``) allows any ``Host`` and warns. Any other name or
+    address is added as it is.
+    """
+    if host == "localhost":
+        return []
+    try:
+        addr = ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        return [host]
+    if addr.is_loopback:
+        return []
+    if addr.is_unspecified:
+        logging.getLogger("meteoman").warning(
+            "serving on %s: the Host header is not checked, so DNS rebinding is not blocked; "
+            "bind to 127.0.0.1 or a named host instead",
+            host,
+        )
+        return ["*"]
+    return [host]
+
+
 def _serve(host: str, port: int) -> int:
     import uvicorn
 
@@ -27,7 +54,7 @@ def _serve(host: str, port: int) -> int:
     try:
         settings = Settings.from_env()
         settings.ensure_dirs()
-        app = create_app(settings)
+        app = create_app(settings, allowed_hosts=allowed_hosts_for(host))
     except MeteoManError as exc:
         print(f"meteoman: {exc}", file=sys.stderr)
         return 2

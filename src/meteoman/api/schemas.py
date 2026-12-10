@@ -104,7 +104,6 @@ class JobOptions(_Strict):
     cooling_percentiles: Annotated[list[float], Field(min_length=1, max_length=12)] | None = None
     heating_percentiles: Annotated[list[float], Field(min_length=1, max_length=12)] | None = None
     clearness: Annotated[float, Field(ge=0, le=1.2)] | None = None
-    decomposition: Literal["dirint", "erbs"] | None = None
 
     @field_validator("cooling_percentiles", "heating_percentiles")
     @classmethod

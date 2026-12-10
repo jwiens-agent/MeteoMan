@@ -4,10 +4,15 @@ Error policy of the API:
 
 * a request that fails validation is ``422`` (FastAPI's standard ``detail`` list, or a ``detail``
   string for checks that need the catalog, the clock or the upload store);
-* ``JobStatus.error`` is the message of a ``RequestError`` raised by a product (short, written
-  for the user) or one of the runner's fixed messages. It always passes through
-  :func:`meteoman.jobs.runner.public_error`: a message that carries a stack dump is replaced by
-  a short summary. Tracebacks and raw diagnostics are only in the server log.
+* ``JobStatus.error`` holds only messages written for the user: that of a ``RequestError`` or
+  of a ``MeteoManError`` subclass raised by a product (``SourceUnavailable``,
+  ``CredentialsMissing``, ``DataDirMissing``, ``EpwValidationError``, ``TmyError``,
+  ``SettingsError``, ...) and the runner's fixed messages. Any other exception becomes
+  ``"<ExcType>: internal error (details are in the server log)"`` (see ``api/work.py``). All of
+  it passes through :func:`meteoman.jobs.runner.public_error` too. Tracebacks and raw
+  diagnostics (file paths, column names) are only in the server log.
+* the ``Host`` header must name ``localhost`` or ``127.0.0.1`` (plus ``allowed_hosts``), else
+  the answer is ``400``: this blocks DNS rebinding against the local server.
 * ``GET /api/config`` reports whether a CDS key is configured, never the key.
 """
 
@@ -20,7 +25,7 @@ import os
 import threading
 import uuid
 import zipfile
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
@@ -28,6 +33,7 @@ from typing import Annotated
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from meteoman import __version__
 from meteoman.api import schemas as s
@@ -46,10 +52,11 @@ from meteoman.sources.registry import SourceRegistry
 from meteoman.stations.catalog import Catalog, StationInfo
 from meteoman.tmy.method import DEFAULT_WEIGHTS
 
-__all__ = ["UPLOAD_MAX_BYTES", "create_app", "default_static_dir"]
+__all__ = ["DEFAULT_HOSTS", "UPLOAD_MAX_BYTES", "create_app", "default_static_dir"]
 
 log = logging.getLogger(__name__)
 
+DEFAULT_HOSTS = ("localhost", "127.0.0.1")
 UPLOAD_MAX_BYTES = 10 * 1024 * 1024
 _CHUNK = 1024 * 1024
 _MEDIA = {
@@ -94,15 +101,13 @@ def _job_files(job_dir: Path) -> list[Path]:
     return sorted(p for p in job_dir.iterdir() if p.is_file() and not p.name.startswith("."))
 
 
-def _data_limit(request: s.JobRequest, now: dt.datetime) -> tuple[dt.date, str]:
+def _data_limit(now: dt.datetime) -> tuple[dt.date, str]:
     """Newest date the request's sources can hold (architect note, PR #33 D4).
 
-    Reanalysis mode needs POWER solar (about 120 days behind; ERA5 is 7 days behind). Station
-    mode has no fixed latency: only the future is rejected.
+    Both modes take their solar data from NASA POWER, which is about 120 days behind, and the
+    pipeline leaves hour-level POWER gaps unfilled. So one bound serves both modes.
     """
-    if request.effective_mode() == "reanalysis":
-        return power.latest_available_date(now), "NASA POWER solar data lag about 120 days"
-    return now.astimezone(dt.UTC).date(), "the period lies in the future"
+    return power.latest_available_date(now), "NASA POWER solar data lag about 120 days"
 
 
 def create_app(
@@ -112,8 +117,12 @@ def create_app(
     static_dir: Path | None = None,
     now: Callable[[], dt.datetime] | None = None,
     runner: JobRunner | None = None,
+    allowed_hosts: Sequence[str] = (),
 ) -> FastAPI:
     """Build the application. ``registry`` serves the station routes (default: from settings).
+
+    Requests are accepted only for the ``Host`` values ``localhost``, ``127.0.0.1`` and
+    ``allowed_hosts`` (``"*"`` allows any); ``serve --host`` adds its host.
 
     The runner is started exactly once, in the lifespan, and shut down after the server has
     drained its requests (PLAN T26). One server process must own a jobs database.
@@ -154,6 +163,7 @@ def create_app(
         description="Weather files (AMY, TMY, DDY) for building energy simulation.",
         lifespan=lifespan,
     )
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=[*DEFAULT_HOSTS, *allowed_hosts])
     app.state.runner = runner
     app.state.settings = settings
 
@@ -287,7 +297,7 @@ def create_app(
                     raise HTTPException(
                         422, f"unknown station {req.location.station_id!r}"
                     ) from None
-            limit, why = _data_limit(req, clock())
+            limit, why = _data_limit(clock())
             last = req.last_day()
             if last is not None and last > limit:
                 raise HTTPException(

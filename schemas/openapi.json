@@ -207,21 +207,6 @@
             ],
             "title": "Cooling Percentiles"
           },
-          "decomposition": {
-            "anyOf": [
-              {
-                "enum": [
-                  "dirint",
-                  "erbs"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Decomposition"
-          },
           "heating_percentiles": {
             "anyOf": [
               {

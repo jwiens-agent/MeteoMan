@@ -195,8 +195,10 @@ class JobRunner:
         except BaseException:
             with self._lock:
                 gen = self._unwind()
-            if gen is not None and gen.dispatched:
-                gen.close(True)  # wait for products that already began; the lock is released
+            if gen is not None:
+                # wait for products that already began (the lock is released); a generation
+                # with nothing dispatched is still closed, so its pool and thread do not leak
+                gen.close(gen.dispatched)
             raise
 
     def _start_locked(self) -> list[Job]:

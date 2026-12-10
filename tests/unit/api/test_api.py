@@ -285,12 +285,12 @@ def test_period_after_the_available_data_is_rejected_per_source(client):
     assert r.status_code == 422
 
 
-def test_station_mode_rejects_only_the_future(client):
-    near = {**AMY, "period": {"start": "2026-11-01", "end": "2026-12-09"}}
-    assert client.post("/api/jobs", json=near).status_code == 202  # no fixed latency
-    future = {**AMY, "period": {"start": "2026-11-01", "end": "2026-12-11"}}
-    r = client.post("/api/jobs", json=future)
-    assert r.status_code == 422 and "future" in r.json()["detail"]
+def test_station_mode_has_the_same_power_bound(client):
+    near = {**AMY, "period": {"start": "2026-07-01", "end": "2026-12-09"}}
+    r = client.post("/api/jobs", json=near)
+    assert r.status_code == 422 and "POWER" in r.json()["detail"]
+    ok = {**AMY, "period": {"start": "2026-07-01", "end": "2026-08-12"}}
+    assert client.post("/api/jobs", json=ok).status_code == 202
 
 
 def test_job_request_is_stored_verbatim_and_validated_model_round_trips(client):

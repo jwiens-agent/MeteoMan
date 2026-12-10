@@ -39,3 +39,36 @@ def wrapped_diagnostic(ctx):
 
 def unexpected(ctx):
     raise KeyError("internal_column_name")
+
+
+# --- the same failures, behind the error policy of the real product wrappers ------------------
+
+VOLUMES_PATH = "/Volumes/Samsung USB/hermes/data/MeteoMan/cache/era5/secret.parquet"
+SOURCE_DOWN = "NASA POWER is unavailable right now; try again later"
+
+
+def _guarded(exc):
+    from meteoman.api.work import _public
+
+    def go():
+        raise exc
+
+    return _public(go)
+
+
+def guarded_keyerror(ctx):
+    return _guarded(KeyError("internal_column_name"))
+
+
+def guarded_oserror(ctx):
+    return _guarded(FileNotFoundError(2, "No such file or directory", VOLUMES_PATH))
+
+
+def guarded_request_error(ctx):
+    return _guarded(RequestError(SPARSE))
+
+
+def guarded_source_unavailable(ctx):
+    from meteoman.core.errors import SourceUnavailable
+
+    return _guarded(SourceUnavailable(SOURCE_DOWN))
