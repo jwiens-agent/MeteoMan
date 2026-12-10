@@ -33,6 +33,7 @@ Manual run with fake sources:
 
 ## Limits
 - `run_tmy` is not re-exported from `meteoman.products` and no job runner/API wiring (other tasks).
-- Smoothed hours are flagged derived; if neighbouring hours are missing they stay unsmoothed.
+- Smoothed hours are flagged derived. When a continuation is missing (January from the first year, December from the last, or a missing value) the nearest spliced value is held instead, so every month boundary is smoothed; the COMMENTS and report say when this happened. A row stays as spliced only if the held value is missing too.
+- "Usable years" is the smallest number of candidate years over the 12 months (round 1).
 - In reanalysis mode month exclusion is ignored (every month is gridded data). EnergyPlus run not done by the developer (tester's job).
 - `RequestRejected` is a new subclass of `RequestError` in `products/tmy.py`.
