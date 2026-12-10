@@ -1,0 +1,45 @@
+# T24 DDY products: owner guide
+
+## What changed and why
+MeteoMan can now write EnergyPlus design-day files (`.ddy`). `run_ddy` builds them from a weather history
+(a station or a point), `run_ddy_upload` from an uploaded EPW. Each run gives the DDY, a CSV of the design
+statistics, a report (JSON and Markdown) and a zip with all of it. The default is 120 design days:
+12 months x (3 cooling dry-bulb, 3 cooling enthalpy, 2 heating dry-bulb, 2 heating enthalpy).
+
+Very cold sites can have an enthalpy below 0 J/kg, which EnergyPlus rejects. Those days keep their name and
+are written with a humidity ratio instead, with a comment line giving the original enthalpy. The CSV and
+the report keep the enthalpy.
+
+For uploads the rule is explicit and printed in the report: every value that is not missing counts, so
+`?9` (modelled) values in typical-year files are used and are never relabelled "observed". A typical-year
+file gets the `TYPICAL_YEAR_INPUT` warning; a real-year (AMY) file gets none. The report has no weather
+mode for uploads.
+
+`products/common.py` was extended, not copied (architect note D2): one naming function, a report builder
+that works without a history, and extra report sections.
+
+## Run it
+```
+uv run python docs/tasks/t_74e8553d/manual_run.py ~/scratch/t_74e8553d/man
+```
+Look in `man/history` and `man/upload`: the `.ddy`, `_design_stats.csv`, `report.md`, `report.json`, zip.
+
+## Manual checks
+1. The run prints three history files and three upload files, then `['TYPICAL_YEAR_INPUT']`.
+2. `grep -c "SizingPeriod:DesignDay," man/history/*.ddy` gives 120.
+3. In `man/upload/report.md` the "Design days" section starts with the upload eligibility rule.
+4. `man/upload/report.json` has `"mode": null`.
+5. `uv run pytest -q tests/unit/design tests/unit/products` passes.
+6. EnergyPlus (optional): with `ENERGYPLUS_DIR` set, `uv run pytest -q tests/eplus/test_ddy_eplus.py`.
+
+## Files worth reading, in order
+1. `src/meteoman/products/common.py`: `product_name`, `select_rows`, `month_keys`, and `build_report` (optional history, `mode=None`, `extra_sections`).
+2. `src/meteoman/design/days.py`: turns each statistics row into a design day (PLAN 3.7, D24).
+3. `src/meteoman/products/ddy.py`: the two runners, the eligibility rules, the file writing.
+4. `tests/unit/design/test_days.py`, `tests/unit/products/test_ddy.py`, `tests/unit/products/test_common.py`: acceptance tests.
+5. `tests/eplus/test_ddy_eplus.py`: EnergyPlus check, including the cold site.
+
+## Known limits
+- EnergyPlus tests skip locally without `ENERGYPLUS_DIR`; CI runs them. I did not run EnergyPlus in my sandbox.
+- A heating enthalpy day whose humidity would be negative uses a humidity ratio of 0 (the coldest hour is then slightly above h_p).
+- The API/UI wiring is not part of this card.
