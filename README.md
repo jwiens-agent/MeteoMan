@@ -48,10 +48,38 @@ Interactive docs are at `/docs`. Routes: `/api/health`, `/api/config`, `/api/sta
 process owns a jobs database. `JobStatus.error` holds only messages written for the user
 (`RequestError`, `MeteoManError` subclasses, the runner's fixed messages); any other failure is
 `<ExcType>: internal error (details are in the server log)`. Only `localhost` and `127.0.0.1` are
-accepted as `Host` (`serve --host X` adds X; `0.0.0.0` allows any and warns). Periods must end
+accepted as `Host` (`serve --host X` adds X; `0.0.0.0` or `::` allows any and warns). Periods must end
 120 days or more ago (NASA POWER lag) in both modes. `schemas/openapi.json` is committed and
 compared in a test;
 the front end generates its types from it.
+
+## Front end
+
+`frontend/` is a Vite + React + TypeScript (strict) app. It needs Node 24 (`frontend/.nvmrc`).
+
+```bash
+cd frontend
+npm ci
+npm run build            # writes frontend/dist; `python -m meteoman serve` serves it at /
+npm run dev              # dev server on http://localhost:5173, proxies /api to the API
+npm run lint && npm run typecheck && npm test
+npm run gen:types        # regenerate src/api/types.ts from ../schemas/openapi.json
+npm run check:types      # fails if types.ts is stale (CI runs this)
+npm run check:licenses   # production dependencies against the allow-list (CI runs this)
+```
+
+`npm run typecheck` checks `src/` against browser types only (`tsconfig.json`) and the Vite
+config against Node types (`tsconfig.node.json`); ESLint gives Node globals only to
+`scripts/**` and config files, and applies the React hooks rules to `src/**/*.tsx`. The Python
+suite runs in parallel in CI (`pytest -n auto --dist loadfile`, pytest-xdist).
+
+`src/api/types.ts` is generated from `schemas/openapi.json` only. After `python -m meteoman
+openapi` changes the schema, run `npm run gen:types` and commit both files.
+
+The dev proxy forwards `/api` to `http://127.0.0.1:8000` (override with `METEOMAN_API_URL`) and
+rewrites `Host` to `127.0.0.1:<port>`. The server only accepts `localhost` and `127.0.0.1` as
+`Host`, so do not point the proxy at another name unless you start the server with
+`serve --host <name>`. Start the API first (`python -m meteoman serve`), then `npm run dev`.
 
 ## EnergyPlus check (AC4)
 
