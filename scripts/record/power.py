@@ -7,6 +7,8 @@ Writes two one-day replies, exactly as POWER sent them (one request each):
 * ``chicago_2023-06-21.json``: Chicago (41.98, -87.90), 2023-06-21, real values;
 * ``fill_2026-09-01.json``: the same point on a day POWER had not published yet when
   this was recorded (2026-12-09), so every value is the fill value -999.0.
+  This fixture is frozen: re-recording it once
+  that day is published would no longer give fill values (the unit tests build on it).
 """
 
 from __future__ import annotations

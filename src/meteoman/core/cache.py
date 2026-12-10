@@ -35,6 +35,21 @@ def max_age_for_year(year: int, now: datetime | None = None) -> timedelta | None
     return None if now - year_end > PERMANENT_AFTER else RECENT_MAX_AGE
 
 
+def entry_max_age(
+    year: int, retrieved: datetime, latency_days: int = 0, *, recent: timedelta = RECENT_MAX_AGE
+) -> timedelta | None:
+    """D10 judged from the entry itself, not from the reader's clock.
+
+    ``None`` (permanent) only if the entry was retrieved more than ``PERMANENT_AFTER`` after
+    ``year`` was fully published (year end + ``latency_days``); otherwise ``recent``, counted
+    from retrieval. ``retrieved`` must be timezone-aware.
+    """
+    if retrieved.tzinfo is None:
+        raise ValueError("retrieved must be timezone-aware")
+    permanent = max_age_for_year(year, retrieved - timedelta(days=latency_days)) is None
+    return None if permanent else recent
+
+
 def _check_part(label: str, value: str) -> str:
     if not isinstance(value, str) or not _SAFE.match(value) or ".." in value:
         raise InvalidCacheKey(f"invalid cache {label} {value!r}: use letters, digits and ._-=+@,")

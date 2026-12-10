@@ -273,7 +273,7 @@ def test_recent_year_cache_expires_after_a_day(tmp_path):
     key = "+41.98,-87.90"
     side = cache.sidecar("power", key, 2025)
     assert side is not None
-    old = (dt.datetime.now(dt.UTC) - dt.timedelta(hours=25)).isoformat(timespec="seconds")
+    old = (now - dt.timedelta(hours=25)).isoformat(timespec="seconds")
     cache.put("power", key, 2025, _real(), {**side, "retrieved_utc": old})
     ad.fetch_year(CHICAGO, 2025, ALL)
     assert len(server.urls) == 2
@@ -285,7 +285,7 @@ def test_old_year_cache_is_permanent(tmp_path):
     ad, _ = _adapter(server, cache)
     ad.fetch_year(CHICAGO, 2023, ALL)
     side = cache.sidecar("power", "+41.98,-87.90", 2023)
-    old = (dt.datetime.now(dt.UTC) - dt.timedelta(days=400)).isoformat(timespec="seconds")
+    old = (NOW - dt.timedelta(days=400)).isoformat(timespec="seconds")
     cache.put("power", "+41.98,-87.90", 2023, _real(), {**side, "retrieved_utc": old})
     ad.fetch_year(CHICAGO, 2023, ALL)
     assert len(server.urls) == 1

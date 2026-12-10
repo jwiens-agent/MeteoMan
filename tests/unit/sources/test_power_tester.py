@@ -289,11 +289,11 @@ def test_cache_off_means_every_call_requests():
     assert len(server.urls) == 2
 
 
-def _age_sidecar(cache: RawCache, year: int, days: float) -> None:
+def _age_sidecar(cache: RawCache, year: int, days: float, now: dt.datetime = NOW) -> None:
     key = power.location_key(SITE.lat, SITE.lon)
     side = cache.root / "power" / key / f"{year}.json"
     doc = json.loads(side.read_text())
-    doc["retrieved_utc"] = (dt.datetime.now(dt.UTC) - dt.timedelta(days=days)).isoformat()
+    doc["retrieved_utc"] = (now - dt.timedelta(days=days)).isoformat()
     side.write_text(json.dumps(doc))
 
 
@@ -328,6 +328,6 @@ def test_year_still_inside_publication_lag_is_not_frozen(tmp_path):
     server = Server(_ok(_payload(dt.date(2025, 1, 1), 1)))
     ad, _ = _ad(server, cache, now=now)
     ad.fetch_year(SITE, 2025, ALL)
-    _age_sidecar(cache, 2025, 3)
+    _age_sidecar(cache, 2025, 3, now)
     ad.fetch_year(SITE, 2025, ALL)
     assert len(server.urls) == 2

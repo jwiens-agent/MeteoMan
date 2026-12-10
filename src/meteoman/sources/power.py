@@ -39,10 +39,12 @@ import pandas as pd
 
 from meteoman import timegrid
 from meteoman.core import variables as V
-from meteoman.core.cache import RawCache, max_age_for_year
-from meteoman.core.errors import MeteoManError
+from meteoman.core.cache import RawCache, entry_max_age
+from meteoman.core.errors import SourceUnavailable
 from meteoman.core.model import Site
 from meteoman.sources.base import SourceData, SourceKind
+
+__all__ = ["SourceUnavailable"]  # re-exported from core.errors (D3)
 
 log = logging.getLogger(__name__)
 
@@ -70,12 +72,8 @@ MAX_RETRY_AFTER_S = 30.0
 TIMEOUT_S = 60.0
 
 
-class SourceUnavailable(MeteoManError):
-    """The source could not deliver after retries (T18 falls back to ERA5 solar)."""
-
-
-class PowerFormatError(MeteoManError, ValueError):
-    """The POWER reply is not the JSON this adapter expects."""
+class PowerFormatError(SourceUnavailable, ValueError):
+    """The POWER reply is not the JSON this adapter expects (T18 falls back to ERA5 solar)."""
 
 
 def latest_available_date(now: dt.datetime) -> dt.date:
@@ -199,32 +197,64 @@ class PowerAdapter:
         """
         self._check_year(year)
         self._check_variables(variables)
+        if not variables:
+            return self._empty(site, dt.date(year, 1, 1), dt.date(year, 12, 31), variables)
         start = dt.date(year, 1, 1)
         end = min(dt.date(year, 12, 31), self.latest_available_date())
         if end < start:
             return self._empty(site, start, end, variables)
         cache = self._cache
         if cache is not None:
-            key = location_key(site.lat, site.lon)
-            # D10 counts "ended > 90 days ago" from when the year was fully published, which
-            # is LATENCY_DAYS after it ended; otherwise a year could be frozen with fills.
-            max_age = max_age_for_year(year, self._now() - dt.timedelta(days=LATENCY_DAYS))
-            payload = cache.get("power", key, year, max_age)
-            side = cache.sidecar("power", key, year) if payload is not None else None
-            if payload is not None and side and side.get("retrieved_utc"):
-                data = self._build(
-                    site,
-                    payload,
-                    end,
-                    variables,
-                    build_url(site.lat, site.lon, start, end),
-                    retrieved=str(side["retrieved_utc"]),
-                    cache_hit=True,
-                )
-                if side.get("url"):
-                    data.meta["url"] = side["url"]
+            data = self._read_cached(cache, site, year, start, end, variables)
+            if data is not None:
                 return data
         return self._fetch(site, start, end, variables, cache_year=year)
+
+    def _read_cached(
+        self,
+        cache: RawCache,
+        site: Site,
+        year: int,
+        start: dt.date,
+        end: dt.date,
+        variables: frozenset[str],
+    ) -> SourceData | None:
+        """A cache hit, or ``None`` (refetch). Permanence comes from the entry itself (D10).
+
+        The sidecar must say which date the entry runs to (``end``): older than the current
+        clamped ``end`` means the entry misses days that are published now. The entry's own
+        ``retrieved_utc`` decides its age limit: permanent only when retrieved more than 90
+        days after the year was fully published, else good for 24 h from retrieval.
+        """
+        key = location_key(site.lat, site.lon)
+        side = cache.sidecar("power", key, year)
+        if not side:
+            return None
+        try:
+            entry_end = dt.date.fromisoformat(str(side["end"]))
+            retrieved = dt.datetime.fromisoformat(str(side["retrieved_utc"]))
+        except (KeyError, ValueError):
+            return None
+        if retrieved.tzinfo is None or entry_end < end:
+            return None
+        max_age = entry_max_age(year, retrieved, LATENCY_DAYS)
+        if max_age is not None and self._now() - retrieved > max_age:
+            return None
+        payload = cache.get("power", key, year, None)  # hash check; age was judged above
+        if payload is None:
+            return None
+        data = self._build(
+            site,
+            payload,
+            end,
+            variables,
+            build_url(site.lat, site.lon, start, end),
+            retrieved=retrieved.isoformat(timespec="seconds"),
+            cache_hit=True,
+        )
+        if side.get("url"):
+            data.meta["url"] = side["url"]
+        return data
 
     def fetch_range(
         self, site: Site, start: dt.date, end: dt.date, variables: frozenset[str]
@@ -233,6 +263,8 @@ class PowerAdapter:
         self._check_variables(variables)
         for d in (start, end):
             self._check_year(d.year)
+        if not variables:
+            return self._empty(site, start, end, variables)
         end = min(end, self.latest_available_date())
         if end < start:
             return self._empty(site, start, end, variables)
@@ -268,7 +300,8 @@ class PowerAdapter:
         info = info or {}
         years = ""
         if frame is not None and not frame.empty:
-            first, last = frame.index.min().year, frame.index.max().year
+            starts = frame.index - pd.Timedelta(hours=1)  # labels are interval ENDs
+            first, last = starts.min().year, starts.max().year
             years = f"{first}" if first == last else f"{first}-{last}"
         return {
             "source": self.name,
@@ -310,6 +343,8 @@ class PowerAdapter:
                     retry_after = resp.headers.get("Retry-After", "")
                     if retry_after.isdigit():
                         delay = min(float(retry_after), MAX_RETRY_AFTER_S)
+                    elif retry_after:
+                        log.info("POWER: Retry-After %r is not seconds; using backoff", retry_after)
                 log.warning("POWER attempt %d/%d failed: %s", attempt, MAX_ATTEMPTS, reason)
                 if attempt < MAX_ATTEMPTS:
                     self._sleep(delay)
@@ -331,8 +366,7 @@ class PowerAdapter:
         url = build_url(site.lat, site.lon, start, end)
         log.info("POWER request: %s", url)
         payload = self._get(url)
-        # wall clock, not the injected now: RawCache expires entries against the real clock
-        retrieved = dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
+        retrieved = self._now().astimezone(dt.UTC).isoformat(timespec="seconds")
         data = self._build(site, payload, end, variables, url, retrieved=retrieved, cache_hit=False)
         if cache_year is not None and self._cache is not None and not data.frame.empty:
             self._cache.put(
@@ -343,6 +377,7 @@ class PowerAdapter:
                 {
                     "url": url,
                     "api_version": data.meta["api_version"],
+                    "end": end.isoformat(),
                     "retrieved_utc": retrieved,
                 },
             )

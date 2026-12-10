@@ -37,3 +37,28 @@ Branch `feat/t12-power` (worktree branch `wt/t_c9e0a27d`). Files: `src/meteoman/
 
 ## Live probe behind the clamp (2026-12-09)
 Latest non-fill hourly value for Chicago: 2026-08-31 23 UTC, about 100 days old; September to December were all -999.0. To repeat it, request the same URL as `scripts/record/power.py` prints, with `start=20260825&end=20260905` and only `ALLSKY_SFC_SW_DWN`, and look for the last stamp whose value is not -999.0. The date will have moved on; expect the newest value to be at least about 90 days old.
+
+## Round 1 (fix round, architect decision on PR #30)
+
+Setup: `uv sync --locked`. Full suite: `uv run pytest -q` (expect 1975 passed, 8 skipped, 7 deselected). Live: `uv run pytest -m live tests/live/test_power_live.py -q` (needs network; must not skip).
+
+New tests are in `tests/unit/sources/test_power_r1.py` and `tests/unit/core/test_cache.py::test_entry_max_age_is_judged_from_retrieval_not_from_now`. Adapter tests inject `now` and hand-write sidecars (`RawCache.put(..., meta)`); the adapter now judges age from its injected `now`, so the old tests that aged sidecars against the wall clock now age them against the pinned `now`.
+
+| # | Case | Input | Expected |
+|---|------|-------|----------|
+| 1 (a) | Feb→Aug | fetch 2026 with now=2027-02-01 (sidecar `end` = 2026-10-04), read with now=2027-08-01 | miss; exactly one more request, URL `end=20261231`; sidecar `end` becomes 2026-12-31 |
+| 1 (b) | end=Dec 31 but retrieved 2027-03-01 (before final) | read at 2028-01-01 | miss, one request |
+| 1 (c) | end=Dec 31, retrieved 2027-09-01 (after final+90 d) | read at 2031-06-01 | hit, no request, `retrieved_utc` from the sidecar |
+| 1 (d) | sidecar with no `end` / unparseable `end` / `end` earlier than clamp | read | miss, one request |
+| 1 | naive or unparseable `retrieved_utc` | read | miss |
+| 1 | recent entry | retrieved 2027-03-01: hit at +23 h, miss at +25 h | as stated |
+| 1 | helper `entry_max_age` | see cache test | permanent only after year end + latency + 90 d from retrieval; naive datetime raises ValueError |
+| 2 | HTTP 200 with HTML body | `fetch_year` 2023 | raises `SourceUnavailable` (also `PowerFormatError`, `ValueError`); nothing cached |
+| 3 | `attribution_years` | whole-year fetch of 2023; frame whose last label is Jan 1 00:00 | `"2023"`; `"2023-2024"` for a frame spanning both |
+| 4 | OWNER_GUIDE freezing text | read the guide | describes the sidecar `end` + retrieval rule |
+| D3 | `SourceUnavailable` | `meteoman.core.errors.SourceUnavailable is meteoman.sources.power.SourceUnavailable` | true |
+| m3 | empty `variables` | `fetch_year`/`fetch_range` | empty frame, no request |
+| m4 | `Retry-After` as an HTTP date | 429 | backoff used, info log line |
+| m5 | recording script | docstring says the fill fixture is frozen | |
+
+Edge: `fetch_year` for a year with nothing published still sends no request and caches nothing (existing tests). Not changed: `era5.py`, `ghcnh.py`, `pyproject.toml`, `uv.lock`.
