@@ -88,8 +88,15 @@ def run_amy(
     site, tz_from_coords = common.resolve_site(request, registry, range(start.year, end.year + 1))
     years = range(start.year, end.year + 1)
     history = build_history(
-        site, years, mode, registry, options, lambda stage, fr: prog(stage, 0.9 * fr)
+        site,
+        years,
+        mode,
+        registry,
+        options,
+        lambda stage, fr: prog(stage, 0.9 * fr),
+        period=(start, end),
     )
+    mode = history.stats.mode  # a licensing switch to reanalysis changes it (T32)
 
     data = history.data
     year, month, day, _hour = epw_fields(data.values.index, site.tz_offset_h)

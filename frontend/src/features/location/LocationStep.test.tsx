@@ -457,7 +457,7 @@ describe("LocationStep data licensing (T32)", () => {
     render(
       <LocationStep
         stations={stations}
-        loadConfig={async () => config}
+        loadConfig={async () => ({ ...config, cc_by_providers: [{ code: 158, name: "Met Éireann" }] })}
         debounceMs={50}
         onChange={vi.fn()}
       />,
@@ -470,9 +470,11 @@ describe("LocationStep data licensing (T32)", () => {
     const notice = await screen.findByLabelText("Data licensing notice");
     expect(notice).toHaveTextContent(/outside the US/);
     expect(notice).toHaveTextContent(/open-access or CC BY/);
-    expect(notice).toHaveTextContent(/ERA5/);
+    expect(notice).toHaveTextContent(/whole run is switched to reanalysis mode/);
+    expect(notice).toHaveTextContent(/CC BY providers: Met Éireann \(158\)/);
+    expect(notice).not.toHaveTextContent(/replaced by ERA5/);
     const list = await screen.findByRole("list", { name: "Nearby stations" });
-    expect(within(list).getByText(/partly reanalysis/)).toBeInTheDocument();
+    expect(within(list).getByText(/may switch to reanalysis/)).toBeInTheDocument();
   });
 
   it("shows no notice for a US station", async () => {

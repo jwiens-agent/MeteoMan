@@ -36,3 +36,26 @@ Expected: ruff clean, 0 pytest failures (the count is the old suite plus the new
 - `non_us_filter = false` in the TOML (option a): no non-US filtering, 357 still dropped.
 - A malformed TOML (for example a `cc_by` code with no provider): raises `ValueError` at load.
 - Report schema snapshots: `schemas/report.schema.json` and `schemas/openapi.json` are regenerated. `npm run check:types` must pass.
+
+
+# Round 1 — whole-station switch (owner decision 2026-12-10)
+The Cases table above describes round 0 (per-value filtering) and is superseded. Setup and the full-suite commands are unchanged; the expected vitest count is 18 files / 183 tests, and `tests/unit/stations/test_restrictions.py` has 36 tests.
+`tests/unit/test_restrictions_tester.py` was removed (it tested the per-value behaviour); write new tester cases in that path.
+
+| # | What | Input | Expected |
+|---|------|-------|----------|
+| 1 | US station unchanged (`test_history_us_station_is_unchanged`) | Chicago, codes 220/88/999 | station mode, no licence warning, values identical to an all-open run |
+| 2 | Non-US, all open/CC BY (`test_history_non_us_open_or_cc_by_stays_in_station_mode`) | Adelaide, code 88, no ERA5 key | station mode, no key needed, all values observed |
+| 3 | One restricted hour (`test_history_one_restricted_hour_switches_the_whole_station`) | one dry-bulb report with code 220 | mode `reanalysis`, `licence_restricted == {dry_bulb_c: 1}`, warning `LICENCE_SWITCHED_TO_REANALYSIS`, values equal a direct reanalysis run |
+| 4 | Provenance (`test_history_switched_run_provenance_is_all_reanalysis`) | as 3 | no OBSERVED / FILLED_REANALYSIS / INTERPOLATED flags; no station source |
+| 5 | Margin year only (`..._margin_year_does_not_switch`) | restricted code before the grid start, no key | station mode, no error |
+| 6 | No key (`test_history_switch_without_key_raises_...`) | all 220, no key | `CredentialsMissing`; text contains "data licensing" and "switched to reanalysis" |
+| 7 | Missing code column (`test_a_variable_without_a_code_column_is_restricted`) | no `dry_bulb_c_source_code` | restricted at non-US; ignored at US |
+| 8 | February counts (`test_february_amy_counts_...`) | AMY 2022-02-01..28, all 220 | `restricted == [dry_bulb_c: 672]`, report mode `reanalysis` |
+| 9 | CC BY notices (`test_station_mode_report_names_every_cc_by_provider_...`) | code 88 everywhere | every provider has name, "CC BY 4.0", the URI and "were modified" in attribution, Markdown and EPW |
+| 10 | 357 at a US station (`test_history_357_...`, `test_report_357_on_a_us_station`) | 5 / 10 hours of 357 | station mode; `excluded` 5 / 10; warning `LICENCE_SOURCE_357_DROPPED`; no switch |
+| 11 | M1 (`test_tmy_2018_2022_all_restricted_runs_in_reanalysis_mode`) | TMY 2018–2022, all 220 | reanalysis TMY with the warning; without key `CredentialsMissing` |
+| 12 | Notice names providers | `/api/config` and the LocationStep notice | the 7 providers; vitest `LocationStep.test.tsx` |
+| 13 | Report UI | `JobFlow.test.tsx`, `licensing.tester.test.tsx` | "switched to reanalysis mode", hours list, no "replaced from ERA5" text |
+
+Edge cases: a restricted value only in January with a February AMY (`test_january_restriction_...`); two reports in one hour count once; a NaN value with a restricted code is not counted.

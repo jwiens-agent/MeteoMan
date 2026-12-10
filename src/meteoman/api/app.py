@@ -60,7 +60,7 @@ from meteoman.pipeline.history import ProcessingOptions
 from meteoman.sources import power
 from meteoman.sources.registry import SourceRegistry
 from meteoman.stations.catalog import Catalog, StationInfo
-from meteoman.stations.restrictions import licence_hint
+from meteoman.stations.restrictions import licence_hint, load_restrictions
 from meteoman.tmy.method import DEFAULT_WEIGHTS
 
 __all__ = ["DEFAULT_HOSTS", "UPLOAD_MAX_BYTES", "create_app", "default_static_dir"]
@@ -270,6 +270,10 @@ def create_app(
                 ddy_max_years=s.DDY_MAX_YEARS,
                 upload_max_bytes=UPLOAD_MAX_BYTES,
             ),
+            cc_by_providers=[
+                s.CcByProviderOut(code=p.code, name=p.name)
+                for p in load_restrictions().cc_by_providers
+            ],
         )
 
     # -- stations -----------------------------------------------------------------------

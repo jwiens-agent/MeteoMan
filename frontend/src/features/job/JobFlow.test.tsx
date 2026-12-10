@@ -313,8 +313,10 @@ describe("progress and downloads", () => {
       excluded_months: [{ year: 2016, month: 7, filled_share: 0.55 }],
       licensing: {
         non_us_rule: true,
-        replaced: [{ variable: "dry_bulb_c", restricted: 120, excluded: 0 }],
-        cc_by_providers: [{ code: 158, name: "Met Éireann" }],
+        switched_to_reanalysis: true,
+        restricted: [{ variable: "dry_bulb_c", hours: 120 }],
+        excluded_357: [],
+        cc_by_providers: [],
       },
     });
     const { go } = await started({ job, report });
@@ -331,8 +333,9 @@ describe("progress and downloads", () => {
     expect(screen.getByText(/Jul 2016 \(55% filled\)/)).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "Attribution" })).toHaveTextContent("Data: NOAA GHCNh");
     expect(screen.getByRole("heading", { name: "Data licensing" })).toBeInTheDocument();
-    expect(screen.getByRole("list", { name: "Licence replacements" })).toHaveTextContent("dry_bulb_c: 120 restricted");
-    expect(screen.getByText(/CC BY providers:/)).toHaveTextContent("Met Éireann (158)");
+    expect(screen.getByText(/switched to reanalysis mode/)).toHaveTextContent(/no station observation was used/);
+    expect(screen.getByRole("list", { name: "Licence restricted hours" })).toHaveTextContent("dry_bulb_c: 120 hours");
+    expect(screen.queryByText(/replaced from ERA5/)).toBeNull();
   });
 
   it("falls back to the job's warnings when report.json is missing", async () => {

@@ -205,18 +205,13 @@
       "type": "object"
     },
     "JsonValue": {},
-    "LicenceReplacedStat": {
+    "LicenceCount": {
       "additionalProperties": false,
-      "description": "Observation values of one variable removed because of licensing (T32).",
+      "description": "LST hours of the delivered period with licence-affected values of one variable (T32).",
       "properties": {
-        "excluded": {
-          "minimum": 0,
-          "title": "Excluded",
-          "type": "integer"
-        },
-        "restricted": {
-          "minimum": 0,
-          "title": "Restricted",
+        "hours": {
+          "minimum": 1,
+          "title": "Hours",
           "type": "integer"
         },
         "variable": {
@@ -226,15 +221,14 @@
       },
       "required": [
         "variable",
-        "restricted",
-        "excluded"
+        "hours"
       ],
-      "title": "LicenceReplacedStat",
+      "title": "LicenceCount",
       "type": "object"
     },
     "LicensingSection": {
       "additionalProperties": false,
-      "description": "How the GHCNh licence decision was applied to this station (DATA_LICENSING \u00a78).",
+      "description": "How the GHCNh licence decision was applied to this run (DATA_LICENSING \u00a78).",
       "properties": {
         "cc_by_providers": {
           "items": {
@@ -243,16 +237,28 @@
           "title": "Cc By Providers",
           "type": "array"
         },
+        "excluded_357": {
+          "items": {
+            "$ref": "#/$defs/LicenceCount"
+          },
+          "title": "Excluded 357",
+          "type": "array"
+        },
         "non_us_rule": {
           "title": "Non Us Rule",
           "type": "boolean"
         },
-        "replaced": {
+        "restricted": {
           "items": {
-            "$ref": "#/$defs/LicenceReplacedStat"
+            "$ref": "#/$defs/LicenceCount"
           },
-          "title": "Replaced",
+          "title": "Restricted",
           "type": "array"
+        },
+        "switched_to_reanalysis": {
+          "default": false,
+          "title": "Switched To Reanalysis",
+          "type": "boolean"
         }
       },
       "required": [

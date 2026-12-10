@@ -37,27 +37,29 @@ describe("tester T32: report.json parsing", () => {
     const r = parseReport({
       licensing: {
         non_us_rule: true,
-        replaced: [
-          { variable: "dry_bulb_c", restricted: 7, excluded: 2 },
-          { variable: "wind_speed_ms", restricted: 3, excluded: 0 },
+        restricted: [
+          { variable: "dry_bulb_c", hours: 7 },
+          { variable: "wind_speed_ms", hours: 3 },
         ],
         cc_by_providers: PROVIDERS,
       },
     });
     expect(r?.licensing?.nonUsRule).toBe(true);
-    expect(r?.licensing?.replaced).toEqual([
-      { variable: "dry_bulb_c", restricted: 7, excluded: 2 },
-      { variable: "wind_speed_ms", restricted: 3, excluded: 0 },
+    expect(r?.licensing?.restricted).toEqual([
+      { variable: "dry_bulb_c", hours: 7 },
+      { variable: "wind_speed_ms", hours: 3 },
     ]);
     expect(r?.licensing?.ccByProviders).toHaveLength(7);
   });
 
   it("is null when the report has no licensing block, and tolerates junk", () => {
     expect(parseReport({})?.licensing).toBeNull();
-    const r = parseReport({ licensing: { replaced: [1, null, { variable: "x" }], cc_by_providers: ["a"] } });
+    const r = parseReport({ licensing: { restricted: [1, null, { variable: "x" }], cc_by_providers: ["a"] } });
     expect(r?.licensing).toEqual({
       nonUsRule: false,
-      replaced: [{ variable: "x", restricted: 0, excluded: 0 }],
+      switchedToReanalysis: false,
+      restricted: [{ variable: "x", hours: 0 }],
+      excluded357: [],
       ccByProviders: [],
     });
   });
@@ -102,25 +104,31 @@ describe("tester T32: report panel in the download step", () => {
     await tick(0);
   }
 
-  it("names every CC BY provider and the replaced counts for a non-US run", async () => {
+  it("says the whole run was switched to reanalysis and gives the hours", async () => {
     await download({
       sources: [],
       licensing: {
         non_us_rule: true,
-        replaced: [
-          { variable: "dry_bulb_c", restricted: 41, excluded: 0 },
-          { variable: "wind_speed_ms", restricted: 5, excluded: 0 },
+        switched_to_reanalysis: true,
+        restricted: [
+          { variable: "dry_bulb_c", hours: 41 },
+          { variable: "wind_speed_ms", hours: 5 },
         ],
-        cc_by_providers: PROVIDERS,
+        cc_by_providers: [],
       },
     });
     expect(screen.getByRole("heading", { name: "Data licensing" })).toBeInTheDocument();
-    expect(screen.getByText(/outside the US/)).toBeInTheDocument();
-    const list = screen.getByRole("list", { name: "Licence replacements" });
-    expect(within(list).getByText(/dry_bulb_c: 41 restricted/)).toBeInTheDocument();
-    expect(within(list).getByText(/wind_speed_ms: 5 restricted/)).toBeInTheDocument();
-    const providers = screen.getByText(/CC BY providers:/);
-    for (const p of PROVIDERS) expect(providers).toHaveTextContent(`${p.name} (${p.code})`);
+    expect(screen.getByText(/switched to reanalysis mode/)).toBeInTheDocument();
+    const list = screen.getByRole("list", { name: "Licence restricted hours" });
+    expect(within(list).getByText(/dry_bulb_c: 41 hours/)).toBeInTheDocument();
+    expect(within(list).getByText(/wind_speed_ms: 5 hours/)).toBeInTheDocument();
+    expect(screen.queryByText(/replaced from ERA5/)).toBeNull();
+  });
+
+  it("a non-US run that kept station mode says so", async () => {
+    await download({ sources: [], licensing: { non_us_rule: true, cc_by_providers: PROVIDERS } });
+    expect(screen.getByText(/so station mode was kept/)).toBeInTheDocument();
+    expect(screen.queryByText(/switched to reanalysis/)).toBeNull();
   });
 
   it("a US run with source 357 shows the exclusion and no 'outside the US' text", async () => {
@@ -128,11 +136,11 @@ describe("tester T32: report panel in the download step", () => {
       sources: [],
       licensing: {
         non_us_rule: false,
-        replaced: [{ variable: "dry_bulb_c", restricted: 0, excluded: 9 }],
+        excluded_357: [{ variable: "dry_bulb_c", hours: 9 }],
         cc_by_providers: [],
       },
     });
-    expect(screen.getByRole("list", { name: "Licence replacements" })).toHaveTextContent(/9 from excluded source 357/);
+    expect(screen.getByRole("list", { name: "Excluded source 357 hours" })).toHaveTextContent(/9 hours from source 357/);
     expect(screen.queryByText(/outside the US/)).toBeNull();
     expect(screen.queryByText(/CC BY providers:/)).toBeNull();
   });
@@ -166,7 +174,7 @@ describe("tester T32: station notice in the location step", () => {
     await pick(/ADELAIDE/);
     const note = await screen.findByLabelText("Data licensing notice");
     expect(note).toHaveTextContent(/outside the US/);
-    expect(note).toHaveTextContent(/ERA5/);
+    expect(note).toHaveTextContent(/switched to reanalysis mode/);
   });
 
   it("a US station shows no notice", async () => {

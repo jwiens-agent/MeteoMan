@@ -498,23 +498,37 @@ export default function JobFlow({
           {report && report.licensing && (
             <>
               <h4>Data licensing</h4>
-              {report.licensing.nonUsRule && (
-                <p>
-                  This station is outside the US: only observations from open-access or CC BY
-                  sources were used; every other value was replaced from ERA5.
-                </p>
+              {report.licensing.switchedToReanalysis ? (
+                <>
+                  <p role="status">
+                    This station is outside the US and, in the delivered period, has observations
+                    whose data licence does not allow use here. The whole run was switched to
+                    reanalysis mode (ERA5 and NASA POWER); no station observation was used.
+                  </p>
+                  <ul aria-label="Licence restricted hours">
+                    {report.licensing.restricted.map((r) => (
+                      <li key={r.variable}>
+                        {r.variable}: {r.hours} hours with restricted values
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : (
+                report.licensing.nonUsRule && (
+                  <p>
+                    This station is outside the US. Every observation in the delivered period
+                    comes from an open-access or CC BY source, so station mode was kept.
+                  </p>
+                )
               )}
-              {report.licensing.replaced.length > 0 ? (
-                <ul aria-label="Licence replacements">
-                  {report.licensing.replaced.map((r) => (
+              {report.licensing.excluded357.length > 0 && (
+                <ul aria-label="Excluded source 357 hours">
+                  {report.licensing.excluded357.map((r) => (
                     <li key={r.variable}>
-                      {r.variable}: {r.restricted} restricted
-                      {r.excluded > 0 ? `, ${r.excluded} from excluded source 357 (CC-BY-NC)` : ""}
+                      {r.variable}: {r.hours} hours from source 357 (CC BY-NC) not used
                     </li>
                   ))}
                 </ul>
-              ) : (
-                <p>No observation values had to be replaced.</p>
               )}
               {report.licensing.ccByProviders.length > 0 && (
                 <p>

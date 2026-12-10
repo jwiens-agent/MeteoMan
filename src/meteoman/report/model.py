@@ -121,12 +121,11 @@ class ReportWarning(_Model):
     message: str
 
 
-class LicenceReplacedStat(_Model):
-    """Observation values of one variable removed because of licensing (T32)."""
+class LicenceCount(_Model):
+    """LST hours of the delivered period with licence-affected values of one variable (T32)."""
 
     variable: str
-    restricted: int = Field(ge=0)  # non-US value whose source code is not open-access / CC BY
-    excluded: int = Field(ge=0)  # source 357 (CC-BY-NC), removed for every station
+    hours: int = Field(ge=1)
 
 
 class CcByProviderInfo(_Model):
@@ -135,10 +134,14 @@ class CcByProviderInfo(_Model):
 
 
 class LicensingSection(_Model):
-    """How the GHCNh licence decision was applied to this station (DATA_LICENSING §8)."""
+    """How the GHCNh licence decision was applied to this run (DATA_LICENSING §8)."""
 
-    non_us_rule: bool  # True: only open-access / CC BY values of this non-US station were used
-    replaced: list[LicenceReplacedStat] = Field(default_factory=list)
+    non_us_rule: bool  # the station is outside the US, so the non-US rule applied
+    # True: a non-US station had values from restricted sources in the delivered period, so the
+    # whole run was switched to reanalysis mode (ERA5 + POWER); no station value was used.
+    switched_to_reanalysis: bool = False
+    restricted: list[LicenceCount] = Field(default_factory=list)  # hours that caused the switch
+    excluded_357: list[LicenceCount] = Field(default_factory=list)  # source 357 hours dropped
     cc_by_providers: list[CcByProviderInfo] = Field(default_factory=list)
 
 

@@ -12,7 +12,12 @@ export interface ReportSummary {
 /** `licensing` of report.json (T32): present when a licence rule applied to the station. */
 export interface LicensingSummary {
   nonUsRule: boolean;
-  replaced: { variable: string; restricted: number; excluded: number }[];
+  /** The whole station run was switched to reanalysis mode because of licensing. */
+  switchedToReanalysis: boolean;
+  /** LST hours of the delivered period with restricted values, per variable (cause of the switch). */
+  restricted: { variable: string; hours: number }[];
+  /** LST hours of source 357 values (CC BY-NC) that were not used, per variable. */
+  excluded357: { variable: string; hours: number }[];
   ccByProviders: { code: number; name: string }[];
 }
 
@@ -36,14 +41,18 @@ export function parseReport(raw: unknown): ReportSummary | null {
   };
   if (isObj(raw.licensing)) {
     const lic = raw.licensing;
-    out.licensing = { nonUsRule: lic.non_us_rule === true, replaced: [], ccByProviders: [] };
-    for (const r of arr(lic.replaced)) {
-      if (!isObj(r)) continue;
-      out.licensing.replaced.push({
-        variable: str(r.variable),
-        restricted: num(r.restricted) ?? 0,
-        excluded: num(r.excluded) ?? 0,
-      });
+    out.licensing = {
+      nonUsRule: lic.non_us_rule === true,
+      switchedToReanalysis: lic.switched_to_reanalysis === true,
+      restricted: [],
+      excluded357: [],
+      ccByProviders: [],
+    };
+    for (const r of arr(lic.restricted)) {
+      if (isObj(r)) out.licensing.restricted.push({ variable: str(r.variable), hours: num(r.hours) ?? 0 });
+    }
+    for (const r of arr(lic.excluded_357)) {
+      if (isObj(r)) out.licensing.excluded357.push({ variable: str(r.variable), hours: num(r.hours) ?? 0 });
     }
     for (const p of arr(lic.cc_by_providers)) {
       if (isObj(p)) out.licensing.ccByProviders.push({ code: num(p.code) ?? 0, name: str(p.name) });

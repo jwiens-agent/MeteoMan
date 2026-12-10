@@ -6,9 +6,11 @@ the GHCNh adapter keeps (T11), before ``regularise``:
 
 * a code in ``always_excluded`` (357, CC-BY-NC) is removed for every station;
 * a US station is otherwise used as observed;
-* any other station keeps a value only if its code is open-access or CC BY; every other value
-  (restricted, unknown or without a code) becomes NaN and the history pipeline fills it from
-  reanalysis under its normal gap rules.
+* any other station runs in station mode only if every value in the delivered period has an
+  open-access or CC BY code. A value that is restricted, has an unknown code or has no code
+  (including a variable with no ``<var>_source_code`` column at all) is reported by
+  :func:`check_period`, and the history pipeline then switches the whole station to reanalysis
+  mode (DATA_LICENSING section 6.2, owner decision 2026-12-10). There are no partial files.
 
 :func:`licence_hint` is the catalog-level hint for the UI. It is not an enforcement point.
 """
@@ -24,16 +26,23 @@ from typing import Literal
 import numpy as np
 import pandas as pd
 
+from meteoman.preprocess.regularise import (
+    OBS_TIME,
+    PRECIP_PERIOD,
+    REGULARISE_WINDOW,
+    REPORT_TYPE,
+)
+
 __all__ = [
     "CcByProvider",
-    "FilterResult",
     "LicenceHint",
-    "Replaced",
+    "PeriodCheck",
     "Restrictions",
-    "apply_restrictions",
+    "check_period",
     "is_us_station",
     "licence_hint",
     "load_restrictions",
+    "remove_restricted",
 ]
 
 SOURCE_CODE_SUFFIX = "_source_code"
@@ -67,23 +76,22 @@ class Restrictions:
         return self.open_access | self.cc_by
 
 
-@dataclass(frozen=True)
-class Replaced:
-    """Observation values of one variable removed because of licensing."""
+@dataclass
+class PeriodCheck:
+    """What the licence rules found in the reports of the delivered period.
 
-    restricted: int = 0  # non-US value with a code that is not open-access / CC BY
-    excluded: int = 0  # code in ``always_excluded`` (357)
+    Counts are LST hours of the delivered period, once per hour and variable, not raw reports.
+    """
+
+    non_us: bool  # the non-US rule is in force for this station
+    restricted: dict[str, int] = field(default_factory=dict)  # non-US: hours that may not be used
+    excluded: dict[str, int] = field(
+        default_factory=dict
+    )  # source 357 hours at a station that stays
 
     @property
-    def total(self) -> int:
-        return self.restricted + self.excluded
-
-
-@dataclass
-class FilterResult:
-    reports: pd.DataFrame
-    non_us: bool  # the non-US rule was in force for this station
-    replaced: dict[str, Replaced] = field(default_factory=dict)
+    def needs_reanalysis(self) -> bool:
+        return bool(self.restricted)
 
 
 def _codes(table: dict, key: str) -> frozenset[int]:
@@ -162,32 +170,89 @@ def _usable(codes: tuple[int, ...], rules: Restrictions) -> bool:
     )
 
 
-def apply_restrictions(
+def _value_columns(reports: pd.DataFrame) -> list[str]:
+    skip = (OBS_TIME, REPORT_TYPE, PRECIP_PERIOD)
+    return [c for c in reports.columns if c not in skip and not c.endswith(SOURCE_CODE_SUFFIX)]
+
+
+def _bad_masks(
+    reports: pd.DataFrame, var: str, non_us: bool, rules: Restrictions
+) -> tuple[np.ndarray, np.ndarray]:
+    """``(restricted, excluded)`` per report of ``var``; both are False where there is no value.
+
+    ``restricted``: non-US value that may not be used (this includes source 357 and a variable
+    without a source-code column, which is an unknown code). ``excluded``: source 357 at a
+    station that otherwise stays in station mode.
+    """
+    has_value = reports[var].notna().to_numpy()
+    code_col = var + SOURCE_CODE_SUFFIX
+    if code_col in reports.columns:
+        sets = _code_sets(reports[code_col])
+        is_357 = np.array([bool(set(s) & rules.always_excluded) for s in sets], dtype=bool)
+        unusable = np.array([not _usable(s, rules) for s in sets], dtype=bool)
+    else:  # values but no source code: an unknown code, which the policy decides
+        is_357 = np.zeros(len(reports), dtype=bool)
+        unusable = np.full(len(reports), not rules.unknown_allowed, dtype=bool)
+    if non_us:
+        return has_value & unusable, np.zeros(len(reports), dtype=bool)
+    return np.zeros(len(reports), dtype=bool), has_value & is_357
+
+
+def check_period(
+    reports: pd.DataFrame,
+    grid: pd.DatetimeIndex,
+    in_period: np.ndarray | None,
+    station_id: str | None,
+    rules: Restrictions | None = None,
+) -> PeriodCheck:
+    """Count, per variable, the LST hours of the delivered period whose values may not be used.
+
+    ``grid`` is the history grid; ``in_period`` (bool per grid hour, ``None`` = all) marks the
+    delivered period. A report counts for the grid hour ``regularise`` assigns it to, so
+    reports of the margin year and of hours outside the period are not counted, and several
+    reports of one hour count once.
+    """
+    rules = rules or load_restrictions()
+    non_us = rules.non_us_filter and not is_us_station(station_id, rules)
+    check = PeriodCheck(non_us)
+    if reports.empty or len(grid) == 0:
+        return check
+    t_ns = pd.DatetimeIndex(reports[OBS_TIME]).as_unit("ns").asi8
+    g_ns = grid.as_unit("ns").asi8
+    pos = np.searchsorted(g_ns, t_ns + REGULARISE_WINDOW.value, side="right") - 1
+    safe = np.where(pos >= 0, pos, 0)
+    dist = t_ns - g_ns[safe]
+    keep = (pos >= 0) & (dist >= -REGULARISE_WINDOW.value) & (dist < REGULARISE_WINDOW.value)
+    if in_period is not None:
+        keep &= np.asarray(in_period, dtype=bool)[safe]
+    for var in _value_columns(reports):
+        restricted, excluded = _bad_masks(reports, var, non_us, rules)
+        if (n := len(np.unique(pos[keep & restricted]))) > 0:
+            check.restricted[var] = n
+        if (n := len(np.unique(pos[keep & excluded]))) > 0:
+            check.excluded[var] = n
+    return check
+
+
+def remove_restricted(
     reports: pd.DataFrame, station_id: str | None, rules: Restrictions | None = None
-) -> FilterResult:
-    """Set to NaN every observation value that may not be used; count them per variable."""
+) -> pd.DataFrame:
+    """Set to NaN the values that may not be used; the station stays in station mode.
+
+    Called after :func:`check_period` found nothing restricted in the delivered period. It
+    removes source 357 values (every station) and, at a non-US station, restricted values in
+    history hours outside the delivered period, so that they cannot reach the ground
+    temperatures. Hours of the delivered period are not changed by the second part.
+    """
     rules = rules or load_restrictions()
     non_us = rules.non_us_filter and not is_us_station(station_id, rules)
     out = reports.copy()
-    replaced: dict[str, Replaced] = {}
-    for code_col in [c for c in reports.columns if c.endswith(SOURCE_CODE_SUFFIX)]:
-        var = code_col[: -len(SOURCE_CODE_SUFFIX)]
-        if var not in out.columns:
-            continue
-        sets = _code_sets(reports[code_col])
-        has_value = out[var].notna().to_numpy()
-        excluded = np.array([bool(set(s) & rules.always_excluded) for s in sets], dtype=bool)
-        if non_us:
-            bad = np.array([not _usable(s, rules) for s in sets], dtype=bool)
-        else:
-            bad = np.zeros(len(sets), dtype=bool)
-        drop_excluded = has_value & excluded
-        drop_restricted = has_value & bad & ~excluded
-        drop = drop_excluded | drop_restricted
+    for var in _value_columns(reports):
+        restricted, excluded = _bad_masks(reports, var, non_us, rules)
+        drop = restricted | excluded
         if drop.any():
             out.loc[drop, var] = np.nan
             for follower, lead in _FOLLOWS.items():
                 if lead == var and follower in out.columns:
                     out.loc[drop, follower] = np.nan
-            replaced[var] = Replaced(int(drop_restricted.sum()), int(drop_excluded.sum()))
-    return FilterResult(out, non_us, replaced)
+    return out

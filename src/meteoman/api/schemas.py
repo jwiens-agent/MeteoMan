@@ -239,8 +239,8 @@ class StationOut(BaseModel):
     por_start: int | None = None
     por_end: int | None = None
     mean_completeness: float | None = None
-    # T32 UI hint: "may_use_reanalysis" for a station outside the US (some values may be
-    # replaced from reanalysis because of data licensing); the filtering itself is per value.
+    # T32 UI hint: "may_use_reanalysis" for a station outside the US (the run may be switched
+    # to reanalysis mode because of data licensing); the decision is made per run, by source code.
     licence_hint: Literal["observed", "may_use_reanalysis"] | None = None
 
 
@@ -298,6 +298,11 @@ class LimitsOut(BaseModel):
     upload_max_bytes: int
 
 
+class CcByProviderOut(BaseModel):
+    code: int
+    name: str
+
+
 class ConfigOut(BaseModel):
     tile_url: str
     tile_attribution: str
@@ -306,3 +311,5 @@ class ConfigOut(BaseModel):
     sources: list[SourceOut]
     defaults: DefaultsOut
     limits: LimitsOut
+    # T32: the GHCNh providers whose CC BY data a non-US station run may use (attribution).
+    cc_by_providers: list[CcByProviderOut] = []

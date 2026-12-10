@@ -328,7 +328,7 @@ def source_infos(
         kwargs: dict[str, Any] = {}
         if key == "ghcnh" and history.site.station_id:
             kwargs["subset"] = f"Station {history.site.station_id}"
-        if key == "ghcnh" and history.stats.licence_non_us:
+        if key == "ghcnh" and history.stats.licence_non_us and not history.stats.licence_switched:
             kwargs["cc_by_providers"] = [
                 (p.code, p.name) for p in load_restrictions().cc_by_providers
             ]
@@ -600,22 +600,28 @@ def build_report(
 def licensing_section(history: History) -> rm.LicensingSection | None:
     """The report's data-licensing section (T32); ``None`` when no licence rule had an effect.
 
-    Present for a non-US station (the CC BY providers are named) and whenever values were
-    replaced, including source 357 on a US station. Counts are for the whole history years.
+    Present when the station was switched to reanalysis for licensing, when source 357 values
+    were dropped, and for a non-US station that stayed in station mode (the CC BY providers are
+    named). Counts are LST hours of the delivered period, once per hour and variable.
     """
     stats = history.stats
-    if not stats.licence_non_us and not stats.licence_replaced:
+    uses_ghcnh = stats.licence_non_us and not stats.licence_switched
+    if not (stats.licence_switched or stats.licence_excluded or uses_ghcnh):
         return None
     providers = (
         [rm.CcByProviderInfo(code=p.code, name=p.name) for p in load_restrictions().cc_by_providers]
-        if stats.licence_non_us
+        if uses_ghcnh
         else []
     )
     return rm.LicensingSection(
         non_us_rule=stats.licence_non_us,
-        replaced=[
-            rm.LicenceReplacedStat(variable=var, restricted=r.restricted, excluded=r.excluded)
-            for var, r in sorted(stats.licence_replaced.items())
+        switched_to_reanalysis=stats.licence_switched,
+        restricted=[
+            rm.LicenceCount(variable=k, hours=n)
+            for k, n in sorted(stats.licence_restricted.items())
+        ],
+        excluded_357=[
+            rm.LicenceCount(variable=k, hours=n) for k, n in sorted(stats.licence_excluded.items())
         ],
         cc_by_providers=providers,
     )

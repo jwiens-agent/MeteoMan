@@ -1,43 +1,43 @@
-# T32 — Enforce the licensing decision (owner guide)
+# T32 — Enforce the licensing decision (owner guide, round 1)
 
 ## What changed and why
-You decided on 2026-12-09 (DATA_LICENSING §8) to use option 1(b). This card makes the program follow it.
+You decided on 2026-12-09 (DATA_LICENSING §8 row 1) to use option (b), and on 2026-12-10 that (b) means a **whole-station switch** (§6.2). Round 0 had built a per-value filter, which gave files that mixed sources. Round 1 replaces it.
 
 - **US station:** used exactly as before.
-- **Non-US station:** a value is kept only if its GHCNh source code is open-access or CC BY. Any other value is dropped and filled from ERA5, the same way a gap is.
-- **Source 357** (CC-BY-NC, University of Bern) is dropped everywhere, US stations included.
-- The code lists are in `src/meteoman/data/restrictions.toml`, with the DATA_LICENSING section for each list. If NCEI's written reply relaxes a rule, edit the TOML. No code change is needed.
-- The filter works on each value's own `<var>_source_code` column, not on a mark on the station.
+- **Non-US station, every value in the delivered period has an open-access or CC BY code:** station mode, as before. The CC BY providers are named with the licence name, its URI and a statement that the data were modified (CC BY 4.0 §3(a)).
+- **Non-US station, at least one value in the delivered period has any other code (restricted, unknown, or no code):** the whole run switches to reanalysis mode (ERA5 and NASA POWER). This is the same path as choosing reanalysis at the station's coordinates. No station value is used, so no file mixes the two. The report says so: warning `LICENCE_SWITCHED_TO_REANALYSIS`, a "Data licensing" section, and the hours per variable that caused the switch.
+- **No ERA5 key:** the usual "ERA5 needs Copernicus CDS credentials" error, with a licensing reason added at the front.
+- **Source 357** (CC-BY-NC) is not used anywhere. At a US station the value is dropped and handled as a gap (interpolated, or filled from ERA5), and the run stays in station mode (warning `LICENCE_SOURCE_357_DROPPED`).
+- A variable with values but no `<var>_source_code` column counts as unknown, which is restricted.
+- US territories (RQ, GQ, VQ) stay non-US via `us_station_prefixes` in the TOML, until NCEI replies.
+- Only the delivered period is checked, in local standard time, once per hour and variable. A restricted value in the margin year or outside the requested days does not trigger a switch. The values are still removed from the history so they cannot reach the ground-temperature calculation.
+- Rules are in `src/meteoman/data/restrictions.toml`; edit it if NCEI relaxes a rule.
+
+**Effect to expect:** before 2026 most non-US station-years carry Res. 40 codes (220–223), so most non-US station runs for those years will now switch to reanalysis.
 
 ## What a user sees
-**US station (e.g. Chicago O'Hare, USW00094846).** Nothing new. The station list has no licensing hint and the report has no licensing section. The one exception is source 357: if any value comes from it, that value is replaced, and a "Data licensing" section and a warning appear.
-
-**Non-US station (e.g. Adelaide, Madrid).**
-- The station list says "(partly reanalysis: licensing)". After you pick the station, a notice explains that only open-access and CC BY observations are used and the rest comes from ERA5.
-- The report has a "Data licensing" section with the number of replaced values per variable. Those values are counted as "restricted" or as "source 357".
-- The warning `LICENCE_VALUES_REPLACED` appears.
-- The seven CC BY providers (88, 158, 253, 272, 297, 331, 332) are named in the report, the EPW COMMENTS and the UI.
-
-If a non-US station has restricted values and there is no `CDSAPI_KEY`, the existing T18 rules apply: a long gap in a core variable stops the job with the usual "reanalysis key missing" error. Short gaps are interpolated. I added no new failure mode.
+- Non-US station in the list: "(may switch to reanalysis: licensing)". After picking it, a notice explains the rule and names the seven CC BY providers (88, 158, 253, 272, 297, 331, 332).
+- Report: for a switched run, "Data licensing" says the station was switched to reanalysis because of licensing, with the hours per variable. The report mode is `reanalysis` and no GHCNh source is listed. For a non-US run that kept station mode, it says so and lists the CC BY notices.
 
 ## Manual checks
-1. Run `uv run pytest tests/unit/stations/test_restrictions.py -q`. Expected: all pass.
-2. Start the app with the fake sources and open the station search. Expected: a Spain/Australia station shows "(partly reanalysis: licensing)" and a US station doesn't.
-3. Run an AMY job for a non-US fake station. Expected: the report shows a "Data licensing" section, the warning appears, and the EPW header COMMENTS names the CC BY providers.
-4. Open `restrictions.toml`, add a code from `restricted` to `open_access`, and run the job again. Expected: fewer replaced values, with no code change.
+1. `uv run pytest tests/unit/stations/test_restrictions.py -q` → 36 passed.
+2. Start the app with fake sources, search "Adelaide". Expected: the "(may switch to reanalysis: licensing)" tag; after picking it, the notice with the provider names. A Chicago station shows neither.
+3. Run an AMY for Chicago. Expected: no licensing section.
+4. In `tests/unit/stations/test_restrictions.py`, `test_february_amy_counts_only_the_delivered_period_once_per_hour` shows the switched report: mode `reanalysis`, 672 hours for `dry_bulb_c` (28 days × 24) and no more.
+5. Edit `restrictions.toml`, move code 220 into `open_access`: the same run stays in station mode (test `test_toml_edit_changes_behaviour_without_code`).
 
 ## Files to read, in order
-1. `src/meteoman/data/restrictions.toml` – the rules and the code lists.
-2. `src/meteoman/stations/restrictions.py` – loads the rules and filters the values.
-3. `src/meteoman/pipeline/history.py` – the single call that applies the filter, before the gap-filling.
-4. `src/meteoman/report/{model,codes,attribution,build,markdown}.py` and `products/common.py` – the report section, the warning and the CC BY attribution.
-5. `src/meteoman/api/{app,schemas}.py` – the `licence_hint` on stations.
+1. `src/meteoman/stations/restrictions.py` – `check_period` (the licence check) and `remove_restricted`.
+2. `src/meteoman/pipeline/history.py` – check first, then `_switch_to_reanalysis`; the module docstring has the order.
+3. `src/meteoman/products/{amy,tmy,ddy}.py` – take the mode from the history, so the report shows `reanalysis`.
+4. `src/meteoman/report/{model,codes,attribution,markdown}.py`, `products/common.py` – section, warnings, CC BY notices.
+5. `src/meteoman/api/{app,schemas}.py` – `licence_hint`, and the CC BY provider list in `/api/config`.
 6. `frontend/src/features/{location,job}/` – the notice and the report section.
 7. `tests/unit/stations/test_restrictions.py` – the tests.
 
 ## Known limits
-- A US station is recognised by its station-ID prefix (`us_station_prefixes` in the TOML). I did not check unusual IDs.
-- A code that is in no list, or a value with no code, is treated as restricted at a non-US station (`unknown_code = "restricted"`).
-- `licence_hint` is only a hint: it is set for every non-US station, even one whose values are all open-access.
-- The Playwright e2e suite was not touched (T30 owns it).
-- The wheel-packaging check of `restrictions.toml` was not tested; `pyproject.toml` is off limits to this card.
+- The check looks at each variable's own code column. A single restricted wind value in the period switches the run.
+- A US station is recognised by its ID prefix only.
+- `licence_hint` is a hint for every non-US station, even one whose values are all open-access.
+- Round 0's tester file `tests/unit/test_restrictions_tester.py` tested the removed per-value behaviour and is deleted; the tester writes the new cases.
+- `frontend/e2e` was not changed. The wheel packaging of `restrictions.toml` was not tested (`pyproject.toml` is off limits).

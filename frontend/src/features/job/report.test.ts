@@ -6,13 +6,17 @@ describe("parseReport licensing (T32)", () => {
     const r = parseReport({
       licensing: {
         non_us_rule: true,
-        replaced: [{ variable: "dry_bulb_c", restricted: 12, excluded: 3 }],
+        switched_to_reanalysis: true,
+        restricted: [{ variable: "dry_bulb_c", hours: 12 }, 5],
+        excluded_357: [{ variable: "wind_speed_ms", hours: 3 }],
         cc_by_providers: [{ code: 158, name: "Met Éireann" }, "junk"],
       },
     });
     expect(r?.licensing).toEqual({
       nonUsRule: true,
-      replaced: [{ variable: "dry_bulb_c", restricted: 12, excluded: 3 }],
+      switchedToReanalysis: true,
+      restricted: [{ variable: "dry_bulb_c", hours: 12 }],
+      excluded357: [{ variable: "wind_speed_ms", hours: 3 }],
       ccByProviders: [{ code: 158, name: "Met Éireann" }],
     });
   });

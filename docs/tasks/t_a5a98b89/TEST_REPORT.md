@@ -80,4 +80,4 @@ Uncovered: none.
 
 ## 5. Exact-head CI
 
-See the final section added after the push.
+Round 0 head da7eab8: CI `ci` run 48570667874 passed. Round 1 changes the design; its exact-head CI is recorded in the Round 1 section.

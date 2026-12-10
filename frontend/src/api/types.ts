@@ -187,8 +187,20 @@ export interface components {
              */
             file: string;
         };
+        /** CcByProviderOut */
+        CcByProviderOut: {
+            /** Code */
+            code: number;
+            /** Name */
+            name: string;
+        };
         /** ConfigOut */
         ConfigOut: {
+            /**
+             * Cc By Providers
+             * @default []
+             */
+            cc_by_providers: components["schemas"]["CcByProviderOut"][];
             /** Cds Configured */
             cds_configured: boolean;
             defaults: components["schemas"]["DefaultsOut"];

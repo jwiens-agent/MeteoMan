@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections import defaultdict
 
+from meteoman.report.attribution import cc_by_provider_notice
 from meteoman.report.codes import human_message
 from meteoman.report.model import Report
 
@@ -165,22 +166,32 @@ def render_markdown(report: Report) -> str:
     if r.licensing:
         lic = r.licensing
         out += ["", "## Data licensing", ""]
-        if lic.non_us_rule:
+        if lic.switched_to_reanalysis:
             out.append(
-                "This station is outside the US. Only observation values from open-access or "
-                "CC BY GHCNh sources were used; every other value was replaced from ERA5."
+                "This station is outside the US. In the delivered period its GHCNh observations "
+                "include values from sources whose licence does not allow use here (not "
+                "open-access or CC BY). The whole run was therefore switched to reanalysis mode "
+                "(ERA5 and NASA POWER), as if reanalysis had been chosen at the station's "
+                "coordinates. No station observation was used, so the file mixes no sources."
             )
-        if lic.replaced:
-            out += ["", "Observation values replaced because of licensing:", ""]
+            out += ["", "Hours of the delivered period with such values, per variable:", ""]
             out += _table(
-                ["Variable", "Restricted source", "Source 357 (CC-BY-NC)"],
-                [[x.variable, str(x.restricted), str(x.excluded)] for x in lic.replaced],
+                ["Variable", "Hours"], [[x.variable, str(x.hours)] for x in lic.restricted]
             )
-        else:
-            out += ["", "No observation values had to be replaced."]
+        elif lic.non_us_rule:
+            out.append(
+                "This station is outside the US. Every observation value in the delivered "
+                "period comes from an open-access or CC BY GHCNh source, so station mode was "
+                "kept."
+            )
+        if lic.excluded_357:
+            out += ["", "Values from source 357 (CC BY-NC, not allowed) were not used:", ""]
+            out += _table(
+                ["Variable", "Hours"], [[x.variable, str(x.hours)] for x in lic.excluded_357]
+            )
         if lic.cc_by_providers:
             out += ["", "CC BY providers (attribution required):", ""]
-            out += [f"- {p.name} (GHCNh source code {p.code})" for p in lic.cc_by_providers]
+            out += [f"- {cc_by_provider_notice(p.code, p.name)}" for p in lic.cc_by_providers]
 
     out += ["", "## Output files", ""]
     if r.outputs:

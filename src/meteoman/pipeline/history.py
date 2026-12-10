@@ -5,8 +5,11 @@ plus :class:`HistoryStats`. Products (AMY, TMY, DDY) consume it.
 
 Order of work in station mode, and where the pipeline may stop (D11):
 
-1. fetch the station years (GHCNh, ``keyed_by="valid_time"``, margin 0.5 h; D10a), drop the
-   ``*_source_code`` columns and regularise onto the LST grid;
+1. fetch the station years (GHCNh, ``keyed_by="valid_time"``, margin 0.5 h; D10a). Licence
+   check first (T32): a non-US station with a value from a restricted source in the delivered
+   period is switched to reanalysis mode (the run continues as the reanalysis path below, with
+   a warning naming the reason; no partial files). Otherwise source 357 is removed, the
+   ``*_source_code`` columns are dropped and the reports are regularised onto the LST grid;
 2. decide whether ERA5 is needed. It is *mandatory* for a gap longer than ``short_gap_hours`` in
    a core variable or a solar year POWER does not cover: without the CDS key
    :class:`~meteoman.sources.era5.CredentialsMissing` is raised here, before any other source is
@@ -34,6 +37,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Literal
 
 import numpy as np
@@ -52,7 +56,7 @@ from meteoman.sources import ghcnh as ghcnh_mod
 from meteoman.sources.base import SourceAdapter, SourceData
 from meteoman.sources.era5 import CredentialsMissing
 from meteoman.sources.registry import SourceRegistry
-from meteoman.stations.restrictions import Replaced, apply_restrictions
+from meteoman.stations.restrictions import PeriodCheck, check_period, remove_restricted
 
 log = logging.getLogger(__name__)
 
@@ -73,7 +77,8 @@ Mode = Literal["station", "reanalysis"]
 SOLAR_FALLBACK = "SOLAR_FALLBACK_ERA5"
 REANALYSIS_SMOOTHS = "REANALYSIS_SMOOTHS_EXTREMES"
 GAPS_UNFILLED = "GAPS_UNFILLED"
-LICENCE_REPLACED = "LICENCE_VALUES_REPLACED"
+LICENCE_SWITCHED = "LICENCE_SWITCHED_TO_REANALYSIS"
+LICENCE_357 = "LICENCE_SOURCE_357_DROPPED"
 
 _SOLAR = (v.GHI, v.DNI, v.DHI)
 _GHCNH_MARGIN_H = 0.5
@@ -135,10 +140,14 @@ class HistoryStats:
     solar_by_year: dict[int, str] = field(default_factory=dict)  # UTC year -> source name
     regularise: dict[str, int] = field(default_factory=dict)
     warnings: list[HistoryWarning] = field(default_factory=list)
-    # T32: observation values removed because of licensing, per variable (station mode only),
-    # and whether the non-US rule was in force for the station.
-    licence_replaced: dict[str, Replaced] = field(default_factory=dict)
+    # T32: the licence check of the delivered period (LST hours per variable, once per hour).
+    # ``licence_switched``: the station run was changed to reanalysis mode for licensing, and
+    # ``licence_restricted`` holds the hours that caused it; ``licence_excluded`` holds the
+    # source-357 hours dropped at a station that stayed in station mode.
     licence_non_us: bool = False
+    licence_switched: bool = False
+    licence_restricted: dict[str, int] = field(default_factory=dict)
+    licence_excluded: dict[str, int] = field(default_factory=dict)
 
     def warning_codes(self) -> list[str]:
         return [w.code for w in self.warnings]
@@ -187,8 +196,15 @@ def build_history(
     registry: SourceRegistry,
     options: ProcessingOptions | None = None,
     progress: ProgressFn | None = None,
+    period: tuple[date, date] | None = None,
 ) -> History:
-    """Build the hourly history of ``site`` for the LST ``years`` (see the module docstring)."""
+    """Build the hourly history of ``site`` for the LST ``years`` (see the module docstring).
+
+    ``period`` (LST first and last day, inclusive) is the part of ``years`` that will be
+    delivered; the licence check of station mode looks only at it (default: all of ``years``).
+    A non-US station with a restricted value in it is switched to reanalysis mode:
+    ``History.stats.mode`` then says ``reanalysis``.
+    """
     if mode not in ("station", "reanalysis"):
         raise ValueError(f"mode must be 'station' or 'reanalysis', got {mode!r}")
     if len(years) == 0 or years.step != 1:
@@ -196,7 +212,7 @@ def build_history(
     opts = options or ProcessingOptions()
     prog = _Progress(progress)
     prog("fetch", 0.0)
-    run = _Run(site, years, mode, registry, opts, prog)
+    run = _Run(site, years, mode, registry, opts, prog, period)
     return run.execute()
 
 
@@ -209,7 +225,9 @@ class _Run:
         registry: SourceRegistry,
         opts: ProcessingOptions,
         prog: _Progress,
+        period: tuple[date, date] | None = None,
     ) -> None:
+        self.period = period
         self.site = site
         self.years = years
         self.mode = mode
@@ -222,8 +240,8 @@ class _Run:
         self.warnings: list[HistoryWarning] = []
         self._era5: pd.DataFrame | None = None
         self._solar_by_year: dict[int, str] = {}
-        self._licence_replaced: dict[str, Replaced] = {}
-        self._licence_non_us = False
+        self._licence = PeriodCheck(non_us=False)
+        self._licence_switched = False
 
     # ------------------------------------------------------------------ helpers
     def _use(self, adapter: SourceAdapter, role: str) -> SourceUse:
@@ -318,7 +336,12 @@ class _Run:
         site, prog = self.site, self.prog
         reg_stats: dict[str, int] = {}
         if self.mode == "station":
-            data = self._station_base(reg_stats)
+            reports = self._station_reports()
+            self._licence = check_period(reports, self.grid, self._period_mask(), site.station_id)
+            if self._licence.needs_reanalysis:
+                data = self._switch_to_reanalysis()
+            else:
+                data = self._station_base(reports, reg_stats)
         else:
             data = self._reanalysis_base()
         data = self._add_solar(data)
@@ -391,32 +414,45 @@ class _Run:
             solar_by_year=self._solar_by_year,
             regularise=reg_stats,
             warnings=self.warnings,
-            licence_replaced=dict(self._licence_replaced),
-            licence_non_us=self._licence_non_us,
+            licence_non_us=self._licence.non_us,
+            licence_switched=self._licence_switched,
+            licence_restricted=dict(self._licence.restricted),
+            licence_excluded=dict(self._licence.excluded),
         )
         prog("derive", 1.0)
         return History(site=site, data=data, stats=stats)
 
-    def _station_base(self, reg_stats: dict[str, int]) -> HourlyData:
+    def _period_mask(self) -> np.ndarray | None:
+        """Bool per grid hour: the hour belongs to the delivered period (LST days)."""
+        if self.period is None:
+            return None
+        year, month, day, _ = timegrid.epw_fields(self.grid, self.tz)
+        ymd = year * 10000 + month * 100 + day
+        first, last = (d.year * 10000 + d.month * 100 + d.day for d in self.period)
+        return (ymd >= first) & (ymd <= last)
+
+    def _station_reports(self) -> pd.DataFrame:
+        """The raw GHCNh reports of the fetched UTC years, with their source-code columns."""
         adapter = self.registry.station
         wanted = timegrid.utc_years_needed(
             self.years, self.tz, keyed_by="valid_time", margin_h=_GHCNH_MARGIN_H
         )
         datas, _ = self._fetch_years(adapter, "station", wanted, adapter.variables, _P_STATION)
-        self.prog("regularise", _P_REGULARISE[0])
         frames = [d.frame for d in datas]
-        reports = (
+        return (
             pd.concat(frames, ignore_index=True)
             if frames
             else ghcnh_mod.empty_frame(adapter.variables)
         )
+
+    def _station_base(self, reports: pd.DataFrame, reg_stats: dict[str, int]) -> HourlyData:
+        adapter = self.registry.station
+        self.prog("regularise", _P_REGULARISE[0])
         code_cols = [c for c in reports.columns if c.endswith(ghcnh_mod.SOURCE_CODE_SUFFIX)]
-        # T32: licence filter on the per-value source codes, then the codes are dropped
-        filtered = apply_restrictions(reports, self.site.station_id)
-        self._licence_non_us = filtered.non_us
-        self._licence_replaced = filtered.replaced
-        self._warn_licence(filtered.replaced)
-        reports = filtered.reports.drop(columns=code_cols)
+        # T32: nothing restricted in the delivered period. Source 357 (and restricted values
+        # outside the period) are removed; the codes are then dropped.
+        self._warn_357(self._licence)
+        reports = remove_restricted(reports, self.site.station_id).drop(columns=code_cols)
         reg = regularise(reports, self.grid, source=adapter.name)
         reg_stats["duplicates_dropped"] = int(reg.duplicates_dropped)
         reg_stats["multi_report_hours"] = int(reg.multi_report_hours)
@@ -427,15 +463,35 @@ class _Run:
             self.registry.require_reanalysis()
         return data
 
-    def _warn_licence(self, replaced: dict[str, Replaced]) -> None:
-        """One ``LICENCE_VALUES_REPLACED`` warning naming the variables and the counts (T32)."""
-        if not replaced:
+    def _switch_to_reanalysis(self) -> HourlyData:
+        """Licensing: the whole station run becomes a reanalysis run (no partial files, T32)."""
+        counts = ", ".join(f"{var} {n}" for var, n in sorted(self._licence.restricted.items()))
+        station = self.site.station_id or self.site.name
+        reason = (
+            f"Station {station} was switched to reanalysis mode (ERA5 and NASA POWER) because of "
+            f"data licensing: in the delivered period it has observation values from GHCNh "
+            f"sources whose licence does not allow use here. Hours per variable: {counts}. "
+            "No observation of the station was used."
+        )
+        self.mode = "reanalysis"
+        self._licence_switched = True
+        # the station's observations were fetched but not used: no GHCNh source entry
+        self.uses.pop(f"{self.registry.station.name}:station", None)
+        try:
+            self.registry.require_reanalysis()
+        except CredentialsMissing as exc:
+            raise CredentialsMissing(reason) from exc
+        self._warn(LICENCE_SWITCHED, reason)
+        return self._reanalysis_base()
+
+    def _warn_357(self, check: PeriodCheck) -> None:
+        if not check.excluded:
             return
-        parts = [f"{var} {r.total}" for var, r in sorted(replaced.items())]
+        counts = ", ".join(f"{var} {n}" for var, n in sorted(check.excluded.items()))
         self._warn(
-            LICENCE_REPLACED,
-            "Observation values replaced because of data licensing (the gaps are filled from "
-            "reanalysis): " + ", ".join(parts) + ".",
+            LICENCE_357,
+            "Observation values from GHCNh source 357 (CC BY-NC, not allowed) were not used and "
+            f"were handled as gaps under the normal gap rules. Hours per variable: {counts}.",
         )
 
     def _reanalysis_base(self) -> HourlyData:

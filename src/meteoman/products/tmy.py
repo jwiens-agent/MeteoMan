@@ -161,6 +161,7 @@ def run_tmy(
     history = build_history(
         site, years, mode, registry, options, lambda stage, fr: prog(stage, 0.8 * fr)
     )
+    mode = history.stats.mode  # a licensing switch to reanalysis changes it (T32)
     excluded = _excluded(history, mode)
     config = _config(request, frozenset((y, m) for y, m, _ in excluded))
 

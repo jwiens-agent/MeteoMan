@@ -266,6 +266,7 @@ def run_ddy(
     history = build_history(
         site, years, mode, registry, options, lambda stage, fr: prog(stage, 0.85 * fr)
     )
+    mode = history.stats.mode  # a licensing switch to reanalysis changes it (T32)
     prog("design days", 0.88)
     eligibility = OBSERVED_ONLY if mode == "station" else REANALYSIS_ELIGIBILITY
     history = _design_exclusions(history, eligibility, options.max_fill_share)
