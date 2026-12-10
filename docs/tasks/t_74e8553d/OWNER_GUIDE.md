@@ -6,9 +6,9 @@ MeteoMan can now write EnergyPlus design-day files (`.ddy`). `run_ddy` builds th
 statistics, a report (JSON and Markdown) and a zip with all of it. The default is 120 design days:
 12 months x (3 cooling dry-bulb, 3 cooling enthalpy, 2 heating dry-bulb, 2 heating enthalpy).
 
-Very cold sites can have an enthalpy below 0 J/kg, and very hot ones above 130000 J/kg; EnergyPlus rejects both.
-Those days keep their name and are written with a humidity ratio instead, with a comment line giving the
-original enthalpy. The CSV and the report keep the enthalpy h_p, and nothing is ever clamped. If the humidity
+Very cold sites can have a heating enthalpy design day with h_p below 0 J/kg, and very hot ones a cooling day above 130000 J/kg; EnergyPlus rejects an enthalpy outside that range.
+A day is written with a humidity ratio instead (comment line with the original enthalpy) only when the enthalpy actually written is outside the range. For heating enthalpy days that written value is taken at Max DB, so a day with h_p < 0 is often still written as `Enthalpy`. The CSV and the report keep the enthalpy h_p. Two physical bounds apply and are documented in
+`design/days.py`: the cooling DB wet bulb is capped at the dry bulb (T_p), and the heating enthalpy day has W >= 0. Nothing else is clamped. If the humidity
 ratio that encoding needs is outside 0..0.03 (only a very humid summer month, a dew point of about 32 C or
 more), the run fails with a clear error naming the month, kind, percentile, h_p, Max DB, the ratio needed and
 the 0.03 limit, and no .ddy is written. Days are never skipped either: one month with too little data (no

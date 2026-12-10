@@ -103,6 +103,8 @@ def _percentiles(opts: Mapping[str, Any], key: str, default: Sequence[float]) ->
 def _design_options(request: Mapping[str, Any]) -> tuple[tuple[float, ...], ...]:
     """(cooling percentiles, heating percentiles, clearness) from ``request['options']``."""
     opts = request.get("options") or {}
+    if not isinstance(opts, Mapping):
+        raise RequestError(f"request.options must be an object, got {opts!r}")
     cooling = _percentiles(opts, "cooling_percentiles", DEFAULT_COOLING_PERCENTILES)
     heating = _percentiles(opts, "heating_percentiles", DEFAULT_HEATING_PERCENTILES)
     clearness = opts.get("clearness")
@@ -260,7 +262,7 @@ def run_ddy(
         if progress is not None:
             progress(stage, fraction)
 
-    site, tz_from_coords = common.resolve_site(request, registry)
+    site, tz_from_coords = common.resolve_site(request, registry, years)
     history = build_history(
         site, years, mode, registry, options, lambda stage, fr: prog(stage, 0.85 * fr)
     )

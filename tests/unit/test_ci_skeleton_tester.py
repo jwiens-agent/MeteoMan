@@ -104,25 +104,33 @@ def test_ruff_config():
     assert set(ruff["lint"]["select"]) == {"E", "F", "I", "B", "UP"}
 
 
-def test_live_marker_collects_zero_and_exits_zero():
+def _collect(*extra):
+    """Collect only (never executes a test, so no network or EnergyPlus runs)."""
+    return subprocess.run(
+        [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", *extra],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_marked_tests_are_collect_only_and_registered():
+    # --strict-markers proves the marker is registered; exit 5 means nothing collected.
     for marker in ("live", "external", "eplus"):
-        proc = subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "pytest",
-                "-m",
-                marker,
-                "--strict-markers",
-                "-p",
-                "no:cacheprovider",
-            ],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-        )
-        assert proc.returncode == 0, proc.stdout + proc.stderr
-        assert "no tests ran" in proc.stdout or "deselected" in proc.stdout
+        proc = _collect("-m", marker, "--strict-markers")
+        assert proc.returncode in (0, 5), proc.stdout + proc.stderr
+        assert " passed" not in proc.stdout and " failed" not in proc.stdout
+
+
+def test_default_collection_deselects_live_and_external_tests():
+    live = _collect("-m", "live", "--strict-markers").stdout
+    live_ids = [ln for ln in live.splitlines() if "::" in ln]
+    default = _collect()
+    assert default.returncode == 0, default.stdout + default.stderr
+    assert "deselected" in default.stdout
+    default_ids = {ln for ln in default.stdout.splitlines() if "::" in ln}
+    assert live_ids, "expected at least one live test to exist"
+    assert not default_ids.intersection(live_ids)
 
 
 def test_real_gpl_dist_info_makes_script_exit_nonzero(tmp_path):

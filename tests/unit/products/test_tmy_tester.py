@@ -9,12 +9,15 @@ from pathlib import Path
 import pytest
 from support.synth import CHICAGO, make_registry
 
+from meteoman.core import variables as v
 from meteoman.core.config import Settings
 from meteoman.epw import fields as f
 from meteoman.epw.reader import read_epw_file
 from meteoman.products import RequestError
 from meteoman.products.tmy import RequestRejected, run_tmy
 from meteoman.report.model import Report
+from meteoman.sources.fake import FakeReanalysisAdapter, FakeSolarAdapter, FakeStationAdapter
+from meteoman.sources.registry import SourceRegistry
 
 
 def _req(first: int, last: int, **extra) -> dict:
@@ -32,10 +35,10 @@ def _req(first: int, last: int, **extra) -> dict:
     }
 
 
-def _run(tmp: Path, req: dict):
-    (tmp / "jobs").mkdir(exist_ok=True)
+def _run(tmp: Path, req: dict, registry=None):
+    (tmp / "jobs").mkdir(parents=True, exist_ok=True)
     s = Settings(data_dir=tmp, cache_dir=tmp / "cache", jobs_dir=tmp / "jobs")
-    return run_tmy(req, make_registry(), s, out_dir=tmp / "jobs", job_id="tt")
+    return run_tmy(req, registry or make_registry(), s, out_dir=tmp / "jobs", job_id="tt")
 
 
 def _codes(res) -> set[str]:
@@ -93,7 +96,7 @@ def test_report_round_trips_and_request_is_verbatim(tmp_path):
     res = _run(tmp_path, req)
     doc = json.loads(res.report_json.read_text(encoding="utf-8"))
     assert doc["job"]["request"] == req
-    assert Report.model_validate(doc) is not None
+    assert Report.model_validate(doc) == res.report
 
 
 @pytest.mark.parametrize(
@@ -107,3 +110,49 @@ def test_report_round_trips_and_request_is_verbatim(tmp_path):
 def test_bad_requests_are_request_errors(tmp_path, req):
     with pytest.raises(RequestError):
         _run(tmp_path, req)
+
+
+# --- T22 m6: the chosen year's values are spliced, 40/41-year boundary -----------------------
+
+
+class _YearOffsetReanalysis(FakeReanalysisAdapter):
+    """Dry bulb differs by ``STEP`` K per UTC year, so the year of a spliced value shows."""
+
+    STEP = 2.0
+
+    def fetch_year(self, site, year, variables):
+        data = super().fetch_year(site, year, variables)
+        data.frame[v.DRY_BULB] += self.STEP * (year - 2015)
+        return data
+
+
+def test_each_month_is_spliced_from_the_chosen_year(tmp_path):
+    adapter = _YearOffsetReanalysis()
+    registry = SourceRegistry.fakes(
+        station=FakeStationAdapter(), reanalysis=adapter, solar=FakeSolarAdapter()
+    )
+    res = _run(tmp_path, _req(2015, 2024), registry=registry)
+    epw = read_epw_file(res.files[0])
+    chosen = {t.month: t.source_year for t in res.report.tmy.months}
+    assert len(set(chosen.values())) > 1  # otherwise a wrong-year splice could go unnoticed
+    for m, y in chosen.items():
+        # day 15 around noon (LST = UTC-6, hour label +-1): far from the smoothed boundaries
+        sel = (epw.data[f.MONTH] == m) & (epw.data[f.DAY] == 15) & (epw.data[f.HOUR] == 12)
+        got = float(epw.data.loc[sel, v.DRY_BULB].iloc[0])
+        frame = adapter.fetch_year(CHICAGO, y, frozenset()).frame
+        near = frame[(frame.index.month == m) & (frame.index.day == 15)]
+        near = near[near.index.hour.isin([17, 18, 19])][v.DRY_BULB]
+        hit = (near - got).abs().idxmin()
+        assert abs(near[hit] - got) < 0.06, (m, y, got, near.tolist())
+        # ... and at that same hour no other candidate year has this value
+        for other in set(chosen.values()) - {y}:
+            fr = adapter.fetch_year(CHICAGO, other, frozenset()).frame
+            at = fr[(fr.index.month == m) & (fr.index.day == 15) & (fr.index.hour == hit.hour)]
+            assert abs(at[v.DRY_BULB].iloc[0] - got) > 0.06
+
+
+def test_forty_one_years_are_rejected(tmp_path):
+    with pytest.raises(RequestError, match="at most 40"):
+        _run(tmp_path, _req(1980, 2020))
+    with pytest.raises(RequestError, match="at most 40"):
+        _run(tmp_path, _req(1980, 2030))

@@ -51,7 +51,10 @@ FEW_YEARS_LIMIT = 10  # fewer usable years: warning FEW_YEARS (spec T1)
 MAX_YEARS = 40  # PLAN T26: TMY requests cover at most 40 calendar years
 METHOD = "TMY3 (Wilcox & Marion 2008, NREL/TP-581-43156): Finkelstein-Schafer, persistence"
 _MAX_LISTED = 12
-HOLD_NOTE = "nearest value held at the Dec→Jan boundary (adjacent year outside the range)"
+HOLD_NOTE = (
+    "nearest value held at a month boundary where a neighbouring hour was unavailable "
+    "(range edge or missing data)"
+)
 
 
 class RequestRejected(RequestError):
@@ -63,9 +66,10 @@ def _years(request: Mapping[str, Any]) -> tuple[int, int]:
     if not isinstance(period, Mapping):
         raise RequestError("request.period is missing")
     try:
-        start, end = int(period["start_year"]), int(period["end_year"])
-    except (KeyError, TypeError, ValueError):
-        raise RequestError("period needs integer start_year and end_year") from None
+        start = common.whole_number(period.get("start_year"), "period.start_year")
+        end = common.whole_number(period.get("end_year"), "period.end_year")
+    except RequestError as exc:
+        raise RequestError(f"{exc}; period needs integer start_year and end_year") from None
     if end < start:
         raise RequestError(f"period end_year {end} is before start_year {start}")
     if end - start + 1 > MAX_YEARS:
@@ -82,6 +86,8 @@ def _years(request: Mapping[str, Any]) -> tuple[int, int]:
 def _config(request: Mapping[str, Any], excluded: frozenset[tuple[int, int]]) -> TmyConfig:
     opts = request.get("options") or {}
     weights = opts.get("tmy_weights")
+    if weights is not None and not isinstance(weights, Mapping):
+        raise RequestError(f"options.tmy_weights must be an object, got {weights!r}")
     try:
         if weights is None:
             return TmyConfig(excluded_months=excluded)
@@ -150,8 +156,8 @@ def run_tmy(
         if progress is not None:
             progress(stage, fraction)
 
-    site, tz_from_coords = common.resolve_site(request, registry)
     years = range(start, end + 1)
+    site, tz_from_coords = common.resolve_site(request, registry, years)
     history = build_history(
         site, years, mode, registry, options, lambda stage, fr: prog(stage, 0.8 * fr)
     )
@@ -164,8 +170,7 @@ def run_tmy(
     daily = daily_indices(history.data.values, tz)
     candidates = candidate_years(daily, config)
     # usable years = the fewest candidate years over the 12 calendar months
-    thinnest = min(candidates.values(), key=len)
-    usable = thinnest
+    usable = min(candidates.values(), key=len)
     if len(usable) < MIN_YEARS:
         raise RequestRejected(
             f"Only {len(usable)} usable year(s) in {start}-{end}; a typical year needs at least "
@@ -210,7 +215,7 @@ def run_tmy(
         site, hourly, comments, data_periods=[period], leap=False, ground_temperatures=ground
     )
     epw.data[f.YEAR] = asm.source_year
-    path = out / common.epw_name(site, f"{start}-{end}", "TMY")  # type: ignore[arg-type]
+    path = out / common.epw_name(site, f"{start}-{end}", "TMY")
     write_epw(epw, path)
     back = read_epw_file(path)  # the written file must pass the reader's validation
     if len(back.data) != 8760:
@@ -240,10 +245,11 @@ def run_tmy(
             )
         )
     if few:
+        years_txt = [str(y) for y in usable]
         warnings.append(
             rm.ReportWarning(
                 code="FEW_YEARS",
-                message=f"Only {len(usable)} usable year(s) ({usable[0]}-{usable[-1]}); "
+                message=f"Only {len(usable)} usable year(s) ({_list_text(years_txt)}); "
                 f"fewer than {FEW_YEARS_LIMIT}.",
             )
         )

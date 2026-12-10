@@ -56,3 +56,16 @@ def test_hold_note_appears_exactly_when_jan_or_dec_comes_from_the_range_edge(tmp
     c2 = read_epw_file(res.files[0]).header.comments_2
     assert (HOLD_NOTE in c2) == at_edge
     assert (HOLD_NOTE in res.report.tmy.smoothing) == at_edge
+
+
+def test_feb_29_of_a_leap_source_year_is_not_counted_in_the_fill_totals(tmp_path):
+    """T22 m4: pins the Feb 29 removal in ``_select_slice`` (the report counts delivered rows)."""
+    leap = (2016, 2020, 2024)
+    gaps = [(f"{y}-02-29 07:00", f"{y}-03-01 04:00") for y in leap]  # LST day, UTC-6
+    # Feb of the other years is unusable, so Feb must come from one of the leap years
+    gaps += [(f"{y}-02-01", f"{y}-02-28") for y in range(2016, 2025) if y not in leap]
+    res = _run(tmp_path, _station_request(2016, 2024), make_registry(gaps=gaps))
+    chosen = {t.month: t.source_year for t in res.report.tmy.months}
+    assert chosen[2] in leap
+    feb = [s for s in res.report.fill if s.month == 2]
+    assert sum(s.interpolated + s.filled_reanalysis for s in feb) == 0

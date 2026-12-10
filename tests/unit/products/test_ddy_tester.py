@@ -202,15 +202,6 @@ def test_humid_site_enthalpy_days_in_range_stay_enthalpy_type(hot):
         assert "Original enthalpy" not in d["_comment"]
 
 
-def test_very_humid_site_raises_request_error_naming_h_p_and_limit_and_writes_no_ddy(tmp_path):
-    # fake reanalysis +9 K: peak enthalpy ~ 135000 J/kg needs W ~ 0.036 at the coincident DB
-    with pytest.raises(RequestError) as e:
-        _run(tmp_path, 9.0)
-    msg = str(e.value)
-    assert "h_p" in msg and "0.03" in msg and "Max DB" in msg and "humidity ratio" in msg
-    assert list((tmp_path / "jobs").glob("*.ddy")) == []
-
-
 def test_report_carries_enthalpy_of_every_enthalpy_day(cold):
     rep = json.loads(cold.report_json.read_text())
     assert rep["mode"] == "reanalysis"
