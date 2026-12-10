@@ -193,7 +193,7 @@ def test_psychrometric_columns_are_rederived_on_smoothed_rows():
     assert a.hourly.values[v.WET_BULB].iloc[15 * 24] == 0.0
 
 
-def test_missing_neighbour_hours_are_left_unsmoothed_not_an_error():
+def test_missing_neighbour_hours_hold_the_nearest_spliced_value():
     # the earliest year is chosen for Jan, so there is no Dec of the year before it for B
     data = _history(_basic)
     chosen = dict.fromkeys(range(1, 13), 2019)
@@ -201,13 +201,56 @@ def test_missing_neighbour_hours_are_left_unsmoothed_not_an_error():
     a = assemble(data, TZ, chosen)
     assert len(a.hourly.values) == 8760
     start = a.hourly.values[v.DRY_BULB].to_numpy()
-    # last 6 h of Dec: B = Dec 2017 (absent) so they keep the spliced value
-    assert (start[-6:] == 10.0 + 1).all()
-    # Dec -> Jan: first 6 Jan hours have A = Jan 2020 (present) and B = spliced value
-    assert (start[:6] != 10.0).all()
+    # last 6 h of Dec (11 C): B is held at the first Jan hour (10 C) so they are blended
+    w = (np.arange(6) + 1) / 13
+    assert np.allclose(start[-6:], 11.0 * (1 - w) + 10.0 * w)
+    # first 6 Jan hours: A = Jan 2020 (12 C) continues Dec 2019, B = spliced value (10 C)
+    w = (np.arange(6, 12) + 1) / 13
+    assert np.allclose(start[:6], 12.0 * (1 - w) + 10.0 * w)
+    assert a.hold_used
 
 
-def test_nan_neighbours_leave_the_value_as_spliced():
+def test_hold_is_not_used_when_every_neighbour_is_available():
+    chosen = dict.fromkeys(range(1, 13), 2019)
+    assert not assemble(_history(_basic), TZ, chosen).hold_used
+
+
+def test_first_year_january_and_last_year_december_are_fully_smoothed():
+    # Jan from the first year, Dec from the last: both continuations of the Dec->Jan boundary
+    # are outside the history. Distinct values per year; a 6 K step from Dec to Jan.
+    def per_year(y):
+        return {**_basic(y), v.DRY_BULB: 20.0 if y == 2022 else 14.0}
+
+    data = _history(per_year)
+    chosen = dict.fromkeys(range(1, 13), 2020)
+    chosen[1], chosen[12] = 2018, 2022
+    a = assemble(data, TZ, chosen)
+    db = a.hourly.values[v.DRY_BULB].to_numpy()
+    window = np.concatenate([db[-6:], db[:6]])  # Dec hours 19-24, then Jan hours 1-6
+    assert a.smoothed[-6:].all() and a.smoothed[:6].all()  # all 12 hours smoothed
+    assert (np.diff(window) < 0).all()  # monotone from 20 C down to 14 C
+    assert np.diff(window).max() <= 0 and np.abs(np.diff(window)).max() <= 6 / 13 + 1e-9
+    assert (window > 14.0).all() and (window < 20.0).all()
+    assert a.hold_used
+
+
+def test_nan_continuation_holds_the_nearest_spliced_value():
+    data = _history(_basic)
+    year, month, day, hour = epw_fields(data.values.index, TZ)
+    # Jan 2019 (10 + 1 = 11 C) continued by Feb 2019's first hours, which are missing
+    miss = (year == 2019) & (month == 2) & (day == 1) & (hour <= 6)
+    data.values.loc[miss, v.DRY_BULB] = np.nan
+    chosen = dict.fromkeys(range(1, 13), 2019)
+    chosen[2] = 2021  # Feb is 13 C, Jan is 11 C
+    a = assemble(data, TZ, chosen)
+    db = a.hourly.values[v.DRY_BULB].to_numpy()
+    b = 31 * 24
+    w = (np.arange(6, 12) + 1) / 13
+    assert np.allclose(db[b : b + 6], 11.0 * (1 - w) + 13.0 * w)  # A held at 11 C
+    assert np.isfinite(db).all() and a.hold_used
+
+
+def test_whole_month_of_nan_source_values_is_never_invented():
     data = _history(_basic)
     year, month, _day, _h = epw_fields(data.values.index, TZ)
     data.values.loc[(year == 2021) & (month == 2), v.DRY_BULB] = np.nan
@@ -215,8 +258,9 @@ def test_nan_neighbours_leave_the_value_as_spliced():
     chosen[2] = 2021
     a = assemble(data, TZ, chosen)
     db = a.hourly.values[v.DRY_BULB]
-    assert db.isna().sum() == 28 * 24  # a NaN source value is never invented
-    assert db.iloc[31 * 24 - 6 : 31 * 24].notna().all()  # the hours before it are still blended
+    # the held value is itself missing, so the hours of Feb stay as spliced (NaN); the hours
+    # before it blend the Jan source with a held (NaN) B and so stay as spliced too
+    assert db.isna().sum() == 28 * 24
     assert len(a.hourly.values) == 8760
 
 

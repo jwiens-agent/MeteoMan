@@ -36,7 +36,7 @@ from meteoman.timegrid import epw_fields
 from meteoman.tmy.assemble import SMOOTH_HALF_WIDTH_H, TEMPLATE_YEAR, assemble
 from meteoman.tmy.fs import daily_indices
 from meteoman.tmy.method import InsufficientHistory, InvalidTmyConfig, TmyConfig
-from meteoman.tmy.tmy3 import Tmy3Method, TmySelection
+from meteoman.tmy.tmy3 import Tmy3Method, TmySelection, candidate_years
 
 __all__ = [
     "FEW_YEARS_LIMIT",
@@ -51,6 +51,7 @@ FEW_YEARS_LIMIT = 10  # fewer usable years: warning FEW_YEARS (spec T1)
 MAX_YEARS = 40  # PLAN T26: TMY requests cover at most 40 calendar years
 METHOD = "TMY3 (Wilcox & Marion 2008, NREL/TP-581-43156): Finkelstein-Schafer, persistence"
 _MAX_LISTED = 12
+HOLD_NOTE = "nearest value held at the Dec→Jan boundary (adjacent year outside the range)"
 
 
 class RequestRejected(RequestError):
@@ -102,12 +103,15 @@ def _list_text(items: list[str]) -> str:
 
 
 def _select_slice(history: History, chosen: Mapping[int, int]) -> HourlyData:
-    """The history rows of the selected (year, month) pairs, on their real timestamps."""
+    """The history rows of the selected (year, month) pairs on their real timestamps, without
+    Feb 29: exactly the source rows of the output file. Fill counts of COMMENTS 2 and of the
+    report are both taken on these rows."""
     data = history.data
-    year, month, _day, _hour = epw_fields(data.values.index, history.site.tz_offset_h)
+    year, month, day, _hour = epw_fields(data.values.index, history.site.tz_offset_h)
     keep = np.zeros(len(year), dtype=bool)
     for m, y in chosen.items():
         keep |= (month == m) & (year == y)
+    keep &= ~((month == 2) & (day == 29))
     return HourlyData(
         values=data.values[keep],
         flags=data.flags[keep],
@@ -158,8 +162,10 @@ def run_tmy(
     prog("select", 0.82)
     tz = site.tz_offset_h
     daily = daily_indices(history.data.values, tz)
-    eligible = Tmy3Method._eligible(daily, config)
-    usable = sorted({int(y) for y in eligible.index.year})
+    candidates = candidate_years(daily, config)
+    # usable years = the fewest candidate years over the 12 calendar months
+    thinnest = min(candidates.values(), key=len)
+    usable = thinnest
     if len(usable) < MIN_YEARS:
         raise RequestRejected(
             f"Only {len(usable)} usable year(s) in {start}-{end}; a typical year needs at least "
@@ -185,13 +191,15 @@ def run_tmy(
     if few:
         codes.append("FEW_YEARS")
     comments = common.comments(
-        site, "TMY", mode, f"typical year from {start} to {end}", sources, hourly, codes
+        site, "TMY", mode, f"typical year from {start} to {end}", sources, selected, codes
     )
     c2 = [comments[1], _selected_text(chosen)]
     c2.append(
         f"Month boundaries smoothed over {2 * SMOOTH_HALF_WIDTH_H} hours (dry bulb, dew point, "
         "wind, pressure); solar not smoothed; Feb 29 removed."
     )
+    if asm.hold_used:
+        c2.append(f"{HOLD_NOTE}.")
     c2.append(f"Usable years: {len(usable)} of {len(years)}.")
     if excluded:
         c2.append(f"Months excluded from the selection: {len(excluded)}.")
@@ -243,14 +251,17 @@ def run_tmy(
     if fallback:
         names = ", ".join(calendar.month_abbr[m] for m in fallback)
         method += f"; first-ranked year used for {names} (every candidate failed persistence)"
+    smoothing = (
+        f"{2 * SMOOTH_HALF_WIDTH_H}-hour linear blend across each month boundary for dry "
+        "bulb, dew point, wind speed, wind direction and pressure; solar not smoothed"
+    )
+    if asm.hold_used:
+        smoothing += f"; {HOLD_NOTE}"
     tmy = rm.TmySection(
         year_range=(start, end),
         months=[rm.TmyMonth(month=m, source_year=y) for m, y in sorted(chosen.items())],
         method=method,
-        smoothing=(
-            f"{2 * SMOOTH_HALF_WIDTH_H}-hour linear blend across each month boundary for dry "
-            "bulb, dew point, wind speed, wind direction and pressure; solar not smoothed"
-        ),
+        smoothing=smoothing,
     )
     report = report.model_copy(
         update={

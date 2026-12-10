@@ -208,6 +208,8 @@ class Tmy3Method:
         """Select the typical year for one calendar month (1-12)."""
         sub = self._eligible(history, config)
         sub = sub[sub.index.month == month]
+        if not candidate_years(history, config)[month]:
+            raise InsufficientHistory(f"month {month}: no eligible years after exclusions")
         if sub.empty:
             raise InsufficientHistory(f"month {month}: no eligible years after exclusions")
         return _select_month(month, sub, config)
@@ -215,3 +217,14 @@ class Tmy3Method:
     def select(self, history: pd.DataFrame, config: TmyConfig) -> TmySelection:
         """Select the typical year for every calendar month."""
         return TmySelection({m: self.select_month(history, m, config) for m in range(1, 13)})
+
+
+def candidate_years(history: pd.DataFrame, config: TmyConfig) -> dict[int, list[int]]:
+    """For each calendar month 1-12, the sorted years that are candidates for it.
+
+    A year is a candidate for month ``m`` when it has at least one eligible day in ``m``
+    (all daily indices present, month not excluded); this is the same rule
+    :meth:`Tmy3Method.select_month` selects from.
+    """
+    sub = Tmy3Method._eligible(history, config)
+    return {m: sorted({int(y) for y in sub.index[sub.index.month == m].year}) for m in range(1, 13)}

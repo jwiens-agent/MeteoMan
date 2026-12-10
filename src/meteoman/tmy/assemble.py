@@ -11,8 +11,12 @@ source year per calendar month. Output: 8760 rows on a non-leap template year.
   ``w = (p + 1) / 13``: ``value = (1 - w) * A + w * B``. ``A`` continues the earlier month's
   source year past the boundary, ``B`` is the later month's source year as it runs up to the
   boundary. Where the earlier month ends (``p < 6``) ``A`` is the spliced value itself, and
-  where the later month starts (``p >= 6``) ``B`` is. A value whose ``A`` or ``B`` is not
-  available (the history ends or starts there, or the value is missing) is left as spliced.
+  where the later month starts (``p >= 6``) ``B`` is. A continuation that is not available
+  (outside the history, e.g. January from the first year or December from the last, or not
+  finite) is replaced by the nearest spliced value on that side: ``A`` holds the last hour of
+  the earlier month as spliced and ``B`` the first hour of the later month as spliced (for
+  wind direction through its u/v components). Only when that held value is itself not finite
+  is the row left as spliced. ``Assembled.hold_used`` records whether a hold was applied.
   Solar columns are never touched.
 * **Re-derive.** Relative humidity, humidity ratio, wet bulb, enthalpy and horizontal infrared
   are recomputed on the smoothed rows only, from the smoothed dry bulb, dew point and
@@ -62,11 +66,13 @@ _DERIVED = np.uint8(Flag.DERIVED)
 @dataclass(frozen=True)
 class Assembled:
     """The typical year: ``hourly`` (8760 rows on the template year), the source year of every
-    row, and a mask of the rows that smoothing changed."""
+    row, a mask of the rows that smoothing changed, and whether any smoothed value used the
+    nearest-spliced-value hold for an unavailable continuation."""
 
     hourly: HourlyData
     source_year: np.ndarray
     smoothed: np.ndarray
+    hold_used: bool = False
 
 
 def _hour_starts(index: pd.DatetimeIndex, tz_offset_h: float) -> pd.DatetimeIndex:
@@ -85,14 +91,10 @@ def assemble(
     data: HourlyData,
     tz_offset_h: float,
     chosen: Mapping[int, int],
-    *,
-    elevation_pressure_pa: float | None = None,
 ) -> Assembled:
     """Splice, smooth and re-derive; see the module docstring.
 
-    ``chosen`` maps calendar month (1-12) to its source year. ``elevation_pressure_pa`` is
-    unused by the history (it already holds pressure); it only fills a pressure that is NaN
-    on a smoothed row, to keep the psychrometric re-derivation finite.
+    ``chosen`` maps calendar month (1-12) to its source year.
     """
     if set(chosen) != set(range(1, 13)):
         raise ValueError("chosen must give a source year for each of the 12 months")
@@ -129,6 +131,7 @@ def assemble(
 
     # --- smoothing -----------------------------------------------------------------------
     smoothed = np.zeros(n_out, dtype=bool)
+    hold_used = False
     half = SMOOTH_HALF_WIDTH_H
     width = 2 * half
     rel = np.arange(width) - half
@@ -155,23 +158,31 @@ def assemble(
             a_ok=a_ok,
             b_ok=b_ok,
         ):
-            """A and B at the 12 hours; NaN where unavailable."""
+            """A and B at the 12 hours. A continuation that is unavailable or not finite is
+            replaced by the nearest spliced value; ``held`` marks the hours where that worked."""
             j = col_ix[col]
             cur = out_vals[out_rows, j]
             a = np.where(after & a_ok, hist[np.clip(a_rows, 0, n - 1), j], np.nan)
             a = np.where(~after, cur, a)
             b = np.where(~after & b_ok, hist[np.clip(b_rows, 0, n - 1), j], np.nan)
             b = np.where(after, cur, b)
-            return a, b
+            a_bad = after & ~np.isfinite(a)
+            b_bad = ~after & ~np.isfinite(b)
+            a = np.where(a_bad, cur[half - 1], a)  # last hour of the earlier month
+            b = np.where(b_bad, cur[half], b)  # first hour of the later month
+            held = (a_bad | b_bad) & np.isfinite(a) & np.isfinite(b)
+            return a, b, held
 
         new: dict[str, np.ndarray] = {}
+        held: dict[str, np.ndarray] = {}
         for col in (v.DRY_BULB, v.DEW_POINT, v.PRESSURE, v.WIND_SPEED):
             if col in col_ix:
-                a, b = pick(col)
+                a, b, held[col] = pick(col)
                 new[col] = (1.0 - weight) * a + weight * b
         if v.WIND_DIR in col_ix and v.WIND_SPEED in col_ix:
-            sa, sb = pick(v.WIND_SPEED)
-            da, db = pick(v.WIND_DIR)
+            sa, sb, held_s = pick(v.WIND_SPEED)
+            da, db, held_d = pick(v.WIND_DIR)
+            held[v.WIND_DIR] = held_s | held_d
             ua, va = _wind_components(sa, da)
             ub, vb = _wind_components(sb, db)
             u = (1.0 - weight) * ua + weight * ub
@@ -188,6 +199,7 @@ def assemble(
             if not ok.any():
                 continue
             rr = out_rows[ok]
+            hold_used |= bool((held[col] & ok).any())
             out_vals[rr, j] = arr[ok]
             out_flags[rr, j] = _DERIVED
             smoothed[rr] = True
@@ -201,8 +213,6 @@ def assemble(
             p = out_vals[rr, col_ix[v.PRESSURE]]
         else:
             p = np.full(len(rr), np.nan)
-        if elevation_pressure_pa is not None:
-            p = np.where(np.isfinite(p), p, elevation_pressure_pa)
         w = np.asarray(psychro.w_from_dew_point(dp, p), dtype=float)
         new_cols = {
             v.REL_HUMIDITY: np.clip(np.asarray(psychro.rh_from_w(t, w, p), dtype=float), 0, 100),
@@ -228,4 +238,4 @@ def assemble(
         sources=dict(data.sources),
         qc_failed=pd.DataFrame(qcf.to_numpy()[src], index=grid, columns=qcf.columns),
     )
-    return Assembled(hourly=hourly, source_year=source_year, smoothed=smoothed)
+    return Assembled(hourly=hourly, source_year=source_year, smoothed=smoothed, hold_used=hold_used)
