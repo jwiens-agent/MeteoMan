@@ -107,3 +107,31 @@ uv run python scripts/eplus_check.py my.epw my.ddy     # the same check on any t
 `scripts/eplus_check.py` prints a summary of severe errors, fatal errors and warnings from
 `eplusout.err` for both runs. Exit status: 0 clean, 1 severe or fatal error or incomplete run,
 2 bad usage or no EnergyPlus install. `--work-dir DIR` keeps the EnergyPlus output folders.
+
+## Demo mode
+
+Demo mode runs the whole tool with no network and no credentials. `METEOMAN_FAKE_SOURCES=1`
+replaces the weather sources and the station catalog with fakes (three stations: Chicago O'Hare,
+Madrid Retiro, Adelaide Airport). The data is synthetic or cut from test fixtures, so it is
+plausible but **not real weather**; source names start with `fake-`.
+
+```bash
+(cd frontend && npm ci && npm run build)
+METEOMAN_FAKE_SOURCES=1 METEOMAN_DATA_DIR=/tmp/meteoman-demo uv run python -m meteoman serve
+# open http://127.0.0.1:8000, search "chicago", pick a product, run it, download the files
+```
+
+The end-to-end browser test (`frontend/e2e/flow.spec.ts`, Playwright) drives exactly this: it starts
+the server in demo mode on a random free port with a temporary data directory, searches a station,
+runs AMY, TMY and DDY, downloads the files, and uploads `tests/fixtures/epw/tmyx_small.epw` for a
+DDY from an upload. Downloaded EPW files are parsed with `read_epw`. It is not part of CI.
+
+```bash
+cd frontend
+npm ci && npm run build          # the server serves frontend/dist
+npx playwright install chromium  # once; the sandbox already has browsers
+npm run e2e
+```
+
+`E2E_PORT` pins the port; `E2E_DATA_DIR` the data directory; `PWDEBUG=1` or `--headed` shows the
+browser.
