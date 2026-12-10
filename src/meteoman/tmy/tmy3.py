@@ -208,9 +208,7 @@ class Tmy3Method:
         """Select the typical year for one calendar month (1-12)."""
         sub = self._eligible(history, config)
         sub = sub[sub.index.month == month]
-        if not candidate_years(history, config)[month]:
-            raise InsufficientHistory(f"month {month}: no eligible years after exclusions")
-        if sub.empty:
+        if sub.empty:  # the rule of candidate_years, which shares _eligible
             raise InsufficientHistory(f"month {month}: no eligible years after exclusions")
         return _select_month(month, sub, config)
 

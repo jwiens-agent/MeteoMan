@@ -172,12 +172,38 @@ def test_report_lists_station_mode_fill_counts_and_warnings(tmp_path):
 
 
 class _HoleySolar(FakeSolarAdapter):
-    """POWER with single missing GHI hours (not filled by the pipeline, D11)."""
+    """POWER with single missing GHI hours (not filled by the pipeline, D11), on 2023-06-03/07."""
 
     def fetch_year(self, site, year, variables):
         data = super().fetch_year(site, year, variables)
-        data.frame.iloc[[3700, 3800], data.frame.columns.get_loc(v.GHI)] = np.nan
+        idx = data.frame.index
+        rows = [
+            i for i, t in enumerate(idx) if (t.month, t.day, t.hour) in {(6, 3, 12), (6, 7, 12)}
+        ]
+        assert len(rows) == 2 or year != 2023
+        data.frame.iloc[rows, data.frame.columns.get_loc(v.GHI)] = np.nan
         return data
+
+
+def test_gaps_unfilled_warning_is_scoped_to_the_delivered_rows(tmp_path):
+    """T20 m1: the history spans the whole year, the warning follows the delivered days."""
+    (tmp_path / "jobs").mkdir()
+    registry = SourceRegistry.fakes(station=FakeStationAdapter(), solar=_HoleySolar())
+    inside = run_amy(
+        _station_request("2023-06-01", "2023-06-30"),
+        registry,
+        _settings(tmp_path),
+        out_dir=tmp_path / "jobs",
+    )
+    msgs = [w.message for w in inside.report.warnings if w.code == "GAPS_UNFILLED"]
+    assert len(msgs) == 1 and msgs[0].startswith("ghi_wh_m2: 2 hour(s)")
+    outside = run_amy(
+        _station_request("2023-01-01", "2023-01-31"),
+        registry,
+        _settings(tmp_path),
+        out_dir=tmp_path / "jobs",
+    )
+    assert "GAPS_UNFILLED" not in [w.code for w in outside.report.warnings]
 
 
 def test_gaps_unfilled_warning_reaches_the_report(tmp_path):

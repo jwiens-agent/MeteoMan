@@ -158,16 +158,19 @@ def assemble(
             a_ok=a_ok,
             b_ok=b_ok,
         ):
-            """A and B at the 12 hours. A continuation that is unavailable or not finite is
-            replaced by the nearest spliced value; ``held`` marks the hours where that worked."""
+            """A and B at the 12 hours, the masks of the hours whose continuation is unavailable
+            (outside the history or not finite), and the spliced values."""
             j = col_ix[col]
             cur = out_vals[out_rows, j]
             a = np.where(after & a_ok, hist[np.clip(a_rows, 0, n - 1), j], np.nan)
             a = np.where(~after, cur, a)
             b = np.where(~after & b_ok, hist[np.clip(b_rows, 0, n - 1), j], np.nan)
             b = np.where(after, cur, b)
-            a_bad = after & ~np.isfinite(a)
-            b_bad = ~after & ~np.isfinite(b)
+            return a, b, after & ~np.isfinite(a), ~after & ~np.isfinite(b), cur
+
+        def hold(a, b, a_bad, b_bad, cur):
+            """Replace an unavailable continuation by the nearest spliced value; ``held`` marks
+            the hours where that gave finite values."""
             a = np.where(a_bad, cur[half - 1], a)  # last hour of the earlier month
             b = np.where(b_bad, cur[half], b)  # first hour of the later month
             held = (a_bad | b_bad) & np.isfinite(a) & np.isfinite(b)
@@ -177,12 +180,17 @@ def assemble(
         held: dict[str, np.ndarray] = {}
         for col in (v.DRY_BULB, v.DEW_POINT, v.PRESSURE, v.WIND_SPEED):
             if col in col_ix:
-                a, b, held[col] = pick(col)
+                a, b, held[col] = hold(*pick(col))
                 new[col] = (1.0 - weight) * a + weight * b
         if v.WIND_DIR in col_ix and v.WIND_SPEED in col_ix:
-            sa, sb, held_s = pick(v.WIND_SPEED)
-            da, db, held_d = pick(v.WIND_DIR)
-            held[v.WIND_DIR] = held_s | held_d
+            # speed and direction are held together: when either continuation is unusable,
+            # both come from the same held hour
+            sa, sb, sa_bad, sb_bad, cur_s = pick(v.WIND_SPEED)
+            da, db, da_bad, db_bad, cur_d = pick(v.WIND_DIR)
+            a_bad, b_bad = sa_bad | da_bad, sb_bad | db_bad
+            sa, sb, held_s = hold(sa, sb, a_bad, b_bad, cur_s)
+            da, db, held_d = hold(da, db, a_bad, b_bad, cur_d)
+            held[v.WIND_DIR] = held_s & held_d
             ua, va = _wind_components(sa, da)
             ub, vb = _wind_components(sb, db)
             u = (1.0 - weight) * ua + weight * ub

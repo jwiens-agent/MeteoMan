@@ -3,7 +3,10 @@
 One design day per statistics row; the rows decide how many (12 months x (3 cooling DB + 3
 cooling enthalpy + 2 heating DB + 2 heating enthalpy) = 120 with the default percentiles).
 
-* Cooling DB: Max DB = T_p, humidity ``WetBulb`` = MCWB.
+* Cooling DB: Max DB = T_p, humidity ``WetBulb`` = MCWB, capped at T_p (an accepted physical
+  bound: a wet bulb above the dry bulb is not an air state; the coincident means can reach it
+  because they are means). This and the heating W_p >= 0 floor below are the only caps. The cap
+  is not reported per day; it never applied in the fixtures or the test sites.
 * Cooling enthalpy: Max DB = MCDB, humidity ``Enthalpy`` = h_p.
 * Heating DB (D24): Max DB = T_p + range, so the day's minimum is T_p. The wet bulb written is
   the one at Max DB that gives the humidity ratio of (T_p, MCWB): the design hour keeps its
@@ -67,8 +70,7 @@ def _check_encodable(row: DesignStatsRow, max_db: float, h: float, h_p: float) -
         raise ValueError(
             f"month {row.month} {row.type} {row.metric} {row.percentile:g}: the design enthalpy "
             f"h_p = {h_p:.0f} J/kg at Max DB {max_db:.1f} C needs a humidity ratio of {w:.4f}, "
-            f"outside the allowed {w_lo:g}..{w_hi:g} (limit {w_hi:g}); EnergyPlus cannot take "
-            "this design day, so no DDY is written"
+            f"outside the allowed {w_lo:g}..{w_hi:g}; EnergyPlus cannot take this design day"
         )
     return h
 

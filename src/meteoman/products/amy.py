@@ -36,10 +36,10 @@ def _period(request: Mapping[str, Any]) -> tuple[date, date]:
     if not isinstance(period, Mapping):
         raise RequestError("request.period is missing")
     try:
-        start = date.fromisoformat(str(period["start"]))
-        end = date.fromisoformat(str(period["end"]))
-    except (KeyError, ValueError):
-        raise RequestError("period needs ISO dates start and end (YYYY-MM-DD)") from None
+        start = common.iso_date(period.get("start"), "period.start")
+        end = common.iso_date(period.get("end"), "period.end")
+    except common.RequestError as exc:
+        raise common.RequestError(f"{exc}; period needs ISO dates start and end") from None
     if end < start:
         raise RequestError(f"period end {end} is before start {start}")
     if end.year - start.year + 1 > MAX_YEARS:
@@ -85,7 +85,7 @@ def run_amy(
         if progress is not None:
             progress(stage, fraction)
 
-    site, tz_from_coords = common.resolve_site(request, registry)
+    site, tz_from_coords = common.resolve_site(request, registry, range(start.year, end.year + 1))
     years = range(start.year, end.year + 1)
     history = build_history(
         site, years, mode, registry, options, lambda stage, fr: prog(stage, 0.9 * fr)
@@ -97,12 +97,12 @@ def run_amy(
     in_range = (ymd >= _ymd(start)) & (ymd <= _ymd(end))
     sources = common.source_infos(history, list(years), tz_from_coordinates=tz_from_coords)
     ground = common.ground_layers(history)
-    codes = history.stats.warning_codes()
 
     paths: list[Path] = []
     for y in years:
         hourly = _slice(data, in_range & (year == y))
         first, last = max(start, date(y, 1, 1)), min(end, date(y, 12, 31))
+        codes = [w.code for w in common.scoped_warnings(history, hourly)]
         comments = common.comments(
             site, "AMY", mode, f"{first.isoformat()} to {last.isoformat()}", sources, hourly, codes
         )
@@ -125,6 +125,7 @@ def run_amy(
         years=list(years),
         sources=sources,
         outputs=[common.output_file(p) for p in paths],
+        scope_warnings=True,
     )
     report_json, report_md = common.write_report_files(report, out)
     bundle = None
