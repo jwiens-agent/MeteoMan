@@ -24,6 +24,7 @@ dev = [
     "pytest",
     "ruff",
     "psychrolib",
+    "pytest-xdist>=3.8.0",
 ]
 
 [build-system]
