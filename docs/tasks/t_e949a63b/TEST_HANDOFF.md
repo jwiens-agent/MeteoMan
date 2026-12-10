@@ -37,3 +37,22 @@ Expected: Python suite as on main (all pass); `npm test`: 3 files, 7 tests passe
 ## Edge cases
 - Without `frontend/dist`, `serve` still starts and `/api/health` works (`/` returns 404).
 - README: the host rule now reads "`0.0.0.0` or `::` allows any and warns".
+
+## Round 1
+Setup: `uv sync --locked`; `cd frontend && npm ci`. If `/tmp` is full, set `TMPDIR` under `$HOME`.
+
+New devDependencies / licences (for PLAN §5):
+- npm devDependency `eslint-plugin-react-hooks` ^7.1.1: MIT.
+- Python dev dependency `pytest-xdist` 3.8.0 (pulls `execnet` 2.1.2): MIT. Only `pyproject.toml` / `uv.lock` change.
+- Production dependencies are unchanged.
+
+Full suite: `uv run ruff check . && uv run ruff format --check . && uv run python scripts/check_licenses.py && uv run pytest -n auto --dist loadfile` → 2650 passed, 11 skipped (same as the architect's xdist run). Front end: `cd frontend && npm run check:types && npm run lint && npm run typecheck && npm test && npm run build && npm run check:licenses` → `npm test`: 5 files, 29 tests passed.
+
+Cases:
+1. `createJob` type (M1): `npm test` includes "createJob resolves to JobCreated" in `src/api/client.test.ts` (mocked 202 `{job_id}`; `expectTypeOf` checks run in `npm run typecheck`). Probe: in a scratch file under `src/`, `const j: JobStatus = await api.createJob(req)` must fail `npm run typecheck` (TS2739). Do not commit it.
+2. Licence wrapper (M2): `npm test -- scripts/check-licenses` runs the parametrised cases. Pass (exit 0): `MIT`, `(MIT OR GPL-3.0)`, `MIT AND Apache-2.0`, `Apache-2.0+`, `["MIT","ISC"]`. Fail (exit 1, `fake@1.0.0` in output): `GPL-3.0`, `MIT AND GPL-3.0`, `(MIT AND GPL-3.0)`, `Apache-2.0 AND LGPL-3.0`, `MIT*` (message says to check the licence and add an override), `MPL-2.0-no-copyleft-exception`, `Apache-2.0 WITH LLVM-exception`, `UNKNOWN`, `UNLICENSED`, `["MIT","GPL-3.0"]`. Override `{"fake@1.0.0": "..."}` makes a failing package pass; an override for another version does not. `npm run check:licenses` on the real tree: "4 production package(s)", exit 0.
+3. CI time (M3): `.github/workflows/ci.yml` order is Lint, Licence check, setup-node, npm ci, front-end checks, Tests (`uv run pytest -n auto --dist loadfile --durations=15`), EnergyPlus (serial `pytest -m eplus`). `timeout-minutes: 10` unchanged. Acceptance: Tests step < 5 min on the exact-head run (durations are in the PR comment and TEST_REPORT).
+4. Hooks/globals (M4/m2): a `src/*.tsx` file with a conditional `useState` fails `npm run lint` (`react-hooks/rules-of-hooks`); `process.env.X` in `src/` fails `npm run typecheck` (TS2591). `vite.config.ts` still typechecks via `tsconfig.node.json`.
+5. Docs: OWNER_GUIDE says 29 tests.
+
+Note for the tester: `tests/unit/test_ci_skeleton_tester.py::test_dev_dependencies_exactly_section5` pinned the dev list to three names and failed once `pytest-xdist` was added (not an xdist ordering problem). Its `SECTION5_DEV` set got `pytest-xdist`; this is the only edit under `tests/`. No other Python test failed under `-n auto --dist loadfile`. Locally the full run took 5m04s on this Mac (CI runners differ).

@@ -10,7 +10,7 @@ Needs Node 24 (`frontend/.nvmrc`).
 3. Development: keep the server running, then `cd frontend && npm run dev` and open http://localhost:5173. Edits show instantly. `/api` calls are proxied to `127.0.0.1:8000` (e.g. http://localhost:5173/api/health shows `{"status":"ok",...}`).
 
 ## Manual checks
-- `npm test` → 7 tests pass.
+- `npm test` → 29 tests pass (5 files).
 - `npm run check:types` → "up to date". Append a line to `src/api/types.ts` and rerun → fails; `npm run gen:types` restores it.
 - `npm run check:licenses` → exit 0. The unit test proves a fake `GPL-3.0` dependency fails.
 
@@ -29,3 +29,10 @@ Needs Node 24 (`frontend/.nvmrc`).
 - Playwright is installed as a dependency (PLAN §5) but no browser tests exist yet and its browsers are not downloaded.
 - The shell has no real step content, no styling, and no Leaflet use yet.
 - The proxy only works with a server that accepts the `127.0.0.1` Host (the default).
+
+## Round 1 changes (architect's review)
+- `api.createJob` now returns `JobCreated` (`{job_id}`), derived from the generated `paths`.
+- `npm run check:licenses` now evaluates SPDX expressions itself: `MIT AND GPL-3.0`, `WITH`, `MIT*` and `UNKNOWN` fail; `(MIT OR GPL-3.0)` passes. Same rules as the Python checker.
+- CI runs the front-end steps before the Python tests, and the tests run in parallel (`pytest -n auto --dist loadfile`, new dev dependency `pytest-xdist`, MIT). `timeout-minutes` is unchanged at 10.
+- ESLint has the React hooks rules on `src/**/*.tsx` (`eslint-plugin-react-hooks`, MIT). Node types/globals are only for `scripts/**` and config files, so `process` in `src/` fails `npm run typecheck`.
+- One line in `tests/unit/test_ci_skeleton_tester.py` (the §5 dev-dependency list) now includes `pytest-xdist`; without it that test fails.

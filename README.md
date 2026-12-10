@@ -68,6 +68,11 @@ npm run check:types      # fails if types.ts is stale (CI runs this)
 npm run check:licenses   # production dependencies against the allow-list (CI runs this)
 ```
 
+`npm run typecheck` checks `src/` against browser types only (`tsconfig.json`) and the Vite
+config against Node types (`tsconfig.node.json`); ESLint gives Node globals only to
+`scripts/**` and config files, and applies the React hooks rules to `src/**/*.tsx`. The Python
+suite runs in parallel in CI (`pytest -n auto --dist loadfile`, pytest-xdist).
+
 `src/api/types.ts` is generated from `schemas/openapi.json` only. After `python -m meteoman
 openapi` changes the schema, run `npm run gen:types` and commit both files.
 

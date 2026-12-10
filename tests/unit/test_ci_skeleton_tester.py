@@ -24,7 +24,7 @@ SECTION5_RUNTIME = {
     "timezonefinder",
     "tzdata",  # T10 round 1: direct dependency for reproducible D21 zone rules
 }
-SECTION5_DEV = {"pytest", "ruff", "psychrolib"}
+SECTION5_DEV = {"pytest", "ruff", "psychrolib", "pytest-xdist"}  # xdist: T27 round 1 (CI time)
 
 
 def _names(specs):

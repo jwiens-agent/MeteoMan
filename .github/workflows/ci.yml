@@ -35,8 +35,6 @@ jobs:
         run: uv run ruff check . && uv run ruff format --check .
       - name: Licence check
         run: uv run python scripts/check_licenses.py
-      - name: Tests
-        run: uv run pytest
       - uses: actions/setup-node@v4
         with:
           node-version-file: frontend/.nvmrc
@@ -54,6 +52,8 @@ jobs:
           npm test
           npm run build
           npm run check:licenses
+      - name: Tests
+        run: uv run pytest -n auto --dist loadfile --durations=15
       - name: Cache EnergyPlus
         id: eplus-cache
         uses: actions/cache@v4

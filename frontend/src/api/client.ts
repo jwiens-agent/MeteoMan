@@ -1,8 +1,11 @@
-import type { components } from "./types";
+import type { components, paths } from "./types";
 
 export type ConfigOut = components["schemas"]["ConfigOut"];
 export type JobRequest = components["schemas"]["JobRequest"];
 export type JobStatus = components["schemas"]["JobStatus"];
+/** The 202 answer of POST /api/jobs, derived from the generated `paths`. */
+export type JobCreated =
+  paths["/api/jobs"]["post"]["responses"]["202"]["content"]["application/json"];
 
 /** A non-2xx answer from the API. `detail` is the server's `detail` field when it sent one. */
 export class ApiError extends Error {
@@ -41,7 +44,7 @@ export const api = {
   health: () => request<Record<string, string>>("/api/health"),
   config: () => request<ConfigOut>("/api/config"),
   createJob: (req: JobRequest) =>
-    request<JobStatus>("/api/jobs", {
+    request<JobCreated>("/api/jobs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(req),
