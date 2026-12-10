@@ -1,4 +1,5 @@
 import { useState } from "react";
+import LocationStep from "./features/location/LocationStep";
 import { STEPS, type StepId } from "./steps";
 
 export default function App() {
@@ -24,7 +25,11 @@ export default function App() {
       </nav>
       <main aria-labelledby="step-title">
         <h2 id="step-title">{step.label}</h2>
-        <p>This step is not built yet.</p>
+        {step.id === "location" || step.id === "stations" ? (
+          <LocationStep />
+        ) : (
+          <p>This step is not built yet.</p>
+        )}
         <div>
           <button type="button" disabled={index === 0} onClick={() => setCurrent(STEPS[index - 1]!.id)}>
             Back
