@@ -11,7 +11,7 @@ export METEOMAN_FAKE_SOURCES=1 METEOMAN_DATA_DIR=$(mktemp -d)
 
 ## Full suite
 `uv run ruff check . && uv run ruff format --check . && uv run python scripts/check_licenses.py && uv run pytest -q`
-Expected: 2442 passed, 11 skipped, 7 deselected (about 6 minutes), 0 warnings. New: `tests/unit/api/test_api.py` (88 tests, about 30 s) and `tests/unit/jobs/test_jobs_t26.py` (7 tests). Run them alone with `uv run pytest -q tests/unit/api tests/unit/jobs/test_jobs_t26.py` (expect 95 passed).
+Expected: 2442 passed, 11 skipped, 7 deselected (about 6 minutes), 0 warnings. New: `tests/unit/api/test_api.py` (88 tests, about 17 s) and `tests/unit/jobs/test_jobs_t26.py` (7 tests). Run them alone with `uv run pytest -q tests/unit/api tests/unit/jobs/test_jobs_t26.py` (expect 95 passed).
 
 ## Test cases (TestClient unless a server is named)
 | # | What | Input | Expected | Criterion |

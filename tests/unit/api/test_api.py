@@ -35,9 +35,11 @@ def make_settings(root: Path, **kw) -> Settings:
     )
 
 
-@pytest.fixture
-def client(tmp_path):
-    app = create_app(make_settings(tmp_path), now=lambda: NOW, static_dir=tmp_path / "none")
+@pytest.fixture(scope="module")
+def client(tmp_path_factory):
+    # one app per module: starting the runner costs a second, and these tests do not interfere
+    root = tmp_path_factory.mktemp("api")
+    app = create_app(make_settings(root), now=lambda: NOW, static_dir=root / "none")
     with TestClient(app) as c:
         yield c
 
@@ -168,10 +170,12 @@ def test_malformed_upload_is_422_with_the_line_specific_message(client):
 
 @pytest.mark.parametrize("name", sorted(p.name for p in (FIXTURES / "malformed").glob("*.epw")))
 def test_every_malformed_fixture_is_422_and_stores_nothing(client, name):
+    folder = client.app.state.settings.data_dir / "uploads"
+    before = sorted(folder.glob("*")) if folder.exists() else []
     r = upload_epw(client, f"malformed/{name}")
     assert r.status_code == 422, r.text
     assert isinstance(r.json()["detail"], str) and r.json()["detail"]
-    assert not list((client.app.state.settings.data_dir / "uploads").glob("*"))
+    assert (sorted(folder.glob("*")) if folder.exists() else []) == before
 
 
 def test_empty_and_binary_uploads_are_422(client):
@@ -242,9 +246,10 @@ def tmy(first, last, **kw):
     ],
 )
 def test_invalid_requests_are_422_and_create_no_job(client, body):
+    before = len(client.app.state.runner.store.list())
     r = client.post("/api/jobs", json=body)
     assert r.status_code == 422, r.text
-    assert client.app.state.runner.store.list() == []
+    assert len(client.app.state.runner.store.list()) == before
 
 
 def test_two_year_tmy_message_matches_the_product_rejection(client):
