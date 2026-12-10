@@ -208,8 +208,9 @@ def utc_years_needed(
         grid = lst_grid(dt.date(y, 1, 1), dt.date(y, 12, 31), tz_offset_h)
         first, last = grid[0], grid[-1]
         if keyed_by == "valid_time":
-            years.add((first.floor("h") - margin).year)
-            years.add((last.ceil("h") + margin).year)
+            years.update(
+                range((first.floor("h") - margin).year, (last.ceil("h") + margin).year + 1)
+            )
             continue
         # source intervals needed end at floor(t) and, if t is fractional, floor(t)+1h
         lo_end = first.floor("h")
