@@ -47,9 +47,9 @@ describe("tester: JobRequest per product (validate)", () => {
       period: { start_year: 2011, end_year: 2025 },
     });
     const f = form({ product: "tmy" });
-    f.options = { ...f.options, weights: { dry_bulb: "0.4", ghi: "0.5" } };
+    f.options = { ...f.options, weights: { ...f.options.weights, ghi: "0.3", dni: "0.2" } };
     const v = validate(f, stationSel, null, config);
-    expect(v.request?.options).toEqual({ tmy_weights: { dry_bulb: 0.4, ghi: 0.5 } });
+    expect(v.request?.options).toEqual({ tmy_weights: { ...config.defaults.tmy_weights, ghi: 0.3, dni: 0.2 } });
   });
 
   it("DDY with changed cooling percentiles and clearness", () => {

@@ -10,6 +10,25 @@ type Options = NonNullable<JobRequest["options"]>;
 export const WARN_YEARS = 10;
 /** How many complete years TMY and DDY use by default (SPEC). */
 export const DEFAULT_YEARS = 15;
+/** The server's bounds for a year (`YearPeriod`). */
+export const MIN_YEAR = 1900;
+export const MAX_YEAR = 2100;
+/** The server's tolerance when it checks that the TMY weights sum to 1 (`WEIGHT_SUM_TOLERANCE`). */
+export const WEIGHT_SUM_TOLERANCE = 1e-9;
+
+/**
+ * The sum of the TMY weights as typed, or null when one is not a number.
+ * Only the configured index names count, as on the server.
+ */
+export function weightsSum(weights: Record<string, string>, names: string[]): number | null {
+  let total = 0;
+  for (const k of names) {
+    const n = parseNumber(weights[k] ?? "");
+    if (n === null) return null;
+    total += n;
+  }
+  return total;
+}
 
 export const PRODUCTS: { id: Product; label: string; help: string }[] = [
   { id: "amy", label: "AMY – actual meteorological year", help: "Real weather for the dates you choose." },
@@ -94,6 +113,14 @@ function parseNumber(text: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/** A whole-number year as plain digits ("2e3" and "0x7E0" are not years). */
+function parseYear(text: string): number | null {
+  return /^\d{1,5}$/.test(text.trim()) ? Number(text) : null;
+}
+
+/** A sum for display: no float noise (0.30000000000000004 → 0.3). */
+export const roundSum = (n: number): number => Math.round(n * 1e9) / 1e9;
+
 /** Percentile list problems, or null when fine. */
 function percentileError(label: string, text: string): string | null {
   const list = parseList(text);
@@ -135,6 +162,15 @@ function buildOptions(
         errors.push(`TMY weight "${k}" must be a number, zero or more.`);
         ok = false;
       } else weights[k] = n;
+    }
+    if (ok) {
+      const total = weightsSum(o.weights, Object.keys(d.tmy_weights));
+      if (total === null || Math.abs(total - 1) > WEIGHT_SUM_TOLERANCE) {
+        errors.push(
+          `TMY weights must sum to 1; they sum to ${total === null ? "?" : roundSum(total)}.`,
+        );
+        ok = false;
+      }
     }
     if (ok && Object.entries(d.tmy_weights).some(([k, v]) => weights[k] !== v)) {
       out.tmy_weights = weights;
@@ -178,9 +214,9 @@ function dateYear(text: string): number | null {
 
 /** Number of years in a TMY/DDY range as the form holds it, or null when it is not a range. */
 export function yearCount(form: Pick<Form, "startYear" | "endYear">): number | null {
-  const a = parseNumber(form.startYear);
-  const b = parseNumber(form.endYear);
-  if (a === null || b === null || !Number.isInteger(a) || !Number.isInteger(b)) return null;
+  const a = parseYear(form.startYear);
+  const b = parseYear(form.endYear);
+  if (a === null || b === null) return null;
   return b - a + 1;
 }
 
@@ -218,12 +254,14 @@ export function validate(
     } else period = { start: form.amyStart, end: form.amyEnd };
   } else {
     const n = yearCount(form);
-    const first = parseNumber(form.startYear);
-    const last = parseNumber(form.endYear);
+    const first = parseYear(form.startYear);
+    const last = parseYear(form.endYear);
     const max = product === "tmy" ? limits.tmy_max_years : limits.ddy_max_years;
     const name = product.toUpperCase();
     if (n === null || first === null || last === null) {
       errors.push("Enter a first and a last year.");
+    } else if (first < MIN_YEAR || first > MAX_YEAR || last < MIN_YEAR || last > MAX_YEAR) {
+      errors.push(`Years must be between ${MIN_YEAR} and ${MAX_YEAR}.`);
     } else if (n < 1) {
       errors.push("The last year is before the first year.");
     } else if (n < limits.tmy_min_years) {

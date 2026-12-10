@@ -26,6 +26,7 @@ vi.mock("leaflet", async () => {
     return map;
   };
   map.remove = () => undefined;
+  map.stop = () => undefined;
   map.getZoom = () => 2;
   return {
     default: {
@@ -120,7 +121,11 @@ describe("T28 round 1 (tester)", () => {
       expect(lf.circles.filter((c) => c.click).length).toBeGreaterThan(0),
     );
     expect(lf.circles.length).toBeGreaterThan(1);
-    for (const c of lf.circles) expect(c.opts.bubblingMouseEvents).toBe(false);
+    // Stations never bubble; the picked point is drawn but not interactive (m3).
+    for (const c of lf.circles.filter((x) => x.click))
+      expect(c.opts.bubblingMouseEvents).toBe(false);
+    for (const c of lf.circles.filter((x) => !x.click))
+      expect(c.opts.interactive).toBe(false);
     expect(lf.imageMarkers).toBe(0);
     const stationCircle = lf.circles.filter((c) => c.click).pop()!;
     act(() => stationCircle.click!());

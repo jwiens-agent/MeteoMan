@@ -8,9 +8,14 @@ import { bundleUrl, errorText, fileUrl, jobApi, type JobApi } from "./api";
 import { parseReport, type ReportSummary } from "./report";
 import {
   defaultForm,
+  MAX_YEAR,
+  MIN_YEAR,
   PRODUCTS,
   relevantOptions,
+  roundSum,
   validate,
+  WEIGHT_SUM_TOLERANCE,
+  weightsSum,
   yearCount,
   type Form,
   type OptionsForm,
@@ -61,6 +66,7 @@ export default function JobFlow({
   const [status, setStatus] = useState<JobStatus | null>(null);
   const [pollError, setPollError] = useState<string | null>(null);
   const [report, setReport] = useState<ReportSummary | null>(null);
+  const [reportFailed, setReportFailed] = useState(false);
 
   // Latest props for the effects, without re-running them.
   const latest = useRef({ loadConfig, now, jobs });
@@ -92,9 +98,12 @@ export default function JobFlow({
       try {
         const s = await latest.current.jobs.job(jobId);
         if (!live) return;
-        setStatus(s);
-        setPollError(null);
-        if (isTerminal(s.state)) return;
+        // An answer for another job (a late tick of the previous one) is ignored.
+        if (s.job_id === jobId) {
+          setStatus(s);
+          setPollError(null);
+          if (isTerminal(s.state)) return;
+        }
       } catch (e) {
         if (!live) return;
         setPollError(errorText(e));
@@ -116,8 +125,17 @@ export default function JobFlow({
     let live = true;
     latest.current.jobs
       .report(jobId)
-      .then((r) => live && setReport(parseReport(r)))
-      .catch(() => live && setReport(null));
+      .then((r) => {
+        if (!live) return;
+        const parsed = parseReport(r);
+        setReport(parsed);
+        setReportFailed(parsed === null);
+      })
+      .catch(() => {
+        if (!live) return;
+        setReport(null);
+        setReportFailed(true);
+      });
     return () => {
       live = false;
     };
@@ -133,9 +151,19 @@ export default function JobFlow({
   if (!config || !form || !check) return <p role="status">Loading…</p>;
 
   const f = form;
-  const edit = (patch: Partial<Form>) => setForm({ ...f, ...patch });
+  // Any change to the form makes an old "job not started" message stale.
+  const edit = (patch: Partial<Form>) => {
+    setSubmitError(null);
+    setForm({ ...f, ...patch });
+  };
   const editOpt = (patch: Partial<OptionsForm>) => edit({ options: { ...f.options, ...patch } });
+  const onUpload = (u: UploadOut | null) => {
+    setSubmitError(null);
+    setUploaded(u);
+  };
   const years = yearCount(f);
+  const weightNames = Object.keys(config.defaults.tmy_weights);
+  const wSum = weightsSum(f.options.weights, weightNames);
 
   async function run() {
     if (!check?.request) return;
@@ -146,6 +174,7 @@ export default function JobFlow({
       setStatus(null);
       setPollError(null);
       setReport(null);
+      setReportFailed(false);
       setJobId(created.job_id);
       onNavigate?.("progress");
     } catch (e) {
@@ -196,7 +225,8 @@ export default function JobFlow({
         {f.product === "ddy_upload" && (
           <UploadPanel
             maxBytes={config.limits.upload_max_bytes}
-            onChange={setUploaded}
+            value={uploaded}
+            onChange={onUpload}
             upload={upload}
           />
         )}
@@ -229,11 +259,25 @@ export default function JobFlow({
             <legend>Years of source data (calendar years, inclusive)</legend>
             <label>
               First year{" "}
-              <input type="number" value={f.startYear} onChange={(e) => edit({ startYear: e.target.value })} />
+              <input
+                type="number"
+                min={MIN_YEAR}
+                max={MAX_YEAR}
+                step={1}
+                value={f.startYear}
+                onChange={(e) => edit({ startYear: e.target.value })}
+              />
             </label>{" "}
             <label>
               Last year{" "}
-              <input type="number" value={f.endYear} onChange={(e) => edit({ endYear: e.target.value })} />
+              <input
+                type="number"
+                min={MIN_YEAR}
+                max={MAX_YEAR}
+                step={1}
+                value={f.endYear}
+                onChange={(e) => edit({ endYear: e.target.value })}
+              />
             </label>
             <p>
               <small>
@@ -270,7 +314,7 @@ export default function JobFlow({
           )}
           {rel.weights && (
             <fieldset>
-              <legend>TMY weights</legend>
+              <legend>TMY weights (must sum to 1)</legend>
               {Object.entries(f.options.weights).map(([k, v]) => (
                 <label key={k}>
                   {k}{" "}
@@ -283,6 +327,10 @@ export default function JobFlow({
                   />{" "}
                 </label>
               ))}
+              <p aria-label="Weight sum">
+                Sum: {wSum === null ? "?" : roundSum(wSum)}{" "}
+                {wSum !== null && Math.abs(wSum - 1) <= WEIGHT_SUM_TOLERANCE ? "(OK)" : "(must be 1)"}
+              </p>
             </fieldset>
           )}
           {rel.percentiles && (
@@ -422,6 +470,16 @@ export default function JobFlow({
             </ul>
           ) : (
             <p>No warnings.</p>
+          )}
+          {reportFailed && (
+            <p role="status">Summary unavailable, see report.md.</p>
+          )}
+          {report && (report.siteName || report.mode) && (
+            <p>
+              {report.siteName ? `Site: ${report.siteName}` : ""}
+              {report.siteName && report.mode ? ", " : ""}
+              {report.mode ? `data mode: ${report.mode}` : ""}.
+            </p>
           )}
           {report && report.tmyMonths.length > 0 && (
             <p>
