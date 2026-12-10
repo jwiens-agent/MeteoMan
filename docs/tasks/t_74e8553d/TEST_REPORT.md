@@ -39,14 +39,14 @@ mode None; RequestError on unreadable upload) all pass. Every acceptance criteri
 
 ## Round 1 (architect decision: no clamp, typed errors) — tester
 
-Reviewed head: 9403113. New tests: `tests/unit/products/test_ddy_tester_r1.py` (22 test items, own synthetic sites; behaviour only, no xfail, no source-text or history assertions).
+Reviewed head: 9403113. New tests: `tests/unit/products/test_ddy_tester_r1.py` (15 test items, own synthetic sites; behaviour only, no xfail, no source-text or history assertions).
 
 ### Sandbox results (separate from CI)
 ```
 uv sync --locked                                              # clean
 uv run ruff check . / ruff format --check . / scripts/check_licenses.py   # all clean (192 files formatted)
-uv run pytest -q tests/unit/products/test_ddy_tester_r1.py    # 22 passed
-uv run pytest -q                                              # 2286 passed, 11 skipped, 7 deselected, 0 warnings
+uv run pytest -q tests/unit/products/test_ddy_tester_r1.py    # 15 passed (7 s)
+uv run pytest -q                                              # 2279 passed, 11 skipped, 7 deselected, 0 warnings
 ENERGYPLUS_DIR=<arm64 EnergyPlus 26.2.0> uv run pytest -q -m eplus tests/eplus/test_ddy_eplus.py -rs   # 3 passed, 1 deselected
 ENERGYPLUS_DIR=... uv run python scripts/eplus_check.py chicago.epw hr.ddy   # exit 0
 ```
@@ -54,12 +54,12 @@ ENERGYPLUS_DIR=... uv run python scripts/eplus_check.py chicago.epw hr.ddy   # e
 
 | # | Case | Result |
 |---|------|--------|
-| 1a | Fake reanalysis bias +8.6 and +10: `run_ddy` raises `RequestError`; message has month, cooling, Enthalpy, 0.4, `h_p`, `Max DB`, the W needed (> 0.03) and `0.03`; no file at all left in the job dir | pass |
+| 1a | Fake reanalysis bias +9.5 (one run, two tests): `run_ddy` raises `RequestError`; message has month, cooling, Enthalpy, 0.4, `h_p`, `Max DB`, the W needed (> 0.03) and `0.03`; no file at all left in the job dir | pass |
 | 1b | The h_p and Max DB quoted in the message give W > 0.03 (self-consistent) | pass |
 | 2a | Days level h = 131000 (MCDB 60) and 135000 (MCDB 58): HumidityRatio day with W = W(T,h) in 0..0.03, name keeps "Enthalpy", comment "Original enthalpy: <h>", report has h_p and no `enthalpy_written_j_kg` | pass x2 |
 | 2b | W just over 0.03 (140000 at 50 C) raises `ValueError` naming 0.03; just under (140000 at 65 C) is written with h unchanged | pass |
 | 2c | Heating enthalpy h_p = -30000 at -25 C: HumidityRatio day, W = 0 (floor kept), h_p reported | pass |
-| 3 | Normal sites (bias -22, 0, 6, 8): 120 unique days; every cooling Enthalpy day equals CSV h_p, every HR-encoded cooling day reproduces h_p (within 100 J/kg) with the "Original enthalpy" comment; 60 enthalpy rows; report JSON has `enthalpy_h_p_j_kg` and no `enthalpy_written_j_kg`; all HR values in 0..0.03 | pass x4 sites x3 tests |
+| 3 | Normal sites (bias -22 and 6): 120 unique days; every cooling Enthalpy day equals CSV h_p, every HR-encoded cooling day reproduces h_p (within 100 J/kg) with the "Original enthalpy" comment; 60 enthalpy rows; report JSON has `enthalpy_h_p_j_kg` and no `enthalpy_written_j_kg`; all HR values in 0..0.03 | pass x2 sites x3 tests |
 | 4 | Sparse-month upload (TMYx with Feb, then Oct, cut to one dry-bulb hour a day): `RequestError` "month 2"/"month 10", no `.ddy`; unmodified upload still gives 120 days | pass |
 | 5 | EnergyPlus 26.2.0 (arm64): generated DDY with HumidityRatio days from h = 131000, h = 135000, h = -16096 plus a DB day: sizing run and annual run OK, 0 severe, 0 fatal, 0 warnings | pass |
 

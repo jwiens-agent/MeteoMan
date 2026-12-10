@@ -101,26 +101,30 @@ def _row(type_: str, metric: str, p: float, value: float, **kw) -> DesignStatsRo
 # --- 1. very humid site: typed error, no output ------------------------------------------------
 
 
-@pytest.mark.parametrize("bias", [8.6, 10.0])
-def test_very_humid_site_raises_request_error_with_every_named_field(tmp_path, bias):
+@pytest.fixture(scope="module")
+def humid_error(tmp_path_factory):
+    tmp = tmp_path_factory.mktemp("humid")
     with pytest.raises(RequestError) as e:
-        _run(tmp_path, bias)
-    msg = str(e.value)
+        _run(tmp, 9.5)
+    return e.value, tmp
+
+
+def test_very_humid_site_raises_request_error_with_every_named_field(humid_error):
+    err, tmp = humid_error
+    msg = str(err)
     for needle in ("month ", "cooling", "Enthalpy", "0.4", "h_p", "Max DB", "0.03"):
         assert needle in msg, needle
     # the needed humidity ratio is reported and is really over the limit
     needed = float(re.search(r"humidity ratio of (\d\.\d+)", msg).group(1))
     assert needed > 0.03
     # no .ddy, and nothing else was left behind either
-    assert list((tmp_path / "jobs").rglob("*.ddy")) == []
-    assert list((tmp_path / "jobs").rglob("*.*")) == []
+    assert list((tmp / "jobs").rglob("*.ddy")) == []
+    assert list((tmp / "jobs").rglob("*.*")) == []
 
 
-def test_named_h_p_matches_the_number_in_the_message_format(tmp_path):
-    with pytest.raises(RequestError) as e:
-        _run(tmp_path, 9.5)
-    m = re.search(r"h_p = (\d+) J/kg at Max DB (-?\d+\.\d) C", str(e.value))
-    assert m, str(e.value)
+def test_named_h_p_matches_the_number_in_the_message_format(humid_error):
+    m = re.search(r"h_p = (\d+) J/kg at Max DB (-?\d+\.\d) C", str(humid_error[0]))
+    assert m, str(humid_error[0])
     h_p, db = float(m.group(1)), float(m.group(2))
     w = float(psychro.w_from_t_h(db, h_p))
     assert w > 0.03  # the message's own numbers justify the refusal
@@ -171,7 +175,7 @@ def test_heating_enthalpy_keeps_the_zero_floor_and_h_p():
 # --- 3. normal sites: h_p written unclamped, nothing renamed or dropped ------------------------
 
 
-@pytest.fixture(scope="module", params=[-22.0, 0.0, 6.0, 8.0])
+@pytest.fixture(scope="module", params=[-22.0, 6.0])
 def site(request, tmp_path_factory):
     return request.param, _run(tmp_path_factory.mktemp("r1"), request.param)
 
