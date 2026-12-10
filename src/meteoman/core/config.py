@@ -47,6 +47,7 @@ class Settings:
     cache_dir: Path
     jobs_dir: Path
     retention_days: int = 7
+    upload_retention_hours: int = 24  # METEOMAN_UPLOAD_RETENTION_HOURS (>= 1)
     max_workers: int = 1
     fake_sources: bool = False
     tile_url: str = DEFAULT_TILE_URL
@@ -86,6 +87,7 @@ class Settings:
             cache_dir=cache_dir,
             jobs_dir=jobs_dir,
             retention_days=_int(env, "METEOMAN_RETENTION_DAYS", 7, 0),
+            upload_retention_hours=_int(env, "METEOMAN_UPLOAD_RETENTION_HOURS", 24, 1),
             max_workers=_int(env, "METEOMAN_MAX_WORKERS", 1, 1),
             fake_sources=env.get("METEOMAN_FAKE_SOURCES", "").strip() == "1",
             tile_url=env.get("METEOMAN_TILE_URL") or DEFAULT_TILE_URL,

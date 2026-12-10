@@ -35,7 +35,7 @@ Full suite (run in three chunks, see the note on /tmp): 819 + 1049 + 610 = **247
 Commands: `uv sync --locked`; `uv run pytest -q tests/unit/api/test_api_tester.py tests/unit/jobs/test_jobs_t26.py` (43 passed); `uv run pytest -q <dir groups>`; `bash probe.sh` (curl script against the real server).
 
 ## Exact-head CI
-See the section appended below after the run.
+Round 0 head: the CI run on the final head is in the round 1 section below (ad78df9, run 48501455571, success).
 
 ## Criteria coverage
 Every criterion in the card (traversal, 10 MB upload, lat 95, TMY 2 years, period after data, config without key, three RequestError failures, T25 (a)/(b), openapi) has at least one case. None are uncovered.
@@ -77,7 +77,7 @@ A sitecustomize (outside the repo) made `SourceRegistry.from_settings` raise ins
 - Not exercised on the real server: station mode (the fake server has no station catalog: 503 "the station catalog is not available"). Station mode is covered by the TestClient cases above.
 
 ## Exact-head CI
-(see below, appended after the run)
+Run 48501455571 (workflow `ci`) at head ad78df9c70be4b4df55af2769834e30aa8ffe486: job `ci` conclusion `success`, status `completed`. Checked later (cleanup 5, card t_3a9e772a) with `gh run view 48501455571`; the head is the one this report tested, and its merge into main is c6af36b.
 
 ## Criteria coverage
 Items 1-6 each have at least one case; none uncovered.
