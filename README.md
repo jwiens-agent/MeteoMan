@@ -33,6 +33,22 @@ Environment variables (see docs/PLAN.md section 4):
 
 Most of these are read by code that later tasks add.
 
+## Web tool server (HTTP API)
+
+```
+METEOMAN_DATA_DIR=/path/to/data uv run python -m meteoman serve                  # http://127.0.0.1:8000
+METEOMAN_FAKE_SOURCES=1 METEOMAN_DATA_DIR=/path uv run python -m meteoman serve   # no network
+uv run python -m meteoman openapi                                                 # rewrite schemas/openapi.json
+```
+
+Interactive docs are at `/docs`. Routes: `/api/health`, `/api/config`, `/api/stations`,
+`/api/stations/nearby`, `/api/stations/{id}`, `POST /api/uploads` (EPW, at most 10 MB),
+`POST /api/jobs` (202), `/api/jobs/{id}`, `/api/jobs/{id}/files/{name}`,
+`/api/jobs/{id}/bundle.zip`. `frontend/dist` is served at `/` when it exists. One server
+process owns a jobs database. `JobStatus.error` holds only a short, user-readable message;
+tracebacks stay in the server log. `schemas/openapi.json` is committed and compared in a test;
+the front end generates its types from it.
+
 ## EnergyPlus check (AC4)
 
 Generated EPW and DDY files must be accepted by EnergyPlus 26.2 without severe errors.
