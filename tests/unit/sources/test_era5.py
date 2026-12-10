@@ -535,13 +535,17 @@ def _csv_days(first: str, days: int) -> bytes:
     return _csv([{"valid_time": t.strftime("%Y-%m-%d %H:%M:%S")} for t in times])
 
 
-def _stored_age(cache: RawCache, key: str, year: int, hours: float) -> None:
+def _stored_age(
+    cache: RawCache, key: str, year: int, hours: float, now: dt.datetime | None = None
+) -> None:
     """Rewrite the sidecar so the entry looks ``hours`` old."""
     import json
 
     meta_path = cache.root / "era5" / key / f"{year}.json"
     side = json.loads(meta_path.read_text())
-    side["retrieved_utc"] = (dt.datetime.now(dt.UTC) - dt.timedelta(hours=hours)).isoformat()
+    side["retrieved_utc"] = (
+        (now or dt.datetime.now(dt.UTC)) - dt.timedelta(hours=hours)
+    ).isoformat()
     meta_path.write_text(json.dumps(side))
 
 
@@ -583,10 +587,10 @@ def test_recent_year_older_than_24h_is_fetched_again(tmp_path):
     client = FakeClient(_csv_days("2024-01-01", 3))
     ad = _adapter(client, cache, now)
     ad.fetch_year(SITE, 2024, ALL)
-    _stored_age(cache, KEY, 2024, hours=23)
+    _stored_age(cache, KEY, 2024, hours=23, now=now)
     assert ad.fetch_year(SITE, 2024, ALL).meta["cache_hit"] is True
     assert len(client.calls) == 1
-    _stored_age(cache, KEY, 2024, hours=25)
+    _stored_age(cache, KEY, 2024, hours=25, now=now)
     again = ad.fetch_year(SITE, 2024, ALL)
     assert again.meta["cache_hit"] is False and len(client.calls) == 2
 
@@ -597,7 +601,9 @@ def test_year_ended_over_90_days_ago_is_never_fetched_again(tmp_path):
     client = FakeClient(_csv_days("2024-01-01", 3))
     ad = _adapter(client, cache, now)
     ad.fetch_year(SITE, 2024, ALL)
-    _stored_age(cache, KEY, 2024, hours=24 * 400)
+    _stored_age(
+        cache, KEY, 2024, hours=24 * 30, now=now
+    )  # retrieved 2025-05-02, after 2024 was final
     again = ad.fetch_year(SITE, 2024, ALL)
     assert again.meta["cache_hit"] is True and len(client.calls) == 1
 

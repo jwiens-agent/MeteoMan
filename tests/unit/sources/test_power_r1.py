@@ -139,9 +139,13 @@ def test_attribution_years_come_from_interval_starts():
 
 
 def test_whole_year_fetch_reports_that_year():
-    server = Server(_ok())
+    # last stamp is Dec 31 h23, whose interval END label is Jan 1 00:00 of the next year
+    body = _real().replace(b"20230621", b"20231231")
+    server = Server(_ok(body))
     ad, _ = _adapter(server)
-    assert ad.fetch_year(CHICAGO, 2023, ALL).meta["attribution_years"] == "2023"
+    data = ad.fetch_year(CHICAGO, 2023, ALL)
+    assert data.frame.index.max() == dt.datetime(2024, 1, 1, tzinfo=dt.UTC)
+    assert data.meta["attribution_years"] == "2023"
 
 
 # --- empty variable set --------------------------------------------------------------------

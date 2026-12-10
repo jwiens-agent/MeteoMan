@@ -38,8 +38,8 @@ import numpy as np
 import pandas as pd
 
 from meteoman.core import variables as V
-from meteoman.core.cache import RawCache, max_age_for_year
-from meteoman.core.errors import MeteoManError
+from meteoman.core.cache import RawCache, entry_retrieved
+from meteoman.core.errors import MeteoManError, SourceUnavailable
 from meteoman.core.model import Site
 from meteoman.sources.base import SourceData, SourceKind
 
@@ -104,11 +104,11 @@ class CredentialsMissing(MeteoManError):
         super().__init__(f"{msg} {detail}".strip())
 
 
-class CdsRequestError(MeteoManError):
+class CdsRequestError(SourceUnavailable):
     """The CDS request failed. The message never contains the key."""
 
 
-class Era5FormatError(MeteoManError, ValueError):
+class Era5FormatError(SourceUnavailable, ValueError):
     """The CDS reply is not the CSV this adapter expects."""
 
 
@@ -380,9 +380,11 @@ class Era5Adapter:
         cache = self._cache
         if cache is not None:
             key = location_key(site.lat, site.lon)
-            payload = cache.get("era5", key, year, max_age_for_year(year, self._now()))
-            side = cache.sidecar("era5", key, year) if payload is not None else None
-            if payload is not None and side and side.get("retrieved_utc"):
+            side = cache.sidecar("era5", key, year)
+            retrieved = entry_retrieved(side, self._now(), year, LATENCY_DAYS, end=end)
+            # age was judged above from the entry itself (D10), so no max_age here
+            payload = cache.get("era5", key, year, None) if retrieved is not None else None
+            if payload is not None and side is not None and retrieved is not None:
                 return self._build(
                     site,
                     payload,
@@ -390,7 +392,7 @@ class Era5Adapter:
                     end,
                     variables,
                     build_request(site.lat, site.lon, start, end),
-                    retrieved=str(side["retrieved_utc"]),
+                    retrieved=retrieved.isoformat(timespec="seconds"),
                     cache_hit=True,
                     url=side.get("url"),
                 )
@@ -457,8 +459,8 @@ class Era5Adapter:
             request["date"],
         )
         payload = self._client.retrieve(DATASET_ID, request)
-        # wall clock, not the injected now: RawCache expires entries against the real clock
-        retrieved = dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
+        # the injected clock, so the entry's age is judged on the same clock when it is read
+        retrieved = self._now().astimezone(dt.UTC).isoformat(timespec="seconds")
         csv_bytes = _unzip_csv(payload).encode("utf-8")
         data = self._build(
             site,
@@ -486,6 +488,7 @@ class Era5Adapter:
                     "grid_lat": data.meta["grid_lat"],
                     "grid_lon": data.meta["grid_lon"],
                     "retrieved_utc": retrieved,
+                    "end": end.isoformat(),
                 },
             )
         return data

@@ -3,7 +3,7 @@
 Kanban card: t_c9e0a27d
 
 ## What changed and why
-New `PowerAdapter` (`src/meteoman/sources/power.py`) fetches hourly sunshine data (global, direct and diffuse irradiance) from NASA POWER, one UTC year per request, no key. POWER stamps each value with the start of its hour; the adapter relabels it with the end of the hour (the rest of MeteoMan expects that), turns the fill value -999 into "missing", and caches the reply through the raw cache. It retries rate limiting (429) and server errors, and after 3 failed attempts raises `SourceUnavailable`, which T18 will use to fall back to ERA5 solar.
+New `PowerAdapter` (`src/meteoman/sources/power.py`) fetches hourly sunshine data (global, direct and diffuse irradiance) from NASA POWER, one UTC year per request, no key. POWER stamps each value with the start of its hour; the adapter relabels it with the end of the hour (the rest of MeteoMan expects that), turns the fill value -999 into "missing", and caches the reply through the raw cache. It retries rate limiting (429) and server errors, and after 3 failed attempts raises `SourceUnavailable` (an unparsable 200 reply raises it at once, with no retry), which T18 will use to fall back to ERA5 solar.
 
 Finding: POWER's hourly data is about **100 days** behind real time (on 2026-12-09 the newest value was 2026-08-31). So the adapter never asks for anything newer than today minus 120 days, and sends no request at all for a year with nothing published. A cached year is made permanent by the entry itself, not by the reader's clock: the sidecar records the last date the entry holds (`end`) and when it was retrieved. An entry is kept for good only if it runs to the end of the year **and** was retrieved more than 90 days after the year was fully published (year end + 120 days). Any other entry is good for 24 hours after it was retrieved, and a cached year whose `end` is older than what is published today is fetched again. So a year fetched while it was still being published is never frozen with missing months.
 
@@ -25,7 +25,7 @@ Finding: POWER's hourly data is about **100 days** behind real time (on 2026-12-
 4. `scripts/record/power.py` and `tests/fixtures/power/`: how the two one-day fixtures were recorded.
 
 ## Known limits
-- `SourceUnavailable` is defined in `power.py` because no shared place exists and `core/errors.py` was off limits for this card; T18 can move it if wanted.
+- `SourceUnavailable` lives in `core/errors.py` (shared by all source adapters); `power.py` re-exports it, so `from meteoman.sources.power import SourceUnavailable` still works.
 - The clamp is a fixed 120 days. If NASA's lag grows, the live clamp-edge test fails and names `LATENCY_DAYS`.
 - The README is untouched (it has no source section); POWER needs no key, so no new setting.
 - Only Chicago was probed live. Attribution text uses the placeholders `{version}` and `{date}`; `meta` carries `api_version`, `url` and `retrieved_utc` for T18 and the report to fill them.

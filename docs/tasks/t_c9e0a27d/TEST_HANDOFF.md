@@ -33,7 +33,7 @@ Branch `feat/t12-power` (worktree branch `wt/t_c9e0a27d`). Files: `src/meteoman/
 - `Retry-After` honoured, capped at 30 s. A failed year and an all-fill year are not cached.
 - Years outside 2001..current raise `ValueError` without a request; unknown variables raise `ValueError`.
 - A cached year younger than 120 + 90 days expires after 24 h; older years never (D10, see the guide).
-- Design points to check: `SourceUnavailable` lives in `power.py` (there is no shared definition; T18 imports it from there). The clamp is now minus 120 days, chosen from a live probe (below).
+- Design points to check: `SourceUnavailable` lives in `core/errors.py`; `power.py` re-exports it (T18 imports it from `core.errors`). The clamp is now minus 120 days, chosen from a live probe (below).
 
 ## Live probe behind the clamp (2026-12-09)
 Latest non-fill hourly value for Chicago: 2026-08-31 23 UTC, about 100 days old; September to December were all -999.0. To repeat it, request the same URL as `scripts/record/power.py` prints, with `start=20260825&end=20260905` and only `ALLSKY_SFC_SW_DWN`, and look for the last stamp whose value is not -999.0. The date will have moved on; expect the newest value to be at least about 90 days old.
