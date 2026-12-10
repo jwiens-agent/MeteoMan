@@ -43,3 +43,9 @@ Look in `man/history` and `man/upload`: the `.ddy`, `_design_stats.csv`, `report
 - EnergyPlus tests skip locally without `ENERGYPLUS_DIR`; CI runs them. I did not run EnergyPlus in my sandbox.
 - A heating enthalpy day whose humidity would be negative uses a humidity ratio of 0 (the coldest hour is then slightly above h_p).
 - The API/UI wiring is not part of this card.
+
+## Round 2 fixes
+
+- Heating DB: the mean coincident wet bulb is no longer clamped to T_p, so the written day has W = W(T_p, MCWB) at any site (the clamp caused the cold-site miss).
+- Cooling/heating enthalpy: an enthalpy whose humidity ratio would leave 0..0.03 at Max DB is limited to the enthalpy at W=0.03 (or 0); no ValueError. h_p stays in the CSV and report; the report adds `enthalpy_written_j_kg` for such days.
+- The two strict-xfail tests in test_ddy_tester.py are now plain tests.

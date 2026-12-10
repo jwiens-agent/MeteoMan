@@ -56,3 +56,9 @@ Expect 4 passed, none skipped. Also run `scripts/eplus_check.py` on a generated 
 - Upload with an unreadable EPW or no eligible hours: `RequestError`, no partial output.
 - A one-day EPW gives only that month's 10 days (documented, tested).
 - `common.py`: T20's `test_amy.py` passes unchanged.
+
+## Round 2 fixes
+
+- Heating DB: the mean coincident wet bulb is no longer clamped to T_p, so the written day has W = W(T_p, MCWB) at any site (the clamp caused the cold-site miss).
+- Cooling/heating enthalpy: an enthalpy whose humidity ratio would leave 0..0.03 at Max DB is limited to the enthalpy at W=0.03 (or 0); no ValueError. h_p stays in the CSV and report; the report adds `enthalpy_written_j_kg` for such days.
+- The two strict-xfail tests in test_ddy_tester.py are now plain tests.

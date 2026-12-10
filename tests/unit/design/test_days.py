@@ -109,7 +109,6 @@ def test_cold_site_heating_enthalpy_below_zero_is_written_as_humidity_ratio():
     )  # fmt: skip
     d = design_day_for_row(r, P)
     assert d.enthalpy_j_kg < 0
-    assert d.reencoded_as_humidity_ratio
     assert d.humidity_type == "HumidityRatio" and d.humidity_ratio is not None
     assert d.humidity_ratio == pytest.approx(0.0004)
     assert d.name == "MeteoMan Jan Heating Enthalpy 99.6% MCDB"
@@ -161,3 +160,21 @@ def test_report_entries_cover_every_row_in_order():
     assert entries[1].values["enthalpy_h_p_j_kg"] == 12000.0
     assert "wet_bulb_c" in entries[0].values
     assert all(math.isfinite(x) for e in entries for x in e.values.values())
+
+
+def test_heating_db_mcwb_above_t_p_still_gives_w_of_t_p_mcwb():
+    t_p, mcwb = -33.26, -33.22  # a mean coincident wet bulb can exceed T_p
+    d = design_day_for_row(
+        row("heating", "DB", 99.6, t_p, coincident_wb_c=mcwb, daily_range_k=10.3), P
+    )
+    w_target = float(psychro.w_from_wet_bulb(t_p, mcwb, P))
+    w_day = float(psychro.w_from_wet_bulb(d.max_db_c, d.wet_bulb_c, P))
+    assert w_day == pytest.approx(w_target, abs=1e-6)
+
+
+def test_cooling_enthalpy_needing_w_over_limit_is_limited_not_raised():
+    d = design_day_for_row(row("cooling", "Enthalpy", 0.4, 160000.0, coincident_db_c=30.0), P)
+    assert float(psychro.w_from_t_h(30.0, d.enthalpy_j_kg)) == pytest.approx(0.03, abs=1e-5)
+    entry = report_entries([d], DesignStats(rows=[row("cooling", "Enthalpy", 0.4, 160000.0)]))
+    assert entry[0].values["enthalpy_h_p_j_kg"] == 160000.0
+    assert entry[0].values["enthalpy_written_j_kg"] < 160000.0

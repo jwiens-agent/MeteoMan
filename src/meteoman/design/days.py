@@ -27,7 +27,12 @@ import numpy as np
 
 from meteoman import psychro
 from meteoman.core.model import Site
-from meteoman.ddy.model import DEFAULT_COOLING_CLEARNESS, DesignDay
+from meteoman.ddy.model import (
+    DEFAULT_COOLING_CLEARNESS,
+    ENTHALPY_RANGE_J_KG,
+    HUMIDITY_RATIO_RANGE,
+    DesignDay,
+)
 from meteoman.design.stats import DesignStats, DesignStatsRow
 from meteoman.report import model as rm
 
@@ -41,6 +46,21 @@ def _finite(row: DesignStatsRow, name: str, value: float) -> float:
             "(too few eligible hours or days to build this design day)"
         )
     return float(value)
+
+
+def _keep_ratio_valid(max_db: float, h: float) -> float:
+    """Limit an out-of-EnergyPlus-range enthalpy so its humidity ratio stays within 0..0.03.
+
+    Such a day is written as ``HumidityRatio`` (option A); a W beyond the DDY model's range
+    would otherwise raise. The limit is the enthalpy at W = 0.03 (or 0), reached only at
+    extreme sites; the report keeps h_p and lists the enthalpy written.
+    """
+    lo, hi = ENTHALPY_RANGE_J_KG
+    if lo <= h <= hi:
+        return h
+    h_min = float(psychro.enthalpy(max_db, 0.0))
+    h_max = float(psychro.enthalpy(max_db, HUMIDITY_RATIO_RANGE[1] * 0.9999))
+    return min(max(h, h_min), h_max)
 
 
 def design_day_for_row(
@@ -69,12 +89,14 @@ def design_day_for_row(
         mcdb = _finite(row, "MCDB", row.coincident_db_c)
         return DesignDay(
             max_db_c=mcdb,
-            enthalpy_j_kg=_finite(row, "design value", row.value),
+            enthalpy_j_kg=_keep_ratio_valid(mcdb, _finite(row, "design value", row.value)),
             **common,  # type: ignore[arg-type]
         )
     if row.metric == "DB":
         t_p = _finite(row, "design value", row.value)
-        mcwb = min(_finite(row, "MCWB", row.coincident_wb_c), t_p)
+        # The mean coincident wet bulb can sit a little above T_p (it is a mean); it is not
+        # clamped here so the day's humidity ratio is exactly W(T_p, MCWB).
+        mcwb = _finite(row, "MCWB", row.coincident_wb_c)
         w_p = float(psychro.w_from_wet_bulb(t_p, mcwb, pressure_pa))
         max_db = t_p + rng
         wb = float(psychro.wet_bulb_from_w(max_db, w_p, pressure_pa))
@@ -85,7 +107,7 @@ def design_day_for_row(
     max_db = mcdb + rng
     return DesignDay(
         max_db_c=max_db,
-        enthalpy_j_kg=float(psychro.enthalpy(max_db, w_p)),
+        enthalpy_j_kg=_keep_ratio_valid(max_db, float(psychro.enthalpy(max_db, w_p))),
         **common,  # type: ignore[arg-type]
     )
 
@@ -125,6 +147,8 @@ def report_entries(days: Iterable[DesignDay], stats: DesignStats) -> list[rm.Des
             values["enthalpy_h_p_j_kg"] = float(r.value)
             if d.humidity_ratio is not None:
                 values["humidity_ratio_written"] = float(d.humidity_ratio)
+            if d.enthalpy_j_kg is not None and abs(d.enthalpy_j_kg - float(r.value)) > 1.0:
+                values["enthalpy_written_j_kg"] = float(d.enthalpy_j_kg)  # h_p was limited
         if np.isfinite(r.coincident_wb_c):
             values["coincident_wb_c"] = float(r.coincident_wb_c)
         out.append(

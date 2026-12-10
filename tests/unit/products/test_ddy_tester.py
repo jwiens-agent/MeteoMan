@@ -158,11 +158,6 @@ def test_heating_db_days_hit_t_p_and_w(site, request):
     _check_heating_db_days(request.getfixturevalue(site))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="DEFECT: below about -30 C heating DB W misses W(T_p, MCWB) by >1e-5",
-)
 def test_very_cold_site_heating_db_humidity_ratio(tmp_path):
     _check_heating_db_days(_run(tmp_path, -27.0))  # January T_p about -33 C
 
@@ -207,11 +202,6 @@ def test_humid_site_enthalpy_days_in_range_stay_enthalpy_type(hot):
         assert "Original enthalpy" not in d["_comment"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason="DEFECT: h over ~125000 J/kg gives W > 0.03 and a bare ValueError",
-)
 def test_very_humid_site_does_not_crash_with_a_bare_value_error(tmp_path):
     res = _run(tmp_path, 9.0)  # fake reanalysis +9 K: peak enthalpy ~ 135000 J/kg, W ~ 0.036
     assert len(_days(res.files[0].read_text())) <= 120
