@@ -23,3 +23,7 @@ class CacheError(MeteoManError):
 
 class InvalidCacheKey(CacheError, ValueError):
     """A cache source or key is empty or could escape the cache root."""
+
+
+class SourceUnavailable(MeteoManError):
+    """A data source could not deliver; the pipeline falls back to another source."""

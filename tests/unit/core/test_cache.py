@@ -168,3 +168,20 @@ def test_corrupt_deflate_body_is_a_miss(cache):
         raw[i] ^= 0xFF
     gz.write_bytes(bytes(raw))
     assert cache.get("s", "k", 2020, None) is None
+
+
+def test_entry_max_age_is_judged_from_retrieval_not_from_now():
+    from datetime import UTC, datetime, timedelta
+
+    from meteoman.core.cache import RECENT_MAX_AGE, entry_max_age
+
+    # year 2026 + 120 d latency is final on 2027-04-30; permanent 90 d later (2027-07-30)
+    before = datetime(2027, 7, 29, tzinfo=UTC)
+    after = datetime(2027, 7, 31, tzinfo=UTC)
+    assert entry_max_age(2026, before, 120) == RECENT_MAX_AGE
+    assert entry_max_age(2026, after, 120) is None
+    assert entry_max_age(2026, after, 0) is None
+    assert entry_max_age(2026, datetime(2027, 3, 1, tzinfo=UTC), 0) == RECENT_MAX_AGE
+    assert entry_max_age(2026, before, 120, recent=timedelta(hours=1)) == timedelta(hours=1)
+    with pytest.raises(ValueError):
+        entry_max_age(2026, datetime(2027, 8, 1), 120)
