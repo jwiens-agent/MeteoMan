@@ -13,6 +13,7 @@ import math
 import re
 from pathlib import Path
 
+from meteoman.core import variables as v
 from meteoman.epw import fields as f
 from meteoman.epw.model import EpwFile, EpwHeader, EpwLocation, GroundTemperatureLayer
 
@@ -103,6 +104,18 @@ def header_lines(header: EpwHeader) -> list[str]:
     ]
 
 
+#: Canonical ceiling (m) from which the sky is unlimited; EPW writes 77777 for it.
+CEILING_UNLIMITED_M = 22000.0
+EPW_CEILING_UNLIMITED = 77777.0
+
+
+def _epw_value(fld: f.EpwField, x: float) -> float:
+    """The canonical value as EPW wants it: unlimited ceiling (>= 22000 m) is code 77777."""
+    if fld.column == v.CEILING and x >= CEILING_UNLIMITED_M:
+        return EPW_CEILING_UNLIMITED
+    return x
+
+
 def _fmt_number(x: float, fmt: str, missing: str) -> str:
     if x is None or (isinstance(x, float) and math.isnan(x)):
         return missing
@@ -159,7 +172,9 @@ def data_lines(epw: EpwFile) -> list[str]:
             else:
                 columns.append([fld.missing if _isnull(x) else str(x) for x in col])
         else:
-            columns.append([_fmt_number(float(x), fld.fmt, fld.missing) for x in col])
+            columns.append(
+                [_fmt_number(_epw_value(fld, float(x)), fld.fmt, fld.missing) for x in col]
+            )
     return [",".join(row) for row in zip(*columns, strict=True)]
 
 

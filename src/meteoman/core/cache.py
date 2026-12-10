@@ -15,7 +15,7 @@ import os
 import re
 import tempfile
 import zlib
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from meteoman.core.errors import DataDirMissing, InvalidCacheKey
@@ -158,3 +158,40 @@ class RawCache:
         if not base.is_dir():
             return []
         return sorted(p.name for p in base.iterdir() if p.is_dir() and not p.name.startswith("."))
+
+
+#: A ``retrieved_utc`` further ahead of the reader's clock than this is not trusted (clock skew
+#: allowance); such an entry is a miss, so a bogus future stamp can never make an entry permanent.
+FUTURE_SKEW = timedelta(minutes=5)
+
+
+def entry_retrieved(
+    side: dict | None,
+    now: datetime,
+    year: int,
+    latency_days: int = 0,
+    *,
+    end: date | None = None,
+) -> datetime | None:
+    """The entry's ``retrieved_utc`` if the sidecar ``side`` is still a valid hit, else ``None``.
+
+    Misses: no sidecar; ``retrieved_utc`` missing, unparsable or naive; ``retrieved_utc`` more
+    than :data:`FUTURE_SKEW` after ``now``; (when ``end`` is given) a sidecar ``end`` that is
+    missing, unparsable or earlier than ``end``; or an entry past its D10 age limit
+    (:func:`entry_max_age`, judged from the entry's own ``retrieved_utc``).
+    """
+    if not side:
+        return None
+    try:
+        retrieved = datetime.fromisoformat(str(side["retrieved_utc"]))
+        entry_end = date.fromisoformat(str(side["end"])) if end is not None else None
+    except (KeyError, ValueError):
+        return None
+    if retrieved.tzinfo is None or retrieved - now > FUTURE_SKEW:
+        return None
+    if end is not None and (entry_end is None or entry_end < end):
+        return None
+    max_age = entry_max_age(year, retrieved, latency_days)
+    if max_age is not None and now - retrieved > max_age:
+        return None
+    return retrieved

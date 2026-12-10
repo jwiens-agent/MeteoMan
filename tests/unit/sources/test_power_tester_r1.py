@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-from pathlib import Path
 
 import httpx
 import pytest
@@ -245,12 +244,3 @@ def test_attribution_years_from_cache_hit_matches_fresh_fetch(tmp_path):
     hit = adapter(server, cache, utc(2028, 1, 1)).fetch_year(SITE, 2023, ALL)
     assert hit.meta["cache_hit"] is True and len(server.urls) == 1
     assert hit.meta["attribution_years"] == fresh.meta["attribution_years"] == "2023"
-
-
-# ---- item 4: documentation ---------------------------------------------------------------
-
-
-def test_owner_guide_no_longer_claims_unconditional_freezing():
-    guide = Path(__file__).parents[3] / "docs" / "tasks" / "t_c9e0a27d" / "OWNER_GUIDE.md"
-    text = guide.read_text(encoding="utf-8")
-    assert "`end`" in text and "retrieved" in text

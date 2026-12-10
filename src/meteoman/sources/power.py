@@ -39,7 +39,7 @@ import pandas as pd
 
 from meteoman import timegrid
 from meteoman.core import variables as V
-from meteoman.core.cache import RawCache, entry_max_age
+from meteoman.core.cache import RawCache, entry_retrieved
 from meteoman.core.errors import SourceUnavailable
 from meteoman.core.model import Site
 from meteoman.sources.base import SourceData, SourceKind
@@ -228,17 +228,8 @@ class PowerAdapter:
         """
         key = location_key(site.lat, site.lon)
         side = cache.sidecar("power", key, year)
-        if not side:
-            return None
-        try:
-            entry_end = dt.date.fromisoformat(str(side["end"]))
-            retrieved = dt.datetime.fromisoformat(str(side["retrieved_utc"]))
-        except (KeyError, ValueError):
-            return None
-        if retrieved.tzinfo is None or entry_end < end:
-            return None
-        max_age = entry_max_age(year, retrieved, LATENCY_DAYS)
-        if max_age is not None and self._now() - retrieved > max_age:
+        retrieved = entry_retrieved(side, self._now(), year, LATENCY_DAYS, end=end)
+        if side is None or retrieved is None:
             return None
         payload = cache.get("power", key, year, None)  # hash check; age was judged above
         if payload is None:
