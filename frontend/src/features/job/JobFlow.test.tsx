@@ -311,6 +311,11 @@ describe("progress and downloads", () => {
       warnings: [{ code: "w1", message: "Some months were mostly filled" }],
       tmy: { months: [{ month: 1, source_year: 2014 }, { month: 2, source_year: 2019 }] },
       excluded_months: [{ year: 2016, month: 7, filled_share: 0.55 }],
+      licensing: {
+        non_us_rule: true,
+        replaced: [{ variable: "dry_bulb_c", restricted: 120, excluded: 0 }],
+        cc_by_providers: [{ code: 158, name: "Met Éireann" }],
+      },
     });
     const { go } = await started({ job, report });
     expect(screen.getByRole("button", { name: "Go to downloads" })).toBeInTheDocument();
@@ -325,6 +330,9 @@ describe("progress and downloads", () => {
     expect(screen.getByText(/Jan 2014, Feb 2019/)).toBeInTheDocument();
     expect(screen.getByText(/Jul 2016 \(55% filled\)/)).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "Attribution" })).toHaveTextContent("Data: NOAA GHCNh");
+    expect(screen.getByRole("heading", { name: "Data licensing" })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Licence replacements" })).toHaveTextContent("dry_bulb_c: 120 restricted");
+    expect(screen.getByText(/CC BY providers:/)).toHaveTextContent("Met Éireann (158)");
   });
 
   it("falls back to the job's warnings when report.json is missing", async () => {

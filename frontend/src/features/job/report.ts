@@ -6,6 +6,14 @@ export interface ReportSummary {
   warnings: { code: string; message: string }[];
   tmyMonths: { month: number; sourceYear: number }[];
   excludedMonths: { year: number; month: number; filledShare: number }[];
+  licensing: LicensingSummary | null;
+}
+
+/** `licensing` of report.json (T32): present when a licence rule applied to the station. */
+export interface LicensingSummary {
+  nonUsRule: boolean;
+  replaced: { variable: string; restricted: number; excluded: number }[];
+  ccByProviders: { code: number; name: string }[];
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
@@ -24,7 +32,23 @@ export function parseReport(raw: unknown): ReportSummary | null {
     warnings: [],
     tmyMonths: [],
     excludedMonths: [],
+    licensing: null,
   };
+  if (isObj(raw.licensing)) {
+    const lic = raw.licensing;
+    out.licensing = { nonUsRule: lic.non_us_rule === true, replaced: [], ccByProviders: [] };
+    for (const r of arr(lic.replaced)) {
+      if (!isObj(r)) continue;
+      out.licensing.replaced.push({
+        variable: str(r.variable),
+        restricted: num(r.restricted) ?? 0,
+        excluded: num(r.excluded) ?? 0,
+      });
+    }
+    for (const p of arr(lic.cc_by_providers)) {
+      if (isObj(p)) out.licensing.ccByProviders.push({ code: num(p.code) ?? 0, name: str(p.name) });
+    }
+  }
   for (const s of arr(raw.sources)) {
     if (isObj(s)) out.sources.push({ name: str(s.name), licence: str(s.licence), attribution: str(s.attribution) });
   }

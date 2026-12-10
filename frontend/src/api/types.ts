@@ -393,6 +393,8 @@ export interface components {
             iso_code?: string | null;
             /** Lat */
             lat: number;
+            /** Licence Hint */
+            licence_hint?: ("observed" | "may_use_reanalysis") | null;
             /** Lon */
             lon: number;
             /** Mean Completeness */
@@ -430,6 +432,8 @@ export interface components {
             iso_code?: string | null;
             /** Lat */
             lat: number;
+            /** Licence Hint */
+            licence_hint?: ("observed" | "may_use_reanalysis") | null;
             /** Lon */
             lon: number;
             /** Mean Completeness */

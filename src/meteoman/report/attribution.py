@@ -11,6 +11,7 @@ Placeholders in braces are filled by
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 
@@ -102,6 +103,20 @@ def attribution_text(key: str, **values: str) -> str:
     Unfilled placeholders are left visible, never invented.
     """
     return _fill(SOURCES[key].notice, values)
+
+
+def cc_by_notice(providers: Sequence[tuple[int, str]]) -> str:
+    """Attribution sentence for the CC BY providers of GHCNh source codes (DATA_LICENSING §6).
+
+    Used for stations outside the US, whose open-access and CC BY values may be used.
+    """
+    if not providers:
+        return ""
+    names = "; ".join(f"{name} (GHCNh source code {code})" for code, name in providers)
+    return (
+        "Observations from some providers are licensed CC BY (Creative Commons Attribution): "
+        f"{names}."
+    )
 
 
 def citation_text(key: str, **values: str) -> str:

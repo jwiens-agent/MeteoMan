@@ -60,6 +60,7 @@ from meteoman.pipeline.history import ProcessingOptions
 from meteoman.sources import power
 from meteoman.sources.registry import SourceRegistry
 from meteoman.stations.catalog import Catalog, StationInfo
+from meteoman.stations.restrictions import licence_hint
 from meteoman.tmy.method import DEFAULT_WEIGHTS
 
 __all__ = ["DEFAULT_HOSTS", "UPLOAD_MAX_BYTES", "create_app", "default_static_dir"]
@@ -140,6 +141,7 @@ def _station_out(info: StationInfo, years: dict[int, float] | None = None) -> di
         "por_start": info.por_start,
         "por_end": info.por_end,
         "mean_completeness": mean,
+        "licence_hint": licence_hint(info.id),
     }
 
 

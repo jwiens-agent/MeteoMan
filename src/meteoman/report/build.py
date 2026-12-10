@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from meteoman.report.attribution import SOURCES, attribution_text, citation_text
+from collections.abc import Sequence
+
+from meteoman.report.attribution import SOURCES, attribution_text, cc_by_notice, citation_text
 from meteoman.report.model import SourceInfo
 
 
@@ -21,11 +23,13 @@ def source_info(
     retrieved_utc: str | None = None,
     subset: str | None = None,
     version: str | None = None,
+    cc_by_providers: Sequence[tuple[int, str]] = (),
 ) -> SourceInfo:
     """Build the :class:`SourceInfo` for ``key`` using the texts in ``attribution.SOURCES``.
 
     ``years``, ``subset`` (GHCNh), ``version`` (POWER) and ``retrieved_utc`` fill the
     placeholders of the texts; values not given stay as visible placeholders.
+    ``cc_by_providers`` (GHCNh, non-US station) adds the CC BY provider attribution.
     """
     entry = SOURCES[key]
     years = sorted(set(years or []))
@@ -36,11 +40,14 @@ def source_info(
         "version": version or "2.x.x",
         "date": retrieved_utc[:10].replace("-", "/") if retrieved_utc else "YYYY/MM/DD",
     }
+    attribution = attribution_text(key, **values)
+    if key == "ghcnh" and cc_by_providers:
+        attribution = f"{attribution} {cc_by_notice(cc_by_providers)}"
     return SourceInfo(
         key=key,  # type: ignore[arg-type]
         name=entry.name,
         licence=entry.licence,
-        attribution=attribution_text(key, **values),
+        attribution=attribution,
         citation=citation_text(key, **values),
         url=entry.url,
         retrieved_utc=retrieved_utc,

@@ -495,6 +495,35 @@ export default function JobFlow({
                 .join(", ")}
             </p>
           )}
+          {report && report.licensing && (
+            <>
+              <h4>Data licensing</h4>
+              {report.licensing.nonUsRule && (
+                <p>
+                  This station is outside the US: only observations from open-access or CC BY
+                  sources were used; every other value was replaced from ERA5.
+                </p>
+              )}
+              {report.licensing.replaced.length > 0 ? (
+                <ul aria-label="Licence replacements">
+                  {report.licensing.replaced.map((r) => (
+                    <li key={r.variable}>
+                      {r.variable}: {r.restricted} restricted
+                      {r.excluded > 0 ? `, ${r.excluded} from excluded source 357 (CC-BY-NC)` : ""}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p>No observation values had to be replaced.</p>
+              )}
+              {report.licensing.ccByProviders.length > 0 && (
+                <p>
+                  CC BY providers:{" "}
+                  {report.licensing.ccByProviders.map((p) => `${p.name} (${p.code})`).join("; ")}
+                </p>
+              )}
+            </>
+          )}
           {report && report.sources.length > 0 && (
             <>
               <h4>Data sources and attribution</h4>

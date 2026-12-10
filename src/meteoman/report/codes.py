@@ -52,6 +52,15 @@ _ENTRIES = (
         ("meteoman.pipeline.history",),
     ),
     WarningCode(
+        "LICENCE_VALUES_REPLACED",
+        "Some station observations may not be used because of their data licence (non-US values "
+        "that are not open-access or CC BY, and source 357 everywhere), so they were replaced by "
+        "ERA5 values through the normal gap filling. The message gives the number of replaced "
+        "observation values per variable; the Data licensing section of the report has the "
+        "split by reason.",
+        ("meteoman.pipeline.history",),
+    ),
+    WarningCode(
         "FEW_YEARS",
         "The typical year was built from fewer than 10 years of data, so it is less "
         "representative of the long-term climate.",

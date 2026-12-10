@@ -37,6 +37,7 @@ from meteoman.report.build import source_info
 from meteoman.report.markdown import render_markdown
 from meteoman.report.model import Report, render_json
 from meteoman.sources.registry import SourceRegistry
+from meteoman.stations.restrictions import load_restrictions
 from meteoman.timegrid import epw_fields
 
 __all__ = [
@@ -327,6 +328,10 @@ def source_infos(
         kwargs: dict[str, Any] = {}
         if key == "ghcnh" and history.site.station_id:
             kwargs["subset"] = f"Station {history.site.station_id}"
+        if key == "ghcnh" and history.stats.licence_non_us:
+            kwargs["cc_by_providers"] = [
+                (p.code, p.name) for p in load_restrictions().cc_by_providers
+            ]
         if key == "power":
             versions = [m.get("api_version") for m in metas if m.get("api_version")]
             if versions:
@@ -587,7 +592,32 @@ def build_report(
         solar=rm.SolarSection(years=solar_years),
         outputs=list(outputs),
         warnings=[*all_warnings, *warnings],
+        licensing=licensing_section(history) if history is not None else None,
         **sections,
+    )
+
+
+def licensing_section(history: History) -> rm.LicensingSection | None:
+    """The report's data-licensing section (T32); ``None`` when no licence rule had an effect.
+
+    Present for a non-US station (the CC BY providers are named) and whenever values were
+    replaced, including source 357 on a US station. Counts are for the whole history years.
+    """
+    stats = history.stats
+    if not stats.licence_non_us and not stats.licence_replaced:
+        return None
+    providers = (
+        [rm.CcByProviderInfo(code=p.code, name=p.name) for p in load_restrictions().cc_by_providers]
+        if stats.licence_non_us
+        else []
+    )
+    return rm.LicensingSection(
+        non_us_rule=stats.licence_non_us,
+        replaced=[
+            rm.LicenceReplacedStat(variable=var, restricted=r.restricted, excluded=r.excluded)
+            for var, r in sorted(stats.licence_replaced.items())
+        ],
+        cc_by_providers=providers,
     )
 
 

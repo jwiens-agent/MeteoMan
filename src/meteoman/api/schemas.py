@@ -239,6 +239,9 @@ class StationOut(BaseModel):
     por_start: int | None = None
     por_end: int | None = None
     mean_completeness: float | None = None
+    # T32 UI hint: "may_use_reanalysis" for a station outside the US (some values may be
+    # replaced from reanalysis because of data licensing); the filtering itself is per value.
+    licence_hint: Literal["observed", "may_use_reanalysis"] | None = None
 
 
 class StationDetailOut(StationOut):

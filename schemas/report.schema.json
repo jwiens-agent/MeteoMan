@@ -1,5 +1,24 @@
 {
   "$defs": {
+    "CcByProviderInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "integer"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "name"
+      ],
+      "title": "CcByProviderInfo",
+      "type": "object"
+    },
     "DesignDayEntry": {
       "additionalProperties": false,
       "properties": {
@@ -186,6 +205,62 @@
       "type": "object"
     },
     "JsonValue": {},
+    "LicenceReplacedStat": {
+      "additionalProperties": false,
+      "description": "Observation values of one variable removed because of licensing (T32).",
+      "properties": {
+        "excluded": {
+          "minimum": 0,
+          "title": "Excluded",
+          "type": "integer"
+        },
+        "restricted": {
+          "minimum": 0,
+          "title": "Restricted",
+          "type": "integer"
+        },
+        "variable": {
+          "title": "Variable",
+          "type": "string"
+        }
+      },
+      "required": [
+        "variable",
+        "restricted",
+        "excluded"
+      ],
+      "title": "LicenceReplacedStat",
+      "type": "object"
+    },
+    "LicensingSection": {
+      "additionalProperties": false,
+      "description": "How the GHCNh licence decision was applied to this station (DATA_LICENSING \u00a78).",
+      "properties": {
+        "cc_by_providers": {
+          "items": {
+            "$ref": "#/$defs/CcByProviderInfo"
+          },
+          "title": "Cc By Providers",
+          "type": "array"
+        },
+        "non_us_rule": {
+          "title": "Non Us Rule",
+          "type": "boolean"
+        },
+        "replaced": {
+          "items": {
+            "$ref": "#/$defs/LicenceReplacedStat"
+          },
+          "title": "Replaced",
+          "type": "array"
+        }
+      },
+      "required": [
+        "non_us_rule"
+      ],
+      "title": "LicensingSection",
+      "type": "object"
+    },
     "OutputFile": {
       "additionalProperties": false,
       "properties": {
@@ -579,6 +654,17 @@
     },
     "job": {
       "$ref": "#/$defs/JobInfo"
+    },
+    "licensing": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LicensingSection"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "mode": {
       "anyOf": [

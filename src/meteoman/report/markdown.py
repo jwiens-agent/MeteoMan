@@ -162,6 +162,26 @@ def render_markdown(report: Report) -> str:
             out.append(f"- **{d.name}** ({d.kind}{extra}{mon})")
             out += [f"  - {k}: {v:g}" for k, v in sorted(d.values.items())]
 
+    if r.licensing:
+        lic = r.licensing
+        out += ["", "## Data licensing", ""]
+        if lic.non_us_rule:
+            out.append(
+                "This station is outside the US. Only observation values from open-access or "
+                "CC BY GHCNh sources were used; every other value was replaced from ERA5."
+            )
+        if lic.replaced:
+            out += ["", "Observation values replaced because of licensing:", ""]
+            out += _table(
+                ["Variable", "Restricted source", "Source 357 (CC-BY-NC)"],
+                [[x.variable, str(x.restricted), str(x.excluded)] for x in lic.replaced],
+            )
+        else:
+            out += ["", "No observation values had to be replaced."]
+        if lic.cc_by_providers:
+            out += ["", "CC BY providers (attribution required):", ""]
+            out += [f"- {p.name} (GHCNh source code {p.code})" for p in lic.cc_by_providers]
+
     out += ["", "## Output files", ""]
     if r.outputs:
         out += _table(

@@ -121,6 +121,27 @@ class ReportWarning(_Model):
     message: str
 
 
+class LicenceReplacedStat(_Model):
+    """Observation values of one variable removed because of licensing (T32)."""
+
+    variable: str
+    restricted: int = Field(ge=0)  # non-US value whose source code is not open-access / CC BY
+    excluded: int = Field(ge=0)  # source 357 (CC-BY-NC), removed for every station
+
+
+class CcByProviderInfo(_Model):
+    code: int
+    name: str
+
+
+class LicensingSection(_Model):
+    """How the GHCNh licence decision was applied to this station (DATA_LICENSING §8)."""
+
+    non_us_rule: bool  # True: only open-access / CC BY values of this non-US station were used
+    replaced: list[LicenceReplacedStat] = Field(default_factory=list)
+    cc_by_providers: list[CcByProviderInfo] = Field(default_factory=list)
+
+
 class Report(_Model):
     schema_version: Literal[1] = 1
     job: JobInfo
@@ -136,6 +157,7 @@ class Report(_Model):
     design_days: DesignDaySection | None = None
     outputs: list[OutputFile] = Field(default_factory=list)
     warnings: list[ReportWarning] = Field(default_factory=list)
+    licensing: LicensingSection | None = None  # station mode with a licence rule in effect (T32)
 
     @model_validator(mode="after")
     def _mode_matches_product(self) -> Report:

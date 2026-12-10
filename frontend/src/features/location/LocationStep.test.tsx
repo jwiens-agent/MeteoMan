@@ -439,3 +439,65 @@ describe("nearestWorldLon", () => {
     expect(nearestWorldLon(-100, 0)).toBe(-100);
   });
 });
+
+describe("LocationStep data licensing (T32)", () => {
+  const madrid: StationOut = {
+    ...chicago,
+    id: "SP000003195",
+    name: "MADRID",
+    country: "SP",
+    licence_hint: "may_use_reanalysis",
+  };
+
+  it("shows why a non-US station may be partly filled from reanalysis", async () => {
+    const stations = {
+      searchStations: vi.fn(async () => [madrid]),
+      nearbyStations: vi.fn(async () => [{ distance_km: 3, station: madrid }]),
+    };
+    render(
+      <LocationStep
+        stations={stations}
+        loadConfig={async () => config}
+        debounceMs={50}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.queryByLabelText("Data licensing notice")).toBeNull();
+    fireEvent.change(screen.getByLabelText(/Search stations/), {
+      target: { value: "madrid" },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /MADRID/ }));
+    const notice = await screen.findByLabelText("Data licensing notice");
+    expect(notice).toHaveTextContent(/outside the US/);
+    expect(notice).toHaveTextContent(/open-access or CC BY/);
+    expect(notice).toHaveTextContent(/ERA5/);
+    const list = await screen.findByRole("list", { name: "Nearby stations" });
+    expect(within(list).getByText(/partly reanalysis/)).toBeInTheDocument();
+  });
+
+  it("shows no notice for a US station", async () => {
+    const stations = {
+      searchStations: vi.fn(async () => [
+        { ...chicago, licence_hint: "observed" as const },
+      ]),
+      nearbyStations: vi.fn(async () => near),
+    };
+    render(
+      <LocationStep
+        stations={stations}
+        loadConfig={async () => config}
+        debounceMs={50}
+        onChange={vi.fn()}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText(/Search stations/), {
+      target: { value: "chic" },
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: /CHICAGO OHARE/ }),
+    );
+    await screen.findByText(/Selected station/);
+    expect(screen.queryByLabelText("Data licensing notice")).toBeNull();
+    expect(screen.queryByText(/partly reanalysis/)).toBeNull();
+  });
+});

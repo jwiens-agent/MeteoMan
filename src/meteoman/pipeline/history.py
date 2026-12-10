@@ -52,6 +52,7 @@ from meteoman.sources import ghcnh as ghcnh_mod
 from meteoman.sources.base import SourceAdapter, SourceData
 from meteoman.sources.era5 import CredentialsMissing
 from meteoman.sources.registry import SourceRegistry
+from meteoman.stations.restrictions import Replaced, apply_restrictions
 
 log = logging.getLogger(__name__)
 
@@ -72,6 +73,7 @@ Mode = Literal["station", "reanalysis"]
 SOLAR_FALLBACK = "SOLAR_FALLBACK_ERA5"
 REANALYSIS_SMOOTHS = "REANALYSIS_SMOOTHS_EXTREMES"
 GAPS_UNFILLED = "GAPS_UNFILLED"
+LICENCE_REPLACED = "LICENCE_VALUES_REPLACED"
 
 _SOLAR = (v.GHI, v.DNI, v.DHI)
 _GHCNH_MARGIN_H = 0.5
@@ -133,6 +135,10 @@ class HistoryStats:
     solar_by_year: dict[int, str] = field(default_factory=dict)  # UTC year -> source name
     regularise: dict[str, int] = field(default_factory=dict)
     warnings: list[HistoryWarning] = field(default_factory=list)
+    # T32: observation values removed because of licensing, per variable (station mode only),
+    # and whether the non-US rule was in force for the station.
+    licence_replaced: dict[str, Replaced] = field(default_factory=dict)
+    licence_non_us: bool = False
 
     def warning_codes(self) -> list[str]:
         return [w.code for w in self.warnings]
@@ -216,6 +222,8 @@ class _Run:
         self.warnings: list[HistoryWarning] = []
         self._era5: pd.DataFrame | None = None
         self._solar_by_year: dict[int, str] = {}
+        self._licence_replaced: dict[str, Replaced] = {}
+        self._licence_non_us = False
 
     # ------------------------------------------------------------------ helpers
     def _use(self, adapter: SourceAdapter, role: str) -> SourceUse:
@@ -383,6 +391,8 @@ class _Run:
             solar_by_year=self._solar_by_year,
             regularise=reg_stats,
             warnings=self.warnings,
+            licence_replaced=dict(self._licence_replaced),
+            licence_non_us=self._licence_non_us,
         )
         prog("derive", 1.0)
         return History(site=site, data=data, stats=stats)
@@ -401,7 +411,12 @@ class _Run:
             else ghcnh_mod.empty_frame(adapter.variables)
         )
         code_cols = [c for c in reports.columns if c.endswith(ghcnh_mod.SOURCE_CODE_SUFFIX)]
-        reports = reports.drop(columns=code_cols)
+        # T32: licence filter on the per-value source codes, then the codes are dropped
+        filtered = apply_restrictions(reports, self.site.station_id)
+        self._licence_non_us = filtered.non_us
+        self._licence_replaced = filtered.replaced
+        self._warn_licence(filtered.replaced)
+        reports = filtered.reports.drop(columns=code_cols)
         reg = regularise(reports, self.grid, source=adapter.name)
         reg_stats["duplicates_dropped"] = int(reg.duplicates_dropped)
         reg_stats["multi_report_hours"] = int(reg.multi_report_hours)
@@ -411,6 +426,17 @@ class _Run:
         if self._gap_columns(data)[0] or self._solar_needs_era5():
             self.registry.require_reanalysis()
         return data
+
+    def _warn_licence(self, replaced: dict[str, Replaced]) -> None:
+        """One ``LICENCE_VALUES_REPLACED`` warning naming the variables and the counts (T32)."""
+        if not replaced:
+            return
+        parts = [f"{var} {r.total}" for var, r in sorted(replaced.items())]
+        self._warn(
+            LICENCE_REPLACED,
+            "Observation values replaced because of data licensing (the gaps are filled from "
+            "reanalysis): " + ", ".join(parts) + ".",
+        )
 
     def _reanalysis_base(self) -> HourlyData:
         self.registry.require_reanalysis()

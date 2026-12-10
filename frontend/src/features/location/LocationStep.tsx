@@ -28,6 +28,10 @@ interface Props {
 
 type Point = { lat: number; lon: number };
 
+/** T32: shown for a station outside the US, where licensing decides which values may be used. */
+export const LICENCE_NOTICE =
+  "Data licensing: this station is outside the US. Only observations from open-access or CC BY sources are used; other values are replaced by ERA5 reanalysis (the report says how many).";
+
 function porText(s: StationOut): string {
   if (s.por_start == null && s.por_end == null) return "period unknown";
   return `${s.por_start ?? "?"}–${s.por_end ?? "?"}`;
@@ -251,6 +255,12 @@ export default function LocationStep({
           Selected station: {selection.station.name} ({selection.station.id})
         </p>
       )}
+      {selection?.mode === "station" &&
+        selection.station.licence_hint === "may_use_reanalysis" && (
+          <p role="note" aria-label="Data licensing notice">
+            {LICENCE_NOTICE}
+          </p>
+        )}
 
       {point && (
         <div>
@@ -267,6 +277,9 @@ export default function LocationStep({
                 <strong>{n.station.name}</strong> ({n.station.id}),{" "}
                 {n.distance_km.toFixed(1)} km, period {porText(n.station)}{" "}
                 <CompletenessBar value={n.station.mean_completeness} />{" "}
+                {n.station.licence_hint === "may_use_reanalysis" && (
+                  <em>(partly reanalysis: licensing)</em>
+                )}{" "}
                 <button type="button" onClick={() => pickStation(n.station)}>
                   Use this station
                 </button>
