@@ -52,3 +52,8 @@ Open the address it prints (http://127.0.0.1:8000 by default). Fake sources give
 - Not tested by me: the built app in a real browser (the sandbox /tmp was full, so I could not start the server). The unit tests use mocked API calls; the tester drives the built app. The click path above was written from the code, so adjust the station search text and dates to what the fake data holds.
 - The report summary reads `report.json` defensively; if it cannot be read, the job's own warnings are shown instead.
 - Uploads are limited to 10 MB (checked in the browser and by the server) and unused uploads are deleted after 24 hours.
+
+## Cleanup 6 additions (see docs/tasks/t_a649889c)
+- TMY weights must sum to 1 (same 1e-9 tolerance as the server, counting only the configured index names); the Options step shows the running sum and Run is blocked otherwise.
+- The uploaded EPW is kept when you go back to Product; "Remove file" clears it.
+- Years must be 1900-2100.

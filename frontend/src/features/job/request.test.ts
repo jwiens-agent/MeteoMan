@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { config, pointSel, stationSel } from "./fixtures";
-import { defaultForm, optionsFromDefaults, validate, type Form } from "./request";
+import { defaultForm, optionsFromDefaults, validate, weightsSum, type Form } from "./request";
 
 const NOW = new Date("2026-12-10T12:00:00");
 const base = (over: Partial<Form> = {}): Form => ({ ...defaultForm(config.defaults, NOW), ...over });
@@ -56,13 +56,13 @@ describe("validate builds the JobRequest", () => {
       ...f.options,
       shortGapHours: "12",
       maxFillShare: "0.2",
-      weights: { dry_bulb: "0.3", ghi: "0.5" },
+      weights: { ...base().options.weights, ghi: "0.3", dni: "0.2" },
     };
     const v = validate(f, stationSel, null, config);
     expect(v.request?.options).toEqual({
       short_gap_hours: 12,
       max_fill_share: 0.2,
-      tmy_weights: { dry_bulb: 0.3, ghi: 0.5 },
+      tmy_weights: { ...config.defaults.tmy_weights, ghi: 0.3, dni: 0.2 },
     });
   });
 
@@ -131,5 +131,61 @@ describe("option checks", () => {
     const v = validate(f, stationSel, null, config);
     expect(v.request).toBeNull();
     expect(v.errors).toHaveLength(3);
+  });
+});
+
+describe("weights must sum to 1 (follow-up T29-3)", () => {
+  const tmy = (weights: Record<string, string>) => {
+    const f = base({ product: "tmy" });
+    f.options = { ...f.options, weights: { ...f.options.weights, ...weights } };
+    return validate(f, stationSel, null, config);
+  };
+
+  it("blocks a single changed weight and names the running sum", () => {
+    const v = tmy({ ghi: "0.5" });
+    expect(v.request).toBeNull();
+    expect(v.errors).toContain("TMY weights must sum to 1; they sum to 1.25.");
+  });
+
+  it("accepts a changed set that still sums to 1 within the server tolerance", () => {
+    expect(tmy({ ghi: "0.3", dni: "0.2" }).errors).toEqual([]);
+    expect(tmy({ ghi: "0.25000000001" }).errors).toEqual([]);
+    expect(tmy({ ghi: "0.2500001" }).request).toBeNull();
+  });
+
+  it("reports a missing number instead of a sum", () => {
+    expect(tmy({ ghi: "" }).errors.join(" ")).toMatch(/must be a number/);
+  });
+
+  it("weightsSum counts only the configured index names", () => {
+    const names = Object.keys(config.defaults.tmy_weights);
+    const w = optionsFromDefaults(config.defaults).weights;
+    expect(weightsSum(w, names)).toBeCloseTo(1, 12);
+    expect(weightsSum({ ...w, extra: "5" }, names)).toBeCloseTo(1, 12);
+    expect(weightsSum({ ...w, ghi: "x" }, names)).toBeNull();
+  });
+});
+
+describe("year bounds 1900–2100 (follow-up T29-7)", () => {
+  const years = (startYear: string, endYear: string, product: "tmy" | "ddy" = "tmy") =>
+    validate(base({ product, startYear, endYear }), stationSel, null, config);
+
+  it("rejects 1800 and 2200 with a client-side message", () => {
+    for (const [a, b] of [["1800", "1820"], ["2090", "2200"], ["1899", "1910"]] as const) {
+      const v = years(a, b);
+      expect(v.request).toBeNull();
+      expect(v.errors).toEqual(["Years must be between 1900 and 2100."]);
+    }
+    expect(years("1800", "1820", "ddy").request).toBeNull();
+  });
+
+  it("accepts the bounds themselves", () => {
+    expect(years("1900", "1920").errors).toEqual([]);
+    expect(years("2081", "2100").errors).toEqual([]);
+  });
+
+  it("does not take exponent or hex forms as years", () => {
+    expect(years("2e3", "2020").errors).toEqual(["Enter a first and a last year."]);
+    expect(years("0x7E0", "2020").errors).toEqual(["Enter a first and a last year."]);
   });
 });

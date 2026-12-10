@@ -8,21 +8,35 @@ export const TYPICAL_YEAR_WARNING =
 interface Props {
   /** The size limit from `/api/config` (`limits.upload_max_bytes`). */
   maxBytes: number;
-  /** Called with the validated upload, or null when it is cleared or fails. */
+  /**
+   * The current upload, when the parent keeps it (controlled). Leave it out and the panel
+   * keeps its own result.
+   */
+  value?: UploadOut | null;
+  /** Called with the validated upload, or null when it is cleared, removed or fails. */
   onChange?: (upload: UploadOut | null) => void;
   /** The upload call; tests pass a mock. */
   upload?: (file: File) => Promise<UploadOut>;
 }
 
 /** Upload an EPW (SPEC W3, D1), show the validation result and the typical-year warning. */
-export default function UploadPanel({ maxBytes, onChange, upload = uploadEpw }: Props) {
+export default function UploadPanel({ maxBytes, value, onChange, upload = uploadEpw }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<UploadOut | null>(null);
+  const [own, setOwn] = useState<UploadOut | null>(null);
+  // Changing the key empties the file input, so the same file can be chosen again.
+  const [inputKey, setInputKey] = useState(0);
+  const result = value !== undefined ? value : own;
 
   function set(r: UploadOut | null) {
-    setResult(r);
+    setOwn(r);
     onChange?.(r);
+  }
+
+  function remove() {
+    setError(null);
+    setInputKey((k) => k + 1);
+    set(null);
   }
 
   async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -48,7 +62,13 @@ export default function UploadPanel({ maxBytes, onChange, upload = uploadEpw }: 
     <section aria-label="Upload an EPW">
       <label>
         EPW file{" "}
-        <input type="file" accept=".epw" onChange={(e) => void onFile(e)} disabled={busy} />
+        <input
+          key={inputKey}
+          type="file"
+          accept=".epw"
+          onChange={(e) => void onFile(e)}
+          disabled={busy}
+        />
       </label>
       <p>
         <small>
@@ -63,7 +83,10 @@ export default function UploadPanel({ maxBytes, onChange, upload = uploadEpw }: 
           <p role="status">
             File accepted: {result.site.name || "(unnamed)"}, {result.site.country} (lat{" "}
             {result.site.lat}, lon {result.site.lon}, {result.site.elevation_m} m). Years:{" "}
-            {result.years.join(", ")}.
+            {result.years.join(", ")}.{" "}
+            <button type="button" onClick={remove}>
+              Remove file
+            </button>
           </p>
           {result.typical.is_typical && (
             <div

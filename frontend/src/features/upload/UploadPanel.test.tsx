@@ -43,3 +43,27 @@ describe("UploadPanel", () => {
     expect(screen.getByRole("status")).toHaveTextContent("2018, 2019");
   });
 });
+
+describe("UploadPanel (controlled)", () => {
+  const result = {
+    upload_id: "c".repeat(32),
+    years: [2001],
+    site: { name: "Munich", country: "DE", lat: 48, lon: 11, elevation_m: 520, tz_offset_h: 1, wmo: "1" },
+    typical: { is_typical: true, reasons: [] },
+  };
+
+  it("shows the value it is given, with the warning, and Remove calls onChange(null)", () => {
+    const onChange = vi.fn();
+    render(<UploadPanel maxBytes={1024} value={result} onChange={onChange} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Munich");
+    expect(screen.getByText(/Warning: typical-year file/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Remove file" }));
+    expect(onChange).toHaveBeenCalledWith(null);
+  });
+
+  it("shows nothing for value=null even after an upload it did not keep", () => {
+    render(<UploadPanel maxBytes={1024} value={null} />);
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove file" })).toBeNull();
+  });
+});

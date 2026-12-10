@@ -14,6 +14,7 @@ const lf = vi.hoisted(() => {
     return map;
   };
   map.remove = () => undefined;
+  map.stop = () => undefined;
   map.getZoom = () => 2;
   const tileLayer = vi.fn(() => map);
   return { state, map, tileLayer };

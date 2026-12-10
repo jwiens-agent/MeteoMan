@@ -1,6 +1,7 @@
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useEffect, useRef } from "react";
+import { nearestWorldLon } from "./worldLon";
 
 export interface MapMarker {
   id: string;
@@ -52,6 +53,8 @@ export default function MapView({
     layer.current = L.layerGroup().addTo(m);
     map.current = m;
     return () => {
+      // Stop a running pan/zoom animation first, or Leaflet throws on the removed map.
+      m.stop();
       m.remove();
       map.current = null;
       layer.current = null;
@@ -60,16 +63,9 @@ export default function MapView({
 
   useEffect(() => {
     const g = layer.current;
-    const m = map.current;
-    if (!g || !m) return;
+    if (!g) return;
     g.clearLayers();
-    for (const s of markers) {
-      // Paths bubble clicks to the map by default; a station click must not set a point.
-      L.circleMarker([s.lat, s.lon], { radius: 6, bubblingMouseEvents: false })
-        .bindTooltip(s.label)
-        .on("click", () => handlers.current.onMarkerClick(s.id))
-        .addTo(g);
-    }
+    // The picked point goes in first so the stations are drawn on top and stay clickable.
     if (point) {
       // A circleMarker needs no icon image files, which 404 under the Vite build.
       L.circleMarker([point.lat, point.lon], {
@@ -78,13 +74,27 @@ export default function MapView({
         fillColor: "#ef4444",
         fillOpacity: 0.9,
         weight: 3,
-        bubblingMouseEvents: false,
+        interactive: false,
       })
         .bindTooltip("Selected point")
         .addTo(g);
-      m.setView([point.lat, point.lon], Math.max(m.getZoom(), 6));
+    }
+    for (const s of markers) {
+      // Paths bubble clicks to the map by default; a station click must not set a point.
+      const lon = point ? nearestWorldLon(s.lon, point.lon) : s.lon;
+      L.circleMarker([s.lat, lon], { radius: 6, bubblingMouseEvents: false })
+        .bindTooltip(s.label)
+        .on("click", () => handlers.current.onMarkerClick(s.id))
+        .addTo(g);
     }
   }, [markers, point, tileUrl, attribution]);
+
+  // Re-centre only when the picked point changes, not when its stations load.
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !point) return;
+    m.setView([point.lat, point.lon], Math.max(m.getZoom(), 6));
+  }, [point, tileUrl, attribution]);
 
   return (
     <div ref={el} className="map" style={{ height: 360 }} aria-label="Map" />
