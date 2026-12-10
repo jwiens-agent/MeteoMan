@@ -42,3 +42,32 @@ Uncovered criteria: none.
 ## CI (exact head)
 
 See the card summary; filled in after the run on the final head.
+
+---
+
+# Round 1 (head under test: ba32814)
+
+## Sandbox results (not CI)
+
+Fresh `uv sync --locked` ok. File: `tests/unit/pipeline/test_history_tester_r1.py` (27 cases incl. parametrised), all pass. Scenarios are my own (precipitation and wind-direction holes over two years, 2022-2023; POWER holes of 1 and 4 hours; tz offsets -12..+13).
+
+| Item | Cases | Result |
+|---|---|---|
+| 1 non-core gap + key: ERA5 fetched once per year, FILLED_REANALYSIS flags, no GAPS_UNFILLED | `test_non_core_gap_with_key_fetches_era5_once_per_year_and_flags_fill[precip, wind_dir]` | pass |
+| 1 non-core gap, no key: zero ERA5 calls, POWER reached, `GAPS_UNFILLED` names the column, no fill flags | `test_non_core_gap_without_key_makes_no_era5_fetch_and_warns[...]` | pass |
+| 1 core gap, no key: CredentialsMissing, POWER and ERA5 never called | `test_core_gap_without_key_raises_before_power_is_called` | pass |
+| 2 reanalysis-mode IR equals Clark-Allen (not strd=300), all DERIVED; station mode DERIVED too | `test_reanalysis_mode_ir_equals_clark_allen_and_is_derived`, `test_station_mode_ir_is_derived_too` | pass |
+| 3 POWER hour gaps: exact count in `GAPS_UNFILLED` (1 and 4); clean run has none; code has a human message | `test_power_hour_gaps_reported_with_exact_count[1,4]`, `test_clean_run_has_no_gaps_unfilled`, `test_gaps_unfilled_code_is_registered` | pass |
+| 4 `utc_years_needed` contiguous for 5 offsets x 3 year sets x both keyings; [2021, 2022, 2023] for +0.5 | `test_utc_years_needed_is_contiguous`, `test_utc_years_needed_spans_three_years_for_valid_time_with_margin` | pass |
+| 5 docstring | read by eye; it matches the new behaviour (not asserted) | ok |
+
+Commands: `uv run ruff check .`, `uv run ruff format --check .` (clean); `uv run python scripts/check_licenses.py`; `TMPDIR=~/scratch/... uv run pytest -q` -> **2148 passed, 8 skipped, 7 deselected**.
+
+Sandbox note (not a defect): with the default /tmp (tmpfs, 500 of 512 MB used by other jobs) the full suite had one failure, `test_ci_skeleton_tester.py::test_live_marker_collects_zero_and_exits_zero`, caused by `OSError: [Errno 28] No space left on device` inside a live test run by that test. With TMPDIR elsewhere it passes. Unrelated to T18.
+
+Previous finding is fixed: `utc_years_needed` no longer skips years in between.
+Developer's optional "Not blocking" items were not done (per developer's note); not required.
+
+## CI (exact head)
+
+See the card summary; filled in after the run on the final head.
