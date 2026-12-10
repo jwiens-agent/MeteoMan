@@ -23,9 +23,10 @@ def render_openapi(schema: dict) -> str:
 def allowed_hosts_for(host: str) -> list[str]:
     """Extra ``Host`` values the server accepts when bound to ``host``.
 
-    Loopback addresses add nothing (``localhost`` and ``127.0.0.1`` are always allowed). A
-    wildcard address (``0.0.0.0``, ``::``) allows any ``Host`` and warns. Any other name or
-    address is added as it is.
+    ``localhost``, ``127.0.0.1`` and ``[::1]`` are always allowed, so they add nothing. A
+    wildcard address (``0.0.0.0``, ``::``) allows any ``Host`` and warns. Any other loopback
+    address (``127.0.0.2``) or address or name is added as it is; an IPv6 address is bracketed,
+    the way a ``Host`` header and an ``Origin`` write it.
     """
     if host == "localhost":
         return []
@@ -33,8 +34,6 @@ def allowed_hosts_for(host: str) -> list[str]:
         addr = ipaddress.ip_address(host.strip("[]"))
     except ValueError:
         return [host]
-    if addr.is_loopback:
-        return []
     if addr.is_unspecified:
         logging.getLogger("meteoman").warning(
             "serving on %s: the Host header is not checked, so DNS rebinding is not blocked; "
@@ -42,7 +41,9 @@ def allowed_hosts_for(host: str) -> list[str]:
             host,
         )
         return ["*"]
-    return [host]
+    if addr in (ipaddress.ip_address("127.0.0.1"), ipaddress.ip_address("::1")):
+        return []
+    return [f"[{addr}]" if addr.version == 6 else str(addr)]
 
 
 def _serve(host: str, port: int) -> int:
