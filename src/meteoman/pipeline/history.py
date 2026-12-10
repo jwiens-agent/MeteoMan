@@ -453,7 +453,11 @@ class _Run:
         # outside the period) are removed; the codes are then dropped.
         self._warn_357(self._licence)
         cleaned = remove_restricted(reports, self.site.station_id)
-        removed = int(reports.notna().sum().sum() - cleaned.notna().sum().sum())
+        core_removed = sum(
+            int((reports[c].notna() & cleaned[c].isna()).sum())
+            for c in CORE_VARIABLES
+            if c in reports.columns and c in cleaned.columns
+        )
         reports = cleaned.drop(columns=code_cols)
         reg = regularise(reports, self.grid, source=adapter.name)
         reg_stats["duplicates_dropped"] = int(reg.duplicates_dropped)
@@ -461,17 +465,20 @@ class _Run:
         self.prog("regularise", _P_REGULARISE[1])
         data = _ensure_columns(reg.data, (*CORE_VARIABLES, v.WIND_DIR, v.TOTAL_SKY, v.PRECIP))
         # D11: fail now, before any other source is called, if ERA5 will be needed.
-        if self._gap_columns(data)[0] or self._solar_needs_era5():
+        core_gap = self._gap_columns(data)[0]
+        if core_gap or self._solar_needs_era5():
             try:
                 self.registry.require_reanalysis()
             except CredentialsMissing as exc:
-                if not removed:
+                # the licensing reason only when removal could have caused the ERA5 need
+                if not (core_gap and core_removed):
                     raise
+                plural = "" if core_removed == 1 else "s"
                 raise CredentialsMissing(
-                    f"{exc} Reason: {removed} observation values of this station were removed for "
-                    "data "
-                    "licensing (source 357, or restricted sources outside the delivered period), "
-                    "which leaves gaps that only ERA5 can fill. No restricted value was used."
+                    f"Reason: data licensing removed {core_removed} value{plural} of core "
+                    "variables at this station (source 357, or restricted sources outside the "
+                    "delivered period), and the gaps left need ERA5. No restricted value was "
+                    "used."
                 ) from exc
         return data
 

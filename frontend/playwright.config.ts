@@ -20,6 +20,11 @@ if (!existsSync(join(import.meta.dirname, "dist", "index.html"))) {
 process.env.E2E_PORT ??= String(20000 + Math.floor(Math.random() * 30000));
 if (!process.env.E2E_DATA_DIR) {
   // Made here (the config is the first code to run), removed by the reporter after a passing run.
+  // Deviation from the usual globalSetup/globalTeardown: the webServer env below is a static
+  // config value read at config load, before globalSetup runs (Playwright 1.65), so the dir has
+  // to exist now. Cleanup therefore runs through the reporter in `reporter` below: a CLI
+  // `--reporter`/`--list` override replaces it and leaves the dir behind, silently. The dir is
+  // `$TMPDIR/meteoman-e2e-*`; remove it by hand, or set E2E_DATA_DIR to choose your own.
   process.env.E2E_DATA_DIR = mkdtempSync(join(tmpdir(), "meteoman-e2e-"));
   process.env.E2E_DATA_DIR_OWNED = "1";
 }

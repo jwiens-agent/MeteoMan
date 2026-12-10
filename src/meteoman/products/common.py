@@ -628,18 +628,22 @@ def build_report(
         solar=rm.SolarSection(years=solar_years),
         outputs=list(outputs),
         warnings=[*all_warnings, *warnings],
-        licensing=licensing_section(history) if history is not None else None,
+        licensing=(
+            licensing_section(history, synthetic=synthetic) if history is not None else None
+        ),
         **sections,
     )
 
 
-def licensing_section(history: History) -> rm.LicensingSection | None:
+def licensing_section(history: History, *, synthetic: bool = False) -> rm.LicensingSection | None:
     """The report's data-licensing section (T32); ``None`` when no licence rule had an effect.
 
     Present when the station was switched to reanalysis for licensing, when source 357 values
     were dropped, and for a non-US station that stayed in station mode (the CC BY providers are
     named). Counts are LST hours of the delivered period, once per hour and variable.
     """
+    if synthetic:  # demo data carry no provider licence (as synthetic_source_info)
+        return None
     stats = history.stats
     uses_ghcnh = stats.licence_non_us and not stats.licence_switched
     if not (stats.licence_switched or stats.licence_excluded or uses_ghcnh):

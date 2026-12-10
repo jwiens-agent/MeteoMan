@@ -14,7 +14,7 @@ cd frontend && npm ci && npm run build
 npx playwright install chromium      # once
 npm run e2e                          # add -- --headed to watch
 ```
-Expect `7 passed` in about 25 seconds (the four flow tests and three tester tests); `npm run e2e` is the script.
+Expect `9 passed` in about 30 seconds (the four flow tests and five tester tests); `npm run e2e` is the script.
 
 ## Try demo mode by hand
 ```

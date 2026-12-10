@@ -22,7 +22,7 @@ not commit it.
 ```
 cd frontend && npm run e2e
 ```
-Expected: `4 passed` in about 20 s (developer run: Chromium from Playwright 1.65.2, build 1255).
+Expected: `9 passed` in about 30 s (4 flow tests plus 5 tester tests) (developer run: Chromium from Playwright 1.65.2, build 1255).
 Record the browser and version in TEST_REPORT.md.
 
 ## Test cases (all in `frontend/e2e/flow.spec.ts`)
