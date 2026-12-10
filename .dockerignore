@@ -1,0 +1,28 @@
+# Secrets and local data: never part of the build context or the image.
+**/.env
+**/.env.*
+external
+/external
+
+# Local environments and build output (rebuilt inside the image)
+.venv
+node_modules
+**/node_modules
+frontend/dist
+.worktrees
+
+# VCS, caches, CI config and docs not needed at run time
+.git
+.github
+.pytest_cache
+.ruff_cache
+__pycache__
+*.py[cod]
+*.egg-info
+pytest-of-*
+docs
+tests
+
+# Weather files are data
+*.epw
+*.ddy

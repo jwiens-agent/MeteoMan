@@ -107,3 +107,70 @@ uv run python scripts/eplus_check.py my.epw my.ddy     # the same check on any t
 `scripts/eplus_check.py` prints a summary of severe errors, fatal errors and warnings from
 `eplusout.err` for both runs. Exit status: 0 clean, 1 severe or fatal error or incomplete run,
 2 bad usage or no EnergyPlus install. `--work-dir DIR` keeps the EnergyPlus output folders.
+
+## Run
+
+### Locally
+
+```bash
+(cd frontend && npm ci && npm run build)      # once; the server serves frontend/dist at /
+export METEOMAN_DATA_DIR=/path/to/existing/folder   # the folder must exist; cache/ and jobs/ are created inside it
+export CDSAPI_KEY=...                         # ERA5 (reanalysis); never put it in the repo
+uv run python -m meteoman serve               # http://127.0.0.1:8000
+METEOMAN_FAKE_SOURCES=1 uv run python -m meteoman serve   # demo mode: fixtures, no network, no key
+```
+
+### In a container
+
+`Dockerfile` builds the front end (Node 24) and then a `python:3.12-slim` runtime that installs the
+locked dependencies (`uv sync --locked --no-dev`). The server runs as a non-root user (uid 10001).
+The image holds no credentials, no `.env` and no `external/` (see `.dockerignore`).
+
+```bash
+docker build -t meteoman .
+
+# Demo: fixture data, no network, no key. Output goes to the mounted folder.
+mkdir -p ~/meteoman-data
+docker run --rm -p 127.0.0.1:8000:8000 -v ~/meteoman-data:/data \
+  -e METEOMAN_FAKE_SOURCES=1 meteoman
+
+# Real data: pass the ERA5 key from your shell. `-e CDSAPI_KEY` (no value) copies it from the
+# host environment, so it is not written in the command line, the image or `docker history`.
+docker run --rm -p 127.0.0.1:8000:8000 -v ~/meteoman-data:/data -e CDSAPI_KEY meteoman
+```
+
+Then open <http://127.0.0.1:8000> (`/api/health` and `/docs` also work).
+
+- **Publish on the loopback only (`-p 127.0.0.1:8000:8000`).** Inside the container the server
+  binds `0.0.0.0` (otherwise the published port could not reach it). The server then logs a warning
+  and accepts any `Host` header and any `Origin`, so its protection against DNS rebinding and
+  cross-site requests is off. Binding the published port to `127.0.0.1` keeps the tool reachable only
+  from your own machine. `-p 8000:8000` would expose it to your whole network, with no login.
+  Put a reverse proxy with authentication in front of it before any wider use.
+- **`/data` is the volume** (`METEOMAN_DATA_DIR=/data`): `cache/` (raw source data), `jobs/`
+  (job database and outputs) and `uploads/` (uploaded EPW files) are stored there. With a bind mount the folder
+  must be writable by uid 10001 (Docker Desktop on a Mac handles this; on Linux use
+  `--user "$(id -u):$(id -g)"` or a named volume such as `-v meteoman-data:/data`).
+- One container is one server process and owns its jobs database: do not run two containers on the
+  same `/data`.
+
+### Environment variables
+
+| Variable | Default (image) | Meaning |
+|---|---|---|
+| `METEOMAN_DATA_DIR` | `/data` | Root for `cache/`, `jobs/` and `uploads/`. It must exist. |
+| `METEOMAN_CACHE_DIR`, `METEOMAN_JOBS_DIR` | `$METEOMAN_DATA_DIR/cache`, `…/jobs` | Override the two sub-folders. |
+| `METEOMAN_RETENTION_DAYS` | `7` | Days a finished job's output is kept. |
+| `METEOMAN_UPLOAD_RETENTION_HOURS` | `24` | Hours an uploaded EPW is kept before it is deleted (at least 1; a queued or running job keeps its upload). |
+| `METEOMAN_MAX_WORKERS` | `1` | Job worker processes. |
+| `METEOMAN_FAKE_SOURCES` | unset | `1` uses fixture-backed fake sources and a fake station list (demo, no network). |
+| `METEOMAN_TILE_URL`, `METEOMAN_TILE_ATTRIBUTION` | OpenStreetMap standard tiles | Map tile source. The OSM tile policy limits heavy use; use your own provider for more than light use. |
+| `CDSAPI_KEY`, `CDSAPI_URL` | unset, CDS default | ERA5 credentials. Pass at run time (`-e CDSAPI_KEY`); never build them into an image or commit them. Accept the ERA5 licence on your CDS account first. |
+
+### Data attribution
+
+Output files and the app carry the notices of their data sources: NOAA NCEI GHCNh (station
+observations), the Copernicus Climate Change Service ERA5 reanalysis ("Contains modified
+Copernicus Climate Change Service information"), NASA POWER (solar), and OpenStreetMap
+contributors (map tiles and data, ODbL). Keep these notices when you share the files. The licence
+review is in `docs/DATA_LICENSING.md`.
