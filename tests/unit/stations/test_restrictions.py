@@ -343,6 +343,30 @@ def test_history_switch_without_key_raises_with_a_licensing_reason():
     build_history(ADELAIDE, YEAR, "station", _registry(_all(CCBY), has_key=False))
 
 
+def test_history_partial_year_no_key_gives_a_licensing_reason():
+    """Cleanup 7 (T32 m1): restricted values outside the period were removed, ERA5 is needed."""
+    feb = (date(2022, 2, 1), date(2022, 2, 28))
+    lo, hi = pd.Timestamp("2022-01-31 12:00", tz="UTC"), pd.Timestamp("2022-03-01", tz="UTC")
+
+    def feb_only(f):
+        return [CCBY if lo <= t < hi else RES40 for t in f[OBS]]
+
+    with pytest.raises(CredentialsMissing) as exc:
+        build_history(ADELAIDE, YEAR, "station", _registry(feb_only, has_key=False), period=feb)
+    text = str(exc.value)
+    assert "CDS" in text and "data licensing" in text and "removed" in text
+    # with a key it works and stays in station mode
+    ok = build_history(ADELAIDE, YEAR, "station", _registry(feb_only), period=feb)
+    assert ok.stats.mode == "station"
+
+
+def test_357_text_mentions_precipitation_set_to_zero():
+    from meteoman.report.codes import CODES  # noqa: PLC0415
+
+    entry = CODES["LICENCE_SOURCE_357_DROPPED"]
+    assert "precipitation" in entry.message and "set to 0" in entry.message
+
+
 def test_history_357_on_a_us_station_stays_station_mode_and_is_dropped():
     t = pd.date_range("2022-03-01 00:51", periods=5, freq="h", tz="UTC")
     hist = build_history(

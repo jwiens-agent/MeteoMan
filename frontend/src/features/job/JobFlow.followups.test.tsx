@@ -12,11 +12,22 @@ const UPLOAD_ID = "b".repeat(32);
 const typicalUpload = {
   upload_id: UPLOAD_ID,
   years: [2001],
-  site: { name: "X", country: "US", lat: 1, lon: 2, elevation_m: 3, tz_offset_h: -6, wmo: "1" },
+  site: {
+    name: "X",
+    country: "US",
+    lat: 1,
+    lon: 2,
+    elevation_m: 3,
+    tz_offset_h: -6,
+    wmo: "1",
+  },
   typical: { is_typical: true, reasons: ["months come from different years"] },
 };
 
-function setup(selection: LocationSelection = stationSel, over: Partial<JobApi> = {}) {
+function setup(
+  selection: LocationSelection = stationSel,
+  over: Partial<JobApi> = {},
+) {
   const jobs: JobApi = {
     createJob: vi.fn().mockResolvedValue({ job_id: "job1" }),
     job: vi.fn().mockResolvedValue(status({ state: "running", progress: 0.4 })),
@@ -51,15 +62,23 @@ describe("T29 follow-ups: form", () => {
 
   it("#1 a refused run's message goes away when the form changes", async () => {
     const { go } = setup(stationSel, {
-      createJob: vi.fn().mockRejectedValue(new ApiError(422, "the period ends after the newest data")),
+      createJob: vi
+        .fn()
+        .mockRejectedValue(
+          new ApiError(422, "the period ends after the newest data"),
+        ),
     });
     await flush();
     go("run");
     fireEvent.click(screen.getByRole("button", { name: "Run" }));
     await flush();
-    expect(screen.getByText(/The job was not started: the period ends/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/The job was not started: the period ends/),
+    ).toBeInTheDocument();
     go("options");
-    fireEvent.change(screen.getByLabelText("First day"), { target: { value: "2025-02-01" } });
+    fireEvent.change(screen.getByLabelText("First day"), {
+      target: { value: "2025-02-01" },
+    });
     go("run");
     expect(screen.queryByText(/The job was not started/)).toBeNull();
   });
@@ -69,7 +88,9 @@ describe("T29 follow-ups: form", () => {
     upload.mockResolvedValue(typicalUpload);
     await flush();
     fireEvent.click(screen.getByLabelText(/DDY from an uploaded/));
-    fireEvent.change(screen.getByLabelText(/EPW file/), { target: { files: [new File(["x"], "a.epw")] } });
+    fireEvent.change(screen.getByLabelText(/EPW file/), {
+      target: { files: [new File(["x"], "a.epw")] },
+    });
     await flush();
     expect(screen.getByText(/File accepted/)).toBeInTheDocument();
     go("run");
@@ -92,15 +113,27 @@ describe("T29 follow-ups: form", () => {
     await flush();
     fireEvent.click(screen.getByLabelText(/TMY – typical/));
     go("options");
-    expect(screen.getByLabelText("Weight sum")).toHaveTextContent("Sum: 1 (OK)");
-    fireEvent.change(screen.getByLabelText("Weight ghi"), { target: { value: "0.5" } });
-    expect(screen.getByLabelText("Weight sum")).toHaveTextContent("Sum: 1.25 (must be 1)");
-    expect(screen.getByText("TMY weights must sum to 1; they sum to 1.25.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Weight sum")).toHaveTextContent(
+      "Sum: 1 (OK)",
+    );
+    fireEvent.change(screen.getByLabelText("Weight ghi"), {
+      target: { value: "0.5" },
+    });
+    expect(screen.getByLabelText("Weight sum")).toHaveTextContent(
+      "Sum: 1.25 (must be 1)",
+    );
+    expect(
+      screen.getByText("TMY weights must sum to 1; they sum to 1.25."),
+    ).toBeInTheDocument();
     go("run");
     expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
     go("options");
-    fireEvent.change(screen.getByLabelText("Weight dni"), { target: { value: "0" } });
-    expect(screen.getByLabelText("Weight sum")).toHaveTextContent("Sum: 1 (OK)");
+    fireEvent.change(screen.getByLabelText("Weight dni"), {
+      target: { value: "0" },
+    });
+    expect(screen.getByLabelText("Weight sum")).toHaveTextContent(
+      "Sum: 1 (OK)",
+    );
     go("run");
     expect(screen.getByRole("button", { name: "Run" })).toBeEnabled();
   });
@@ -115,7 +148,9 @@ describe("T29 follow-ups: form", () => {
     expect(first).toHaveAttribute("max", "2100");
     expect(screen.getByLabelText("Last year")).toHaveAttribute("max", "2100");
     fireEvent.change(first, { target: { value: "1800" } });
-    expect(screen.getByText("Years must be between 1900 and 2100.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Years must be between 1900 and 2100."),
+    ).toBeInTheDocument();
     go("run");
     expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
   });
@@ -138,27 +173,37 @@ describe("T29 follow-ups: job and report", () => {
 
   it("#5 says the summary is unavailable when report.json cannot be read", async () => {
     const { go } = await started({
-      job: vi.fn().mockResolvedValue(status({ state: "succeeded", progress: 1 })),
+      job: vi
+        .fn()
+        .mockResolvedValue(status({ state: "succeeded", progress: 1 })),
       report: vi.fn().mockRejectedValue(new Error("404")),
     });
     go("download");
     await flush();
-    expect(screen.getByText("Summary unavailable, see report.md.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Summary unavailable, see report.md."),
+    ).toBeInTheDocument();
   });
 
   it("#5 says it too when report.json is not an object", async () => {
     const { go } = await started({
-      job: vi.fn().mockResolvedValue(status({ state: "succeeded", progress: 1 })),
+      job: vi
+        .fn()
+        .mockResolvedValue(status({ state: "succeeded", progress: 1 })),
       report: vi.fn().mockResolvedValue("not json"),
     });
     go("download");
     await flush();
-    expect(screen.getByText("Summary unavailable, see report.md.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Summary unavailable, see report.md."),
+    ).toBeInTheDocument();
   });
 
   it("#5 shows no such note when the report loads", async () => {
     const { go } = await started({
-      job: vi.fn().mockResolvedValue(status({ state: "succeeded", progress: 1 })),
+      job: vi
+        .fn()
+        .mockResolvedValue(status({ state: "succeeded", progress: 1 })),
       report: vi.fn().mockResolvedValue({}),
     });
     go("download");
@@ -166,28 +211,61 @@ describe("T29 follow-ups: job and report", () => {
     expect(screen.queryByText(/Summary unavailable/)).toBeNull();
   });
 
-  it("#6 ignores a poll answer for another job and keeps polling", async () => {
-    const job = vi
-      .fn()
-      .mockResolvedValueOnce(status({ job_id: "old-job", state: "running", progress: 0.9 }))
-      .mockResolvedValue(status({ job_id: "job1", state: "running", progress: 0.2 }));
-    await started({ job });
-    expect(screen.getByText("Waiting for the first status…")).toBeInTheDocument();
-    expect(screen.getByText(/Job job1/)).toBeInTheDocument();
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1500);
+  it("#6 a late answer of the previous job is ignored after the next job was created", async () => {
+    // job1's first tick is still pending when the user starts job2. It resolves right after
+    // createJob returned and before the polling effect of job2 took over (same act).
+    type Status = ReturnType<typeof status>;
+    let answerJob1: (s: Status) => void = () => undefined;
+    const job1Tick = new Promise<Status>((resolve) => {
+      answerJob1 = resolve;
     });
-    expect(job).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole("progressbar", { name: "Job progress" })).toHaveValue(0.2);
+    let created2: (v: { job_id: string }) => void = () => undefined;
+    const createJob2 = new Promise<{ job_id: string }>((resolve) => {
+      created2 = resolve;
+    });
+    const job = vi.fn((id: string) =>
+      id === "job1" ? job1Tick : new Promise<Status>(() => undefined),
+    );
+    const report = vi.fn().mockResolvedValue({});
+    const createJob = vi
+      .fn()
+      .mockResolvedValueOnce({ job_id: "job1" })
+      .mockReturnValueOnce(createJob2);
+    const { go } = await started({ job, report, createJob });
+    expect(screen.getByText(/Job job1/)).toBeInTheDocument();
+    go("run");
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    await flush();
+    await act(async () => {
+      created2({ job_id: "job2" });
+      answerJob1(status({ job_id: "job1", state: "succeeded", progress: 1 }));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    go("progress");
+    await flush();
+    expect(screen.getByText(/Job job2/)).toBeInTheDocument();
+    expect(
+      screen.getByText("Waiting for the first status…"),
+    ).toBeInTheDocument();
+    expect(report).not.toHaveBeenCalledWith("job2");
   });
 
   it("#8 shows the site name and the data mode from the report", async () => {
     const { go } = await started({
-      job: vi.fn().mockResolvedValue(status({ state: "succeeded", progress: 1 })),
-      report: vi.fn().mockResolvedValue({ site: { name: "CHICAGO OHARE" }, mode: "station" }),
+      job: vi
+        .fn()
+        .mockResolvedValue(status({ state: "succeeded", progress: 1 })),
+      report: vi
+        .fn()
+        .mockResolvedValue({
+          site: { name: "CHICAGO OHARE" },
+          mode: "station",
+        }),
     });
     go("download");
     await flush();
-    expect(screen.getByText("Site: CHICAGO OHARE, data mode: station.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Site: CHICAGO OHARE, data mode: station."),
+    ).toBeInTheDocument();
   });
 });

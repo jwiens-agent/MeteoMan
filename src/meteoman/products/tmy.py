@@ -189,7 +189,9 @@ def run_tmy(
     asm = assemble(history.data, tz, chosen)
     hourly = asm.hourly
     selected = _select_slice(history, chosen)
-    sources = common.source_infos(history, list(years), tz_from_coordinates=tz_from_coords)
+    sources = common.source_infos(
+        history, list(years), tz_from_coordinates=tz_from_coords, synthetic=settings.fake_sources
+    )
     ground = common.ground_layers(history)
 
     few = len(usable) < FEW_YEARS_LIMIT
@@ -197,7 +199,14 @@ def run_tmy(
     if few:
         codes.append("FEW_YEARS")
     comments = common.comments(
-        site, "TMY", mode, f"typical year from {start} to {end}", sources, selected, codes
+        site,
+        "TMY",
+        mode,
+        f"typical year from {start} to {end}",
+        sources,
+        selected,
+        codes,
+        synthetic=settings.fake_sources,
     )
     c2 = [comments[1], _selected_text(chosen)]
     c2.append(
@@ -234,6 +243,7 @@ def run_tmy(
         years=list(years),
         sources=sources,
         outputs=[common.output_file(path)],
+        synthetic=settings.fake_sources,
     )
     warnings = [w for w in report.warnings if w.code != "MONTH_EXCLUDED"]
     if excluded:

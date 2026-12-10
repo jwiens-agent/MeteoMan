@@ -7,7 +7,17 @@ import { expect, test, type Page } from "@playwright/test";
 // TMY and DDY, download the files, then upload an EPW and run DDY from it.
 
 const repoRoot = resolve(import.meta.dirname, "..", "..");
-const UPLOAD_FIXTURE = resolve(repoRoot, "tests", "fixtures", "epw", "tmyx_small.epw");
+const MARKER = "SYNTHETIC DEMO DATA, not real weather";
+// The EPW writer puts the marker on a comma separated header line, so its comma becomes ";".
+const EPW_MARKER = MARKER.replace(",", ";");
+const REAL_PROVIDERS = /NOAA|NASA|Copernicus|ECMWF/;
+const UPLOAD_FIXTURE = resolve(
+  repoRoot,
+  "tests",
+  "fixtures",
+  "epw",
+  "tmyx_small.epw",
+);
 
 interface EpwCheck {
   rows?: number;
@@ -25,6 +35,13 @@ function checkWithReadEpw(path: string): EpwCheck {
   return JSON.parse(out) as EpwCheck;
 }
 
+/** Demo output says so, and credits no real provider (Cleanup 7). */
+function expectMarked(path: string, marker: string) {
+  const text = readFileSync(path, "utf-8");
+  expect(text, path).toContain(marker);
+  expect(text, path).not.toMatch(REAL_PROVIDERS);
+}
+
 async function goToStep(page: Page, label: string) {
   await page
     .getByRole("navigation", { name: "Steps" })
@@ -34,6 +51,7 @@ async function goToStep(page: Page, label: string) {
 
 async function pickStation(page: Page) {
   await page.goto("/");
+  await expect(page.getByLabel("Demo data")).toContainText(MARKER);
   await page.getByLabel(/Search stations/).fill("chicago");
   await page
     .getByRole("list", { name: "Search results" })
@@ -57,28 +75,38 @@ async function runAndWait(page: Page) {
   await expect(toDownloads).toBeVisible({ timeout: 90_000 });
   await toDownloads.click();
   await expect(
-    page.getByRole("region", { name: "Download" }).getByRole("heading", { name: "Files" }),
+    page
+      .getByRole("region", { name: "Download" })
+      .getByRole("heading", { name: "Files" }),
   ).toBeVisible();
 }
 
 /** Download every file link and the bundle; return saved paths by link text. */
 async function downloadAll(page: Page, dir: string) {
-  const links = page.getByRole("region", { name: "Download" }).getByRole("link");
+  const links = page
+    .getByRole("region", { name: "Download" })
+    .getByRole("link");
   const count = await links.count();
   expect(count).toBeGreaterThanOrEqual(2);
   const saved: Record<string, string> = {};
   for (let i = 0; i < count; i++) {
     const link = links.nth(i);
     const label = ((await link.textContent()) ?? `file${i}`).trim();
-    const [download] = await Promise.all([page.waitForEvent("download"), link.click()]);
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      link.click(),
+    ]);
     const path = resolve(dir, `${i}-${download.suggestedFilename()}`);
     await download.saveAs(path);
-    saved[label.startsWith("Download everything") ? "bundle.zip" : label] = path;
+    saved[label.startsWith("Download everything") ? "bundle.zip" : label] =
+      path;
   }
   return saved;
 }
 
-test("search → AMY → downloads (EPW passes read_epw)", async ({ page }, info) => {
+test("search → AMY → downloads (EPW passes read_epw)", async ({
+  page,
+}, info) => {
   await pickStation(page);
   await choose(page, /^AMY/);
   await page.getByLabel("First day").fill("2023-01-01");
@@ -86,11 +114,25 @@ test("search → AMY → downloads (EPW passes read_epw)", async ({ page }, info
   await runAndWait(page);
   const saved = await downloadAll(page, info.outputDir);
   const epwName = Object.keys(saved).find((n) => n.endsWith(".epw"));
-  expect(epwName, `an .epw among ${Object.keys(saved).join(", ")}`).toBeTruthy();
-  expect(readFileSync(saved[epwName!]!, "utf-8").startsWith("LOCATION,")).toBe(true);
+  expect(
+    epwName,
+    `an .epw among ${Object.keys(saved).join(", ")}`,
+  ).toBeTruthy();
+  expect(readFileSync(saved[epwName!]!, "utf-8").startsWith("LOCATION,")).toBe(
+    true,
+  );
   expect(checkWithReadEpw(saved[epwName!]!).rows).toBeGreaterThan(0);
+  expectMarked(saved[epwName!]!, EPW_MARKER);
+  const reportName = Object.keys(saved).find((n) => n.includes("report.json"));
+  expect(
+    reportName,
+    `report.json among ${Object.keys(saved).join(", ")}`,
+  ).toBeTruthy();
+  expectMarked(saved[reportName!]!, MARKER);
   const bundle = checkWithReadEpw(saved["bundle.zip"]!);
-  expect(bundle.names).toEqual(expect.arrayContaining([epwName!, "report.json"]));
+  expect(bundle.names).toEqual(
+    expect.arrayContaining([epwName!, "report.json"]),
+  );
 });
 
 test("search → TMY → downloads", async ({ page }, info) => {
@@ -103,6 +145,7 @@ test("search → TMY → downloads", async ({ page }, info) => {
   const epwName = Object.keys(saved).find((n) => n.endsWith(".epw"));
   expect(epwName).toBeTruthy();
   expect(checkWithReadEpw(saved[epwName!]!).rows).toBe(8760);
+  expectMarked(saved[epwName!]!, EPW_MARKER);
 });
 
 test("search → DDY → downloads", async ({ page }, info) => {
@@ -112,7 +155,12 @@ test("search → DDY → downloads", async ({ page }, info) => {
   await page.getByLabel(/Last year/).fill("2022");
   await runAndWait(page);
   const saved = await downloadAll(page, info.outputDir);
-  expect(Object.keys(saved).some((n) => n.endsWith(".ddy"))).toBe(true);
+  const ddyName = Object.keys(saved).find((n) => n.endsWith(".ddy"));
+  expect(ddyName).toBeTruthy();
+  expect(readFileSync(saved[ddyName!]!, "utf-8")).toContain(
+    "SizingPeriod:DesignDay",
+  );
+  expectMarked(saved[ddyName!]!, MARKER);
 });
 
 test("upload an EPW → DDY from the upload", async ({ page }, info) => {
@@ -123,5 +171,9 @@ test("upload an EPW → DDY from the upload", async ({ page }, info) => {
   await expect(page.getByText(/File accepted/)).toBeVisible();
   await runAndWait(page);
   const saved = await downloadAll(page, info.outputDir);
-  expect(Object.keys(saved).some((n) => n.endsWith(".ddy"))).toBe(true);
+  const ddyName = Object.keys(saved).find((n) => n.endsWith(".ddy"));
+  expect(ddyName).toBeTruthy();
+  expect(readFileSync(saved[ddyName!]!, "utf-8")).toContain(
+    "SizingPeriod:DesignDay",
+  );
 });

@@ -1,9 +1,15 @@
 import { useState } from "react";
+import type { ConfigOut } from "./api/client";
+import DemoBanner from "./components/DemoBanner";
 import JobFlow from "./features/job/JobFlow";
-import LocationStep, { type LocationSelection } from "./features/location/LocationStep";
+import LocationStep, {
+  type LocationSelection,
+} from "./features/location/LocationStep";
 import { STEPS, type StepId } from "./steps";
 
-export default function App() {
+export default function App({
+  loadConfig,
+}: { loadConfig?: () => Promise<ConfigOut> } = {}) {
   const [current, setCurrent] = useState<StepId>(STEPS[0].id);
   const [selection, setSelection] = useState<LocationSelection>(null);
   const index = STEPS.findIndex((s) => s.id === current);
@@ -12,7 +18,8 @@ export default function App() {
 
   // The location step starts blank each time it is opened, so drop the old choice.
   function go(id: StepId) {
-    if ((id === "location" || id === "stations") && !atLocation) setSelection(null);
+    if ((id === "location" || id === "stations") && !atLocation)
+      setSelection(null);
     setCurrent(id);
   }
 
@@ -21,6 +28,7 @@ export default function App() {
       <header>
         <h1>MeteoMan</h1>
       </header>
+      <DemoBanner loadConfig={loadConfig} />
       <nav aria-label="Steps">
         <ol>
           {STEPS.map((s, i) => (
@@ -37,7 +45,11 @@ export default function App() {
         {atLocation && <LocationStep onChange={setSelection} />}
         <JobFlow step={step.id} selection={selection} onNavigate={go} />
         <div>
-          <button type="button" disabled={index === 0} onClick={() => go(STEPS[index - 1]!.id)}>
+          <button
+            type="button"
+            disabled={index === 0}
+            onClick={() => go(STEPS[index - 1]!.id)}
+          >
             Back
           </button>
           <button

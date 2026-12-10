@@ -102,7 +102,9 @@ def run_amy(
     year, month, day, _hour = epw_fields(data.values.index, site.tz_offset_h)
     ymd = year * 10000 + month * 100 + day
     in_range = (ymd >= _ymd(start)) & (ymd <= _ymd(end))
-    sources = common.source_infos(history, list(years), tz_from_coordinates=tz_from_coords)
+    sources = common.source_infos(
+        history, list(years), tz_from_coordinates=tz_from_coords, synthetic=settings.fake_sources
+    )
     ground = common.ground_layers(history)
 
     paths: list[Path] = []
@@ -111,7 +113,14 @@ def run_amy(
         first, last = max(start, date(y, 1, 1)), min(end, date(y, 12, 31))
         codes = [w.code for w in common.scoped_warnings(history, hourly)]
         comments = common.comments(
-            site, "AMY", mode, f"{first.isoformat()} to {last.isoformat()}", sources, hourly, codes
+            site,
+            "AMY",
+            mode,
+            f"{first.isoformat()} to {last.isoformat()}",
+            sources,
+            hourly,
+            codes,
+            synthetic=settings.fake_sources,
         )
         epw = from_hourly(
             site, hourly, comments, leap=calendar.isleap(y), ground_temperatures=ground
@@ -133,6 +142,7 @@ def run_amy(
         sources=sources,
         outputs=[common.output_file(p) for p in paths],
         scope_warnings=True,
+        synthetic=settings.fake_sources,
     )
     report_json, report_md = common.write_report_files(report, out)
     bundle = None
