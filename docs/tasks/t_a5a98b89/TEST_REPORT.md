@@ -81,3 +81,51 @@ Uncovered: none.
 ## 5. Exact-head CI
 
 Round 0 head da7eab8: CI `ci` run 48570667874 passed. Round 1 changes the design; its exact-head CI is recorded in the Round 1 section.
+
+---
+
+# Round 1 — whole-station switch (tester, developer head 756ca9f)
+
+Own tests: `tests/unit/test_restrictions_tester.py` (18 tests, new; the old file tested the removed per-value path) and `frontend/src/features/location/licensing_notice.tester.test.tsx` (3 tests). Synthetic GHCNh frames and fake sources; no source-text or history-based assertions. Environment: fresh `uv sync --locked` and `npm ci`, `TMPDIR` under `~/scratch/t_b01154cf`.
+
+## R1.1 Cases (all pass)
+
+| # | Case | Test |
+|---|------|------|
+| 1 | US station unchanged: values identical for codes 343 and 220, station mode, no switch | `test_us_station_values_do_not_depend_on_codes_and_stay_in_station_mode` |
+| 2 | Non-US, all open (343) or CC BY (88): station mode, no key needed, >8000 observed hours | `test_non_us_with_open_or_cc_by_codes_stays_in_station_mode_without_key` (2 params) |
+| 3 | Non-US with one restricted hour: mode `reanalysis`, `licence_restricted == {dry_bulb_c: 1}`, warning `LICENCE_SWITCHED_TO_REANALYSIS`, no OBSERVED flag in any variable, values equal a direct reanalysis run | `test_non_us_with_one_restricted_hour_switches_the_whole_station` |
+| 4 | Restricted value in the earlier margin year (2021) or outside the delivered period: no switch | `test_restricted_value_in_the_earlier_margin_year_does_not_switch`, `..._outside_the_delivered_period_does_not_switch`, `test_restricted_value_in_the_margin_does_not_switch_a_february_amy` |
+| 5 | No key: `CredentialsMissing`, message contains "licens" | `test_no_key_raises_credentials_missing_with_a_licensing_reason` |
+| 6 | Missing code column: restricted at non-US (switch, or CredentialsMissing without key), ignored at US | `test_missing_code_column_is_restricted_at_non_us_and_ignored_at_us` |
+| 7 | Counts once per hour, not per report (4 reports in 3 hours give 3); period mask respected | `test_check_period_counts_distinct_hours_not_reports`, `test_check_period_ignores_hours_outside_the_period_mask` |
+| 8 | February AMY, all restricted: exactly `{dry_bulb_c: 672}` (not more), report mode `reanalysis` | `test_february_amy_restricted_everywhere_counts_672` |
+| 9 | Provenance of a switched run: warning present, no `ghcnh` source, no "replaced from ERA5" in the Markdown, text names licensing and reanalysis | `test_provenance_of_a_switched_run_is_reanalysis_only` |
+| 10 | CC BY notices in station mode: "CC BY 4.0", the creativecommons URI, "were modified" and every provider name in both the attribution and the Markdown | `test_cc_by_notice_in_station_mode_has_licence_uri_and_modification` |
+| 11 | Every open/CC BY code from the rules file is usable at a non-US station | `test_every_cc_by_code_and_open_code_is_usable_at_a_non_us_station` |
+| 12 | 357 at a US station: station mode, `excluded_357 == [(dry_bulb_c, 5)]`, warning `LICENCE_SOURCE_357_DROPPED`, no switch; a US station with only 357 stays in station mode; `check_period` reports 357 as excluded, not restricted | three tests |
+| 13 | Notice before the run names each CC BY provider with code, states the whole-run switch, no "replaced by ERA5"; no invented providers; no notice for a US station | vitest `licensing_notice.tester.test.tsx` (3) |
+
+The developer's existing `licensing.tester.test.tsx` (7 tests, extended in round 1) covers the download-step UI reason and hours list; it passes.
+
+## R1.2 Commands and results
+
+- `uv run ruff check .` clean; `uv run ruff format --check .` clean; `uv run python scripts/check_licenses.py` OK (48 packages).
+- `uv run pytest -q tests/unit/test_restrictions_tester.py`: 18 passed.
+- Full suite: `uv run pytest -q -n 3 --dist loadfile`: **2772 passed, 11 skipped** (developer's 2754 plus my 18).
+- `npm test`: 19 files, 186 tests passed (183 plus my 3). `npm run lint`, `typecheck`, `check:types` (types up to date) and `build` pass.
+- Playwright probe (not committed; `~/scratch/t_b01154cf/probe.mjs`) on the built app with `METEOMAN_FAKE_SOURCES=1`: Adelaide airport shows the notice with the switch sentence and all 7 CC BY providers with codes; Chicago shows no notice. `/api/config` returns the 7 providers.
+
+## R1.3 Acceptance criteria
+
+All round 1 points are covered: M1 (developer's TMY 2018–2022 test, passing), M2 (cases 7, 8), M3/m4 (case 9 and the UI vitest), m1 (case 13), m2 (case 6), m3/m5 (exact counts in cases 3, 7, 8, 12; §5 repaired by the developer), D3 (case 10). Uncovered: none.
+
+## R1.4 Notes on the handoff (not failures)
+
+- `uv run pytest -n auto --dist loadfile` crashed in my sandbox twice ("node down: Not properly terminated", 3 failed, workers killed with 10 workers); with `-n 3` everything passes. This looks like a sandbox worker memory limit, not a code defect. CI is the reference.
+- At a non-US station a source-357 value counts as restricted and so switches the run (357 is not open or CC BY). This follows the rules file and the owner decision; 357 is only a gap at US stations.
+- Restricted values in the January part of the history while the AMY is for February: the developer notes they leave a gap that ERA5 fills (needs a key) but do not switch the mode. Not tested by me beyond the developer's own test.
+
+## R1.5 CI
+
+Round 0 head da7eab8: CI `ci` run 48570667874 passed. The exact-head CI of the final round 1 head is checked after the push and quoted in the card result (a report cannot contain the CI result of the commit that holds it).
