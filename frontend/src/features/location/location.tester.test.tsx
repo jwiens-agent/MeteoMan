@@ -4,9 +4,9 @@ import type { ConfigOut } from "../../api/client";
 import type { NearbyOut, StationOut } from "./api";
 import LocationStep from "./LocationStep";
 
-type Click = (e: { latlng: { lat: number; lng: number } }) => void;
+type Click = (e: { latlng: { lat: number; lng: number; wrap: () => { lat: number; lng: number } } }) => void;
 const lf = vi.hoisted(() => {
-  const state: { click: null | ((e: { latlng: { lat: number; lng: number } }) => void) } = { click: null };
+  const state: { click: null | ((e: { latlng: { lat: number; lng: number; wrap: () => { lat: number; lng: number } } }) => void) } = { click: null };
   const map: Record<string, unknown> = {};
   for (const k of ["addTo", "bindTooltip", "setView", "clearLayers"]) map[k] = () => map;
   map.on = (ev: string, cb: Click) => {
@@ -72,7 +72,7 @@ describe("T28 acceptance (tester)", () => {
   it("map click fills lat/lon and lists nearby stations with POR and completeness", async () => {
     const { stations } = setup();
     await waitFor(() => expect(lf.state.click).not.toBeNull());
-    act(() => lf.state.click!({ latlng: { lat: 12.5, lng: 99.25 } }));
+    act(() => lf.state.click!({ latlng: { lat: 12.5, lng: 99.25, wrap() { return this; } } }));
     expect(screen.getByLabelText("Latitude")).toHaveValue("12.5");
     expect(screen.getByLabelText("Longitude")).toHaveValue("99.25");
     await waitFor(() => expect(stations.nearbyStations).toHaveBeenCalledWith(12.5, 99.25));
@@ -107,7 +107,7 @@ describe("T28 acceptance (tester)", () => {
   it("reanalysis choice shows the F3 warning (only after choosing)", async () => {
     const { onChange } = setup();
     await waitFor(() => expect(lf.state.click).not.toBeNull());
-    act(() => lf.state.click!({ latlng: { lat: 30, lng: 20 } }));
+    act(() => lf.state.click!({ latlng: { lat: 30, lng: 20, wrap() { return this; } } }));
     expect(screen.queryByText(/smooths local extremes/)).toBeNull();
     fireEvent.click(await screen.findByRole("button", { name: /Use reanalysis at this point/ }));
     expect(screen.getByRole("status")).toHaveTextContent(/smooths local extremes/);

@@ -3,7 +3,12 @@ import { api, type ConfigOut } from "../../api/client";
 import AttributionFooter from "../../components/AttributionFooter";
 import CompletenessBar from "../../components/CompletenessBar";
 import MapView from "../../components/MapView";
-import { locationApi, type LocationApi, type NearbyOut, type StationOut } from "./api";
+import {
+  locationApi,
+  type LocationApi,
+  type NearbyOut,
+  type StationOut,
+} from "./api";
 import { parseLatLon, REANALYSIS_WARNING } from "./validate";
 
 /** What this step hands to later steps (product, run). */
@@ -151,7 +156,13 @@ export default function LocationStep({
   }
 
   const markers = useMemo(
-    () => nearby.map((n) => ({ id: n.station.id, lat: n.station.lat, lon: n.station.lon, label: n.station.name })),
+    () =>
+      nearby.map((n) => ({
+        id: n.station.id,
+        lat: n.station.lat,
+        lon: n.station.lon,
+        label: n.station.name,
+      })),
     [nearby],
   );
 
@@ -168,9 +179,13 @@ export default function LocationStep({
           <input
             type="search"
             value={query}
+            maxLength={100}
             onChange={(e) => {
               setQuery(e.target.value);
-              if (!e.target.value.trim()) setResults([]);
+              if (!e.target.value.trim()) {
+                setResults([]);
+                setSearchError(null);
+              }
             }}
           />
         </label>
@@ -190,16 +205,20 @@ export default function LocationStep({
 
       <form onSubmit={submitEntry} aria-label="Latitude and longitude">
         <label>
-          Latitude <input value={latText} onChange={(e) => setLatText(e.target.value)} />
+          Latitude{" "}
+          <input value={latText} onChange={(e) => setLatText(e.target.value)} />
         </label>{" "}
         <label>
-          Longitude <input value={lonText} onChange={(e) => setLonText(e.target.value)} />
+          Longitude{" "}
+          <input value={lonText} onChange={(e) => setLonText(e.target.value)} />
         </label>{" "}
         <button type="submit">Find nearby stations</button>
         {entryError && <p role="alert">{entryError}</p>}
       </form>
 
-      {configError && <p role="alert">Could not load the configuration: {configError}</p>}
+      {configError && (
+        <p role="alert">Could not load the configuration: {configError}</p>
+      )}
       {config && (
         <MapView
           tileUrl={config.tile_url}
@@ -219,7 +238,9 @@ export default function LocationStep({
           </button>
         </p>
       )}
-      {selection?.mode === "reanalysis" && <p role="status">{REANALYSIS_WARNING}</p>}
+      {selection?.mode === "reanalysis" && (
+        <p role="status">{REANALYSIS_WARNING}</p>
+      )}
       {selection?.mode === "station" && (
         <p role="status">
           Selected station: {selection.station.name} ({selection.station.id})
@@ -229,13 +250,18 @@ export default function LocationStep({
       {point && (
         <div>
           <h3>Nearby stations</h3>
-          {nearbyError && <p role="alert">Could not load stations: {nearbyError}</p>}
-          {!nearbyError && nearby.length === 0 && <p>No stations found near this point.</p>}
+          {nearbyError && (
+            <p role="alert">Could not load stations: {nearbyError}</p>
+          )}
+          {!nearbyError && nearby.length === 0 && (
+            <p>No stations found near this point.</p>
+          )}
           <ul aria-label="Nearby stations">
             {nearby.map((n) => (
               <li key={n.station.id}>
-                <strong>{n.station.name}</strong> ({n.station.id}), {n.distance_km.toFixed(1)} km,
-                period {porText(n.station)} <CompletenessBar value={n.station.mean_completeness} />{" "}
+                <strong>{n.station.name}</strong> ({n.station.id}),{" "}
+                {n.distance_km.toFixed(1)} km, period {porText(n.station)}{" "}
+                <CompletenessBar value={n.station.mean_completeness} />{" "}
                 <button type="button" onClick={() => pickStation(n.station)}>
                   Use this station
                 </button>

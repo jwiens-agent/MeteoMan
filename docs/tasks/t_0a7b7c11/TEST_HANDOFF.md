@@ -42,3 +42,17 @@ Expect `1` (the built `index.html`).
 ## Full suite
 - `cd frontend && npm run lint && npm run typecheck && npm run check:types && npm test && npm run build && npm run check:licenses` → vitest: 8 files, 57 tests pass (before tester additions).
 - `uv run pytest -n auto --dist loadfile` → 2650 passed, 11 skipped. (One run hit a pytest-xdist INTERNALERROR worker crash, unrelated to this change; the rerun was clean.)
+
+## Round 1 (architect CHANGES, PR #40)
+Changes: map clicks use `e.latlng.wrap()`; station and picked-point circles use `bubblingMouseEvents: false`; the picked point is a red `circleMarker` (no icon image, so no 404 under Vite); the search input has `maxLength={100}` and `searchError` clears when the query is emptied.
+
+New vitest cases in `LocationStep.test.tsx` (mock records circleMarker options and click handlers; its latlng has a real-style `wrap()`):
+1. "wraps map clicks into [-180, 180]": click lng -273 → Longitude field `87`, `nearbyStations(10, 87)`; lng 190 → `-170`. (Item 1)
+2. "draws station circles that do not bubble clicks to the map": every radius-6 circle has `bubblingMouseEvents:false`; a picked-point circle (radius 9) exists; clicking a station circle leaves `onChange` last called with `{mode:"station", station}`. (Items 2, 3)
+3. "keeps the newest nearby answer when answers arrive out of order": two map clicks, answers resolved newest first then oldest; only the newest list shows. (Reviewer gap)
+4. "limits the search box to 100 characters and clears a search error when emptied": `maxlength="100"`; failing search shows the alert; emptying the box removes it. (Item 4)
+`location.tester.test.tsx`: only the mocked click events gained a `wrap()` method so they still match the new code.
+
+Built-app probe (items 1-3): `cd frontend && npm run build`, then `METEOMAN_FAKE_SOURCES=1 python -m meteoman serve`, Playwright Chromium from `~/scratch/<card-id>/` with OSM tiles stubbed (do not commit Playwright): pan across the date line and click → lon in ±180; click a station circle → that station selected; the red picked-point circle renders and the network log has no 404 (no `marker-icon*.png`).
+
+Full suite: vitest 9 files, 72 tests pass; `uv run pytest -n auto --dist loadfile` result in the PR comment.

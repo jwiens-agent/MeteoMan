@@ -19,6 +19,9 @@ Option B (hot reload): run the serve command above in one terminal, then `cd fro
 4. Enter latitude 95 and press Find nearby stations. Expect "Latitude must be between -90 and 90." Try longitude -181 and "abc" too.
 5. With a point set, press "Use reanalysis at this point". Expect "Reanalysis (ERA5) smooths local extremes, which matters for design days."
 6. The footer under the map shows the tile attribution text. (Map tiles need internet.)
+7. Click a station circle on the map. Expect that station to become the selected station (a "Selected station" line), and the lat/lon fields and point to stay unchanged by the click.
+8. Zoom out, pan the world map far east or west (past the date line), and click. Expect the Longitude field to show a value between -180 and 180 (never 190 or -273).
+9. The picked point is drawn as a red circle (no broken image). Type 101 characters into the search box; it stops at 100. Cause a search error, then empty the box: the error message disappears.
 
 ## Files worth reading, in order
 1. `frontend/src/features/location/LocationStep.tsx` — the step: search, entry, nearby list, reanalysis.
