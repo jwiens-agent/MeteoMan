@@ -45,3 +45,43 @@ Every criterion in the card (traversal, 10 MB upload, lat 95, TMY 2 years, perio
 - The handoff's "about 6 minutes" for the full suite was longer here (about 5 minutes of tests in total, but the original unchunked run exceeded 15 minutes with `/tmp` full). Not a code defect.
 - Environment: my sandbox `/tmp` (512 MB tmpfs) was full of leftovers, so I pointed `TMPDIR` at ~/scratch for the suite.
 - API validation errors from pydantic (e.g. lat 95) return a list `detail`; upload and data-latency errors return a string `detail`. The handoff only promised a string for uploads, so this matches.
+
+# Round 1
+
+Head tested: 67d3c59 (developer's round 1, with main 323888d merged). Fresh `uv sync --locked`.
+
+## Sandbox results (not CI)
+Tests: `tests/unit/api/test_api_tester_r1.py`, 31 cases, all pass.
+
+| # | Item | Cases | Result |
+|---|---|---|---|
+| 1 | Error policy at `_public` | ValueError / PermissionError / ZeroDivisionError / OSError(28) with `/home`, `/Users`, `/var` paths become `<Type>: internal error (...)`, chained `__cause__`; RequestError, SourceUnavailable, DataDirMissing re-raised as the same object; a job failing with a `/Volumes` FileNotFoundError shows only the type in `error`, the path is in caplog | pass |
+| 2 | start() abort | two queued jobs, `_dispatch` raises on the first: generation `closed`, progress thread dead, `_gen` None, a later `start()` works | pass |
+| 3 | POWER bound | 3 pinned clocks (incl. a UTC-5 clock) x station/point: limit day 202, limit+1 422 naming POWER; bound moves with the clock | pass |
+| 4 | decomposition | 422 for `erbs`, `dirint`, null, 1; absent from `/openapi.json`; `python -m meteoman openapi` equals the committed `schemas/openapi.json` | pass |
+| 5 | Host | localhost, localhost:8000, LOCALHOST:1, 127.0.0.1:9999 = 200; evil.example(:8000), localhost.evil.example, 127.0.0.1.evil.example, 10.0.0.5 = 400; also 400 on /api/config, /openapi.json, /api/jobs/<id>; `allowed_hosts_for` for a LAN IP, a name, `::` and `0.0.0.0` (2 warnings) | pass |
+| 6 | OWNER_GUIDE | host rule present (line 50); read by hand | pass |
+
+Full suite (TMPDIR in ~/scratch because the sandbox /tmp is full): **2650 passed, 11 skipped, 0 warnings** (developer's 2619 + my 31). `ruff check`, `ruff format --check`, `check_licenses.py` clean. A first run with the default /tmp had 118 `OSError: No space left on device` errors: sandbox tmpfs full, not a code defect.
+
+Commands: `uv sync --locked`; `uv run pytest -q tests/unit/api/test_api_tester_r1.py`; `TMPDIR=~/scratch/... uv run pytest -q`.
+
+## Real server (`python -m meteoman serve`, fake sources, localhost)
+A sitecustomize (outside the repo) made `SourceRegistry.from_settings` raise inside the worker.
+- KeyError job: `error` = `'KeyError: internal error (details are in the server log)'`; server log holds the traceback.
+- `FileNotFoundError` on `/Volumes/Samsung USB/secret/x.parquet`: `error` = `'FileNotFoundError: internal error (...)'`; no path; path is in the server log.
+- RequestError: `error` = `'verbatim: period has 7 gaps, try again'` (verbatim).
+- Hosts on a default server: `localhost:8000` 200, `127.0.0.1` 200, `evil.example` 400, `[::1]:8000` 400, `0.0.0.0:8000` 400. With `--host 127.0.0.1` the same. With `--host 0.0.0.0`: all 200 and the warning "the Host header is not checked, so DNS rebinding is not blocked" in the log.
+- Point mode against today's real clock: period end today-120d = 202, today-119d = 422 "...(2026-08-12): NASA POWER solar data lag about 120 days".
+- `options.decomposition` = 422 `extra_forbidden`.
+- Not exercised on the real server: station mode (the fake server has no station catalog: 503 "the station catalog is not available"). Station mode is covered by the TestClient cases above.
+
+## Exact-head CI
+(see below, appended after the run)
+
+## Criteria coverage
+Items 1-6 each have at least one case; none uncovered.
+
+## Notes on the handoff
+- Minor, non-blocking: `serve --host ::1` adds nothing (`allowed_hosts_for("::1") == []`), but `localhost`/`127.0.0.1` are the only defaults, so a browser Host of `[::1]:port` gets 400 (the guide says loopback is accepted). Use `localhost` or `127.0.0.1`.
+- No other handoff step was unclear or wrong.
