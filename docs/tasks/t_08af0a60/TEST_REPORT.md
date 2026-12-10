@@ -1,33 +1,22 @@
-# T30 TEST_REPORT (tester)
+# TEST_REPORT t_08af0a60 (T30 e2e and demo mode) - re-test at head df780d6
 
-Developer head tested: 04497164. Browser: Chromium via Playwright 1.65.2 (build 1255, /opt/playwright), headless.
+Tester tests: frontend/e2e/flow.tester.spec.ts (3 cases: health on 127.0.0.1, foreign Host rejected, non-EPW upload rejected). All pass.
 
-## Sandbox results (kept separate from CI)
-Setup: `uv sync --locked`, `cd frontend && npm ci && npm run build`, TMPDIR under ~/scratch/t_08af0a60/tmp.
+## Sandbox (kept separate from CI)
+Fresh `npm ci`, `uv sync --locked`, `npm run build`, then `npm run e2e`.
+Browser: Chromium from Playwright 1.65.2 (build 1255).
+- `npm run e2e`: 7 passed (23.7 s): AMY, TMY, DDY downloads (EPW and bundle pass read_epw via check_epw.py), upload tmyx_small.epw -> DDY, plus 3 tester cases.
+- Break test: fixture tests/fixtures/epw/tmyx_small.epw renamed locally (restored, nothing committed): 1 failed, 6 passed, with `ENOENT ... tmyx_small.epw`. Clear failure.
+- package.json diff vs main: only the line `"e2e": "playwright test"`. The earlier gap (no npm run e2e) is closed. README and OWNER_GUIDE use `npm run e2e`.
+- Frontend lint, typecheck, check:types, check:licenses pass; vitest 171/171 pass (no check-licenses timeouts this run).
+- `uv run pytest -q -n auto --dist loadfile`: 2718 passed, 11 skipped (516 s).
+- e2e is not referenced under .github (not in CI).
 
-| Case | Result |
-|---|---|
-| `npm run e2e` | **FAIL**: `Missing script: "e2e"` (frontend/package.json has no such script) |
-| `npx playwright test` (same suite): AMY, TMY, DDY downloads, upload -> DDY (4 developer tests) | PASS, 4 passed (about 23 s); EPW and bundle parsed by `read_epw` through check_epw.py |
-| flow.tester.spec.ts: health on 127.0.0.1 | PASS |
-| flow.tester.spec.ts: foreign Host header rejected (status >= 400) | PASS |
-| flow.tester.spec.ts: non-EPW upload not accepted (no "File accepted", alert shown) | PASS |
-| Combined run | 7 passed |
-| Break: tmyx_small.epw renamed locally | test 4 fails clearly (`ENOENT ... tmyx_small.epw`), tests 1-3 pass; restored |
-| Break: frontend/dist moved away | config throws "frontend/dist is missing: run `npm run build` first"; restored |
-| Break: port already in use | not run (sandbox blocked my helper command); developer claim unverified |
-| e2e not in CI | PASS: `grep -rniE "e2e\|playwright" .github` has no matches |
-| `npm run lint`, `typecheck`, `check:types`, `check:licenses`, `build` | PASS |
-| `npm test` | 135 passed (14 files). Note: under load (run alongside pytest) 8-19 check-licenses tests hit the 5 s timeout; alone they pass |
-| `uv run pytest -n auto --dist loadfile -q` | 2718 passed, 11 skipped (360 s) |
+## Uncovered criteria
+None.
 
-## Acceptance / coverage
-- AMY, TMY, DDY runs and downloads, read_epw check, upload -> DDY, README Demo mode, not in CI: covered and passing.
-- **Not met: "`npm run e2e` passes locally"** (PLAN section 8 acceptance, card body). The script does not exist; adding `"e2e": "playwright test"` to frontend/package.json was forbidden for the developer and I may not edit application/config code. Needs an owner/architect decision.
-
-## Handoff notes
-- Handoff accurately flagged the missing script. Everything else was accurate.
-- Playwright cache in /tmp (tmpfs) filled /tmp during my run; not a product issue.
+## Notes
+- /tmp tmpfs filled up during the session (Playwright transform cache, other leftovers); not a product issue.
 
 ## CI (exact head)
-See the card summary; filled in at verdict time.
+Head df780d6 = PR #43 headRefOid. Run 48561569664, job `ci`: pass (6m1s).
