@@ -70,8 +70,8 @@ import numpy as np
 import pandas as pd
 
 from meteoman.core import variables as V
-from meteoman.core.cache import RawCache, max_age_for_year
-from meteoman.core.errors import MeteoManError
+from meteoman.core.cache import RawCache, entry_retrieved
+from meteoman.core.errors import SourceUnavailable
 from meteoman.core.model import Site
 from meteoman.sources.base import SourceData, SourceKind
 
@@ -149,11 +149,11 @@ BACKOFF_S = 2.0  # waits 2 s, then 4 s between the 3 attempts
 _MISSING_VALUE = -9999.0  # GHCNh's documented missing marker (e.g. precipitation)
 
 
-class GhcnhError(MeteoManError):
+class GhcnhError(SourceUnavailable):
     """The GHCNh download failed (not a 404, which is an empty year)."""
 
 
-class GhcnhFormatError(MeteoManError, ValueError):
+class GhcnhFormatError(SourceUnavailable, ValueError):
     """The PSV file lacks the ``DATE`` column or is unreadable."""
 
 
@@ -293,6 +293,7 @@ def _sky_tenths(text: pd.Series, element: str) -> pd.Series:
             second = (
                 text.str.split(";")
                 .str[1]
+                .astype(object)  # an all-NaN split is float64; fillna("") on that warns
                 .fillna("")
                 .astype(str)
                 .str.extract(_PLAIN_CODE.pattern, expand=False)
@@ -528,8 +529,10 @@ class GhcnhAdapter:
         retrieved: str | None = None
         cache_hit = False
         if cache is not None:
-            cached = cache.get(CACHE_SOURCE, key, year, max_age_for_year(year, self._now()))
-            side = cache.sidecar(CACHE_SOURCE, key, year) if cached is not None else None
+            cached = None
+            side = cache.sidecar(CACHE_SOURCE, key, year)
+            if entry_retrieved(side, self._now(), year, 0) is not None:  # D10, from the entry
+                cached = cache.get(CACHE_SOURCE, key, year, None)
             if cached is not None and side and side.get("retrieved_utc"):
                 try:
                     parsed = parse_psv(cached, variables)

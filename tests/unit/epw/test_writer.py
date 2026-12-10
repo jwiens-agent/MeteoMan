@@ -332,3 +332,14 @@ def test_site_without_ids_uses_standard_placeholders():
     h = year_hourly("2023-01-01", "2023-01-01", 10.0)
     line = write_epw(from_hourly(s, h)).split("\n")[0]
     assert line == "LOCATION,Sydney,-,-,MeteoMan,999999,-33.9,151.2,10.0,6.0"
+
+
+def test_unlimited_ceiling_is_written_as_77777_and_canonical_stays_22000():
+    h = canned_hourly()
+    h.values[v.CEILING] = [22000.0, 21999.0, 30000.0]
+    epw = from_hourly(SITE, h, data_periods=[DataPeriod((1, 1), (1, 1), "Sunday")])
+    text = write_epw(epw, check=False)
+    rows = [r.split(",") for r in text.splitlines()[8:]]
+    idx = [fld.column for fld in f.FIELDS].index(v.CEILING)
+    assert [r[idx] for r in rows] == ["77777", "21999", "77777"]
+    assert list(epw.data[v.CEILING]) == [22000.0, 21999.0, 30000.0]  # canonical frame untouched
