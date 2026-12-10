@@ -1,11 +1,20 @@
 import { useState } from "react";
-import LocationStep from "./features/location/LocationStep";
+import JobFlow from "./features/job/JobFlow";
+import LocationStep, { type LocationSelection } from "./features/location/LocationStep";
 import { STEPS, type StepId } from "./steps";
 
 export default function App() {
   const [current, setCurrent] = useState<StepId>(STEPS[0].id);
+  const [selection, setSelection] = useState<LocationSelection>(null);
   const index = STEPS.findIndex((s) => s.id === current);
   const step = STEPS[index]!;
+  const atLocation = step.id === "location" || step.id === "stations";
+
+  // The location step starts blank each time it is opened, so drop the old choice.
+  function go(id: StepId) {
+    if ((id === "location" || id === "stations") && !atLocation) setSelection(null);
+    setCurrent(id);
+  }
 
   return (
     <div className="app">
@@ -16,7 +25,7 @@ export default function App() {
         <ol>
           {STEPS.map((s, i) => (
             <li key={s.id} aria-current={s.id === current ? "step" : undefined}>
-              <button type="button" onClick={() => setCurrent(s.id)}>
+              <button type="button" onClick={() => go(s.id)}>
                 {i + 1}. {s.label}
               </button>
             </li>
@@ -25,19 +34,16 @@ export default function App() {
       </nav>
       <main aria-labelledby="step-title">
         <h2 id="step-title">{step.label}</h2>
-        {step.id === "location" || step.id === "stations" ? (
-          <LocationStep />
-        ) : (
-          <p>This step is not built yet.</p>
-        )}
+        {atLocation && <LocationStep onChange={setSelection} />}
+        <JobFlow step={step.id} selection={selection} onNavigate={go} />
         <div>
-          <button type="button" disabled={index === 0} onClick={() => setCurrent(STEPS[index - 1]!.id)}>
+          <button type="button" disabled={index === 0} onClick={() => go(STEPS[index - 1]!.id)}>
             Back
           </button>
           <button
             type="button"
             disabled={index === STEPS.length - 1}
-            onClick={() => setCurrent(STEPS[index + 1]!.id)}
+            onClick={() => go(STEPS[index + 1]!.id)}
           >
             Next
           </button>
