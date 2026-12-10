@@ -70,8 +70,8 @@ def test_upload_wrapper_hides_a_keyerror(tmp_path, monkeypatch):
     assert isinstance(err.value.__cause__, KeyError)
 
 
-def test_every_product_has_a_wrapper_test():
-    names = set(make_products(settings_for(Path("/nonexistent"))))
+def test_every_product_has_a_wrapper_test(tmp_path):
+    names = set(make_products(settings_for(tmp_path)))
     assert names == {"amy", "tmy", "ddy", "ddy_upload"}
 
 
