@@ -130,7 +130,7 @@ DDY from an upload. Downloaded EPW files are parsed with `read_epw`. It is not p
 cd frontend
 npm ci && npm run build          # the server serves frontend/dist
 npx playwright install chromium  # once; the sandbox already has browsers
-npx playwright test              # npm run e2e once that script exists in package.json
+npm run e2e
 ```
 
 `E2E_PORT` pins the port; `E2E_DATA_DIR` the data directory; `PWDEBUG=1` or `--headed` shows the

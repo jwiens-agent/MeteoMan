@@ -12,7 +12,7 @@ No application code changed.
 cd MeteoMan && uv sync --locked
 cd frontend && npm ci && npm run build
 npx playwright install chromium      # once
-npx playwright test                  # add --headed to watch
+npm run e2e                          # add -- --headed to watch
 ```
 Expect `4 passed` in about 20 seconds. (`npm run e2e` is the intended name, but that needs a
 one-line `scripts` entry in `package.json`, which this card was not allowed to touch; see below.)
@@ -31,8 +31,6 @@ Open http://127.0.0.1:8000, search "chicago", pick the station, choose AMY, set 
 4. `README.md`: new "Demo mode" section at the end.
 
 ## Known limits
-- `npm run e2e` is missing until `"e2e": "playwright test"` is added to `frontend/package.json`
-  (needs your approval). `npx playwright test` is the same thing.
 - Only Chromium is configured. Firefox was not tried.
 - Needs `npm run build` first (the server serves `frontend/dist`); the test says so if it is missing.
 - The test finds things by their visible labels; if Cleanup 6 renames a label, update the test.

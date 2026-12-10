@@ -2,12 +2,8 @@
 
 Branch `feat/t30-e2e` (worktree branch `wt/t_08af0a60`). Covers AC9.
 
-## Open issue for the tester/architect: `npm run e2e` does not exist yet
-`@playwright/test` is already a devDependency, but `frontend/package.json` has no `e2e` script and
-the card forbids editing `package*.json`. Everything works with **`npx playwright test`**
-(identical to what `npm run e2e` would run). Adding `"e2e": "playwright test"` to `scripts` is a
-one-line change that needs approval. Please decide; do not treat the missing script as a defect of
-the test code.
+## Note
+`npm run e2e` (= `playwright test`) was added to `frontend/package.json` scripts with MAXWELL approval.
 
 ## Setup (exactly as typed)
 ```
@@ -24,7 +20,7 @@ not commit it.
 
 ## Run
 ```
-cd frontend && npx playwright test
+cd frontend && npm run e2e
 ```
 Expected: `4 passed` in about 20 s (developer run: Chromium from Playwright 1.65.2, build 1255).
 Record the browser and version in TEST_REPORT.md.
