@@ -42,3 +42,9 @@ Verdict: **FAIL** (separate from the sandbox results above, which are green).
 Sandbox (not CI): ruff, format, licenses clean; full suite 2718 passed, 11 skipped, 7 deselected in 4m44s. The api folder alone showed 3 intermittent multiprocessing ResourceTracker warnings once (the known one in test_api_tester_r1); the full run had 0 warnings.
 
 Exact-head CI on 3ac66d9: run 48512356871, job `ci`: **failure after 10m16s**. No test failed; the job hit the 10 min limit with tests at 78% (the api folder alone took about 3 min of runner time). Third head in a row (48508792206, 48510680630, 48512356871) to time out. `gh run rerun` is refused for this token. Verdict: blocked on CI runner speed / the 10 min `timeout-minutes` (not mine to change).
+
+## Round 3 (after T27 merged, CI uses pytest-xdist)
+
+Sandbox (separate from CI): merged origin/main (799ca55) into chore/cleanup-5 with a merge commit; `uv sync --locked`; ruff check, format --check and check_licenses clean; `uv run pytest -n auto --dist loadfile`: 2718 passed, 11 skipped, 0 warnings in 5m21s. No test fails under xdist. The earlier real-server checks (::1, 127.0.0.2, ::, Origin 403/same-origin/no-Origin, retention) are unchanged.
+
+Exact-head CI: see the card summary (recorded after the run on the final head).
