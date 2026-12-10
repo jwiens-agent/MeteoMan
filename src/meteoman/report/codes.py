@@ -44,6 +44,14 @@ _ENTRIES = (
         "used instead.",
     ),
     WarningCode(
+        "GAPS_UNFILLED",
+        "Some hours stayed missing: either a long gap in wind direction, sky cover or "
+        "precipitation could not be filled because no ERA5 key is configured (sky cover then "
+        "takes its default), or single hours of solar radiation are missing from the NASA POWER "
+        "data. The message gives the variable and the number of hours.",
+        ("meteoman.pipeline.history",),
+    ),
+    WarningCode(
         "FEW_YEARS",
         "The typical year was built from fewer than 10 years of data, so it is less "
         "representative of the long-term climate.",

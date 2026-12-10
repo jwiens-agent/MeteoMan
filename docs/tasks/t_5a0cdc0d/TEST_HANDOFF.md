@@ -60,3 +60,19 @@ Sites: `CHICAGO` (tz -6), `ADELAIDE` (9.5), `GREENWICH` (0), `AUCKLAND` (12) in 
   outside POWER's `available_years`. A pressure column that is entirely absent does not count
   (`derive` models it from elevation).
 - Progress stage names can repeat (`fetch` is reported for every source called).
+
+## Round 1
+
+Setup: `uv sync --locked`. Run `uv run pytest tests/unit/pipeline/test_history_r1.py -q` (6 tests), then the full suite (`uv run ruff check . && uv run ruff format --check . && uv run python scripts/check_licenses.py && uv run pytest`; expect 2121 passed, 8 skipped, 7 deselected).
+
+| # | Check | Expected |
+|---|-------|----------|
+| 1a | 48 h wind-direction-only station gap, ERA5 key present | one fetch per UTC year, gap hours flagged `FILLED_REANALYSIS`, no `GAPS_UNFILLED` |
+| 1b | same gap, no key | run succeeds, no ERA5 fetch, `GAPS_UNFILLED` naming `wind_dir`, hours stay `MISSING` |
+| 1c | core (all variables) long gap, no key | `CredentialsMissing`, POWER and ERA5 never called |
+| 2 | reanalysis mode, fake `strd` = 300 | IR is not 300, flagged `DERIVED`, equals `horizontal_ir(db, dp, opaque)` |
+| 3 | POWER year with 3 NaN GHI hours | `GAPS_UNFILLED` message names GHI and "3 hour(s)" |
+| 4 | `utc_years_needed([2022], 0.5, keyed_by="valid_time", margin_h=0.5)` | `[2021, 2022, 2023]` |
+| 5 | docstring of `pipeline/history.py` | says QC-created long gaps raise `CredentialsMissing` only after POWER was fetched |
+
+Edge: a pressure column absent altogether never wants ERA5; sky cover warning says hours were set to the default.

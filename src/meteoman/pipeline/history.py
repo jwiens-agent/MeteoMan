@@ -7,17 +7,22 @@ Order of work in station mode, and where the pipeline may stop (D11):
 
 1. fetch the station years (GHCNh, ``keyed_by="valid_time"``, margin 0.5 h; D10a), drop the
    ``*_source_code`` columns and regularise onto the LST grid;
-2. decide whether ERA5 is needed (a gap longer than ``short_gap_hours`` in a core variable, or a
-   solar year POWER does not cover). If it is and the CDS key is missing,
+2. decide whether ERA5 is needed. It is *mandatory* for a gap longer than ``short_gap_hours`` in
+   a core variable or a solar year POWER does not cover: without the CDS key
    :class:`~meteoman.sources.era5.CredentialsMissing` is raised here, before any other source is
-   called;
+   called. It is only *wanted* for a long gap in another reanalysis-provided variable (wind
+   direction, sky cover, precipitation): without a key the run goes on and a ``GAPS_UNFILLED``
+   warning names the hours left MISSING. QC needs the solar columns, so long gaps that QC
+   creates in a core variable can raise ``CredentialsMissing`` only after POWER was fetched;
 3. fetch POWER solar (``keyed_by="interval_start"``); a year POWER cannot deliver (before 2001,
    after its latency, or a :class:`~meteoman.core.errors.SourceUnavailable`) uses ERA5 solar and
    adds a ``SOLAR_FALLBACK_ERA5`` warning;
-4. QC, fill (ERA5 is fetched once, ``keyed_by="valid_time"``), derive.
+4. QC, fill (ERA5 is fetched once, ``keyed_by="valid_time"``), derive. Single missing hours
+   inside a delivered POWER year are not filled; they are counted in ``GAPS_UNFILLED``.
 
 Reanalysis mode is the same path with ERA5 as the base source: no regularisation, no gap fill
-from itself, every value ``SOURCE_GRIDDED``.
+from itself, every value ``SOURCE_GRIDDED``. ERA5 ``strd`` is not used: derive computes the
+horizontal IR with Clark-Allen in every mode (D13).
 
 Progress: ``progress(stage, fraction)`` is called with ``fraction`` rising monotonically from 0
 to 1; the last call is ``("derive", 1.0)``. A stage name can repeat: ``fetch`` is reported
@@ -45,6 +50,7 @@ from meteoman.preprocess.qc import QcConfig, qc
 from meteoman.preprocess.regularise import regularise
 from meteoman.sources import ghcnh as ghcnh_mod
 from meteoman.sources.base import SourceAdapter, SourceData
+from meteoman.sources.era5 import CredentialsMissing
 from meteoman.sources.registry import SourceRegistry
 
 log = logging.getLogger(__name__)
@@ -65,6 +71,7 @@ Mode = Literal["station", "reanalysis"]
 #: Wording of the codes this module emits (messages for the report come from report.codes).
 SOLAR_FALLBACK = "SOLAR_FALLBACK_ERA5"
 REANALYSIS_SMOOTHS = "REANALYSIS_SMOOTHS_EXTREMES"
+GAPS_UNFILLED = "GAPS_UNFILLED"
 
 _SOLAR = (v.GHI, v.DNI, v.DHI)
 _GHCNH_MARGIN_H = 0.5
@@ -283,7 +290,7 @@ class _Run:
 
     # ------------------------------------------------------------------ ERA5
     def _era5_variables(self) -> frozenset[str]:
-        wanted = set(BIAS_KIND) | {v.GHI, v.HORIZ_IR}
+        wanted = set(BIAS_KIND) | {v.GHI}  # not HORIZ_IR: derive computes it (D13)
         return frozenset(self.registry.reanalysis.variables & wanted)
 
     def _era5_frame(self, role: str) -> pd.DataFrame:
@@ -313,10 +320,22 @@ class _Run:
         prog("qc", _P_QC[1])
 
         era5_for_fill: pd.DataFrame | None = None
-        if self.mode == "station" and self._needs_reanalysis(data):
-            era5 = self._era5_frame("gap-fill")
-            columns = [c for c in BIAS_KIND if c in era5.columns]
-            era5_for_fill = align_gridded(era5, self.grid, columns)
+        unfilled: list[str] = []
+        if self.mode == "station":
+            core_gap, soft_gaps = self._gap_columns(data)
+            if core_gap:
+                era5 = self._era5_frame("gap-fill")
+            elif soft_gaps:
+                try:
+                    era5 = self._era5_frame("gap-fill")
+                except CredentialsMissing:
+                    era5 = None
+                    unfilled = soft_gaps
+            else:
+                era5 = None
+            if era5 is not None:
+                columns = [c for c in BIAS_KIND if c in era5.columns]
+                era5_for_fill = align_gridded(era5, self.grid, columns)
         prog("fill", _P_FILL[0])
         data, fill_stats = fill_gaps(
             data,
@@ -325,6 +344,17 @@ class _Run:
             short_gap_hours=self.opts.short_gap_hours,
             max_fill_share=self.opts.max_fill_share,
         )
+        for col in unfilled:
+            n = int((data.flags[col] == Flag.MISSING).sum())
+            if n:
+                tail = (
+                    "were set to the default sky cover" if col == v.TOTAL_SKY else "stayed MISSING"
+                )
+                self._warn(
+                    GAPS_UNFILLED,
+                    f"{col}: {n} hour(s) {tail}, because no ERA5 key is configured to fill "
+                    "long gaps.",
+                )
         if self.mode == "station" and (data.flags == Flag.FILLED_REANALYSIS).any().any():
             era5_name = self.registry.reanalysis.name
             for col in data.flags.columns[(data.flags == Flag.FILLED_REANALYSIS).any()]:
@@ -378,7 +408,7 @@ class _Run:
         self.prog("regularise", _P_REGULARISE[1])
         data = _ensure_columns(reg.data, (*CORE_VARIABLES, v.WIND_DIR, v.TOTAL_SKY, v.PRECIP))
         # D11: fail now, before any other source is called, if ERA5 will be needed.
-        if self._needs_reanalysis(data) or self._solar_needs_era5():
+        if self._gap_columns(data)[0] or self._solar_needs_era5():
             self.registry.require_reanalysis()
         return data
 
@@ -386,27 +416,41 @@ class _Run:
         self.registry.require_reanalysis()
         adapter = self.registry.reanalysis
         wanted = timegrid.utc_years_needed(self.years, self.tz, keyed_by="valid_time")
-        datas, _ = self._fetch_years(adapter, "reanalysis", wanted, adapter.variables, _P_STATION)
+        datas, _ = self._fetch_years(
+            adapter, "reanalysis", wanted, self._era5_variables(), _P_STATION
+        )
         frame = concat_years([d.frame for d in datas])
         self._era5 = frame
-        aligned = align_gridded(frame, self.grid, [c for c in v.ALL_VARIABLES if c in frame])
+        columns = [c for c in v.ALL_VARIABLES if c in frame and c != v.HORIZ_IR]
+        aligned = align_gridded(frame, self.grid, columns)
         return self._gridded_data(aligned, adapter.name)
 
     # ---------------------------------------------------------------- need checks
-    def _needs_reanalysis(self, data: HourlyData) -> bool:
-        """A gap that interpolation cannot close in a core variable (PLAN §3.4, D11)."""
+    def _gap_columns(self, data: HourlyData) -> tuple[bool, list[str]]:
+        """``(core_gap, other_columns)``: where interpolation cannot close a gap (PLAN §3.4, D11).
+
+        ``core_gap`` is a long gap in a core variable (ERA5 mandatory). ``other_columns`` are
+        the other reanalysis-provided ``BIAS_KIND`` columns with a long gap (ERA5 wanted).
+        """
         limit = self.opts.short_gap_hours
-        for col in CORE_VARIABLES:
+        provided = self.registry.reanalysis.variables
+        core_gap = False
+        other: list[str] = []
+        for col in BIAS_KIND:
             if col not in data.values.columns:
                 continue
             nan = data.values[col].isna().to_numpy()
             if not nan.any():
                 continue
-            if not nan.all() or col != v.PRESSURE:
-                # pressure absent altogether is modelled from elevation by derive
-                if _has_long_gap(nan, limit):
-                    return True
-        return False
+            if col == v.PRESSURE and nan.all():
+                continue  # pressure absent altogether is modelled from elevation by derive
+            if not _has_long_gap(nan, limit):
+                continue
+            if col in CORE_VARIABLES:
+                core_gap = True
+            elif col in provided:
+                other.append(col)
+        return core_gap, other
 
     def _solar_years(self) -> list[int]:
         return timegrid.utc_years_needed(self.years, self.tz, keyed_by="interval_start")
@@ -461,6 +505,12 @@ class _Run:
                 names.append(fb_name)
             if names:
                 sources[col] = "+".join(names)
+        n_missing = int(values[v.GHI].isna().sum())
+        if n_missing:
+            self._warn(
+                GAPS_UNFILLED,
+                f"{v.GHI}: {n_missing} hour(s) have no solar value and were not filled.",
+            )
         return HourlyData(
             values=values, flags=flags.astype(np.uint8), sources=sources, qc_failed=qcf
         )
