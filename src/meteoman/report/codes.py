@@ -9,6 +9,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+#: Demo mode (``METEOMAN_FAKE_SOURCES=1``): the marker in every file made from synthetic data.
+SYNTHETIC_MARKER = "SYNTHETIC DEMO DATA, not real weather"
+SYNTHETIC_CODE = "SYNTHETIC_DEMO_DATA"
+
 
 @dataclass(frozen=True)
 class WarningCode:
@@ -63,7 +67,8 @@ _ENTRIES = (
     WarningCode(
         "LICENCE_SOURCE_357_DROPPED",
         "Observation values from GHCNh source 357 (CC BY-NC, not allowed) were not used. They "
-        "were handled as gaps under the normal gap rules (interpolated, or filled from ERA5). "
+        "were handled as gaps under the normal gap rules (interpolated, filled from ERA5, or set "
+        "to 0 for precipitation). "
         "The message gives the number of hours per variable.",
         ("meteoman.pipeline.history",),
     ),
@@ -71,6 +76,13 @@ _ENTRIES = (
         "FEW_YEARS",
         "The typical year was built from fewer than 10 years of data, so it is less "
         "representative of the long-term climate.",
+    ),
+    WarningCode(
+        SYNTHETIC_CODE,
+        f"{SYNTHETIC_MARKER}. The data come from MeteoMan's built-in demo generator "
+        "(METEOMAN_FAKE_SOURCES=1), not from any weather service or reanalysis. Do not use "
+        "the files for design, simulation or reporting.",
+        ("meteoman.products.common",),
     ),
     WarningCode(
         "TYPICAL_YEAR_INPUT",

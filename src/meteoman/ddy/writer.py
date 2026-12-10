@@ -149,8 +149,8 @@ def design_day_text(d: DesignDay) -> str:
     return note + NEWLINE.join(lines) + NEWLINE
 
 
-def ddy_text(ddy: DdyFile) -> str:
-    """The whole DDY as text."""
+def ddy_text(ddy: DdyFile, header_note: str = "") -> str:
+    """The whole DDY as text. ``header_note`` is an extra first comment line (demo marker)."""
     s = ddy.site
     site_values = [
         sanitise_name(s.name),
@@ -159,8 +159,9 @@ def ddy_text(ddy: DdyFile) -> str:
         _num(s.tz_offset_h, 2),
         _elevation_text(s.elevation_m),
     ]
+    note = f"! {' '.join(header_note.split())}\n" if header_note.strip() else ""
     head = (
-        "! Design days written by MeteoMan.\n"
+        note + "! Design days written by MeteoMan.\n"
         f"! Location: {sanitise_name(s.name)}; {len(ddy.design_days)} design days.\n"
         "! Format: EnergyPlus IDF (Site:Location, SizingPeriod:DesignDay).\n"
         + NEWLINE.join(["Site:Location,", *_render(SITE_LOCATION_FIELDS, site_values)])
@@ -169,9 +170,9 @@ def ddy_text(ddy: DdyFile) -> str:
     return NEWLINE.join([head, *(design_day_text(d) for d in ddy.design_days)])
 
 
-def write_ddy(ddy: DdyFile, path: str | Path) -> Path:
+def write_ddy(ddy: DdyFile, path: str | Path, header_note: str = "") -> Path:
     """Write ``ddy`` to ``path`` (UTF-8, ``\\n`` line ends) and return the path."""
     path = Path(path)
     with path.open("w", encoding="utf-8", newline="") as fh:
-        fh.write(ddy_text(ddy))
+        fh.write(ddy_text(ddy, header_note))
     return path

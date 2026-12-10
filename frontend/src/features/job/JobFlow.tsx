@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError, type ConfigOut, type JobStatus } from "../../api/client";
+import {
+  api,
+  ApiError,
+  type ConfigOut,
+  type JobStatus,
+} from "../../api/client";
 import type { StepId } from "../../steps";
 import type { LocationSelection } from "../location/LocationStep";
 import UploadPanel from "../upload/UploadPanel";
@@ -23,8 +28,22 @@ import {
 } from "./request";
 
 export const POLL_MS = 1500;
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const isTerminal = (s: JobStatus["state"]) => s === "succeeded" || s === "failed" || s === "expired";
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+const isTerminal = (s: JobStatus["state"]) =>
+  s === "succeeded" || s === "failed" || s === "expired";
 
 interface Props {
   /** The current step; this component draws only the steps product … download. */
@@ -42,7 +61,8 @@ interface Props {
 
 function selectionText(sel: LocationSelection): string {
   if (!sel) return "No location chosen yet.";
-  if (sel.mode === "station") return `Station ${sel.station.name} (${sel.station.id}), station data.`;
+  if (sel.mode === "station")
+    return `Station ${sel.station.name} (${sel.station.id}), station data.`;
   return `Point ${sel.lat}, ${sel.lon}, reanalysis data.`;
 }
 
@@ -67,7 +87,8 @@ export default function JobFlow({
   const [pollError, setPollError] = useState<string | null>(null);
   const [report, setReport] = useState<ReportSummary | null>(null);
   const [reportFailed, setReportFailed] = useState(false);
-
+  // The id of the job being shown, set by `run()` before the state: a stale tick compares to it.
+  const currentJob = useRef<string | null>(null);
   // Latest props for the effects, without re-running them.
   const latest = useRef({ loadConfig, now, jobs });
   useEffect(() => {
@@ -98,16 +119,17 @@ export default function JobFlow({
       try {
         const s = await latest.current.jobs.job(jobId);
         if (!live) return;
-        // An answer for another job (a late tick of the previous one) is ignored.
-        if (s.job_id === jobId) {
-          setStatus(s);
-          setPollError(null);
-          if (isTerminal(s.state)) return;
-        }
+        // A tick of a previous job can resolve after `run()` started the next one but before
+        // this effect is cleaned up: `currentJob` already names the new job, so drop it.
+        if (jobId !== currentJob.current) return;
+        setStatus(s);
+        setPollError(null);
+        if (isTerminal(s.state)) return;
       } catch (e) {
-        if (!live) return;
+        if (!live || jobId !== currentJob.current) return;
         setPollError(errorText(e));
-        if (e instanceof ApiError && (e.status === 404 || e.status === 410)) return;
+        if (e instanceof ApiError && (e.status === 404 || e.status === 410))
+          return;
       }
       timer = setTimeout(() => void tick(), pollMs);
     };
@@ -142,12 +164,16 @@ export default function JobFlow({
   }, [jobId, succeeded]);
 
   const check = useMemo(
-    () => (config && form ? validate(form, selection, uploaded?.upload_id ?? null, config) : null),
+    () =>
+      config && form
+        ? validate(form, selection, uploaded?.upload_id ?? null, config)
+        : null,
     [config, form, selection, uploaded],
   );
 
   if (step === "location" || step === "stations") return null;
-  if (configError) return <p role="alert">Could not load the settings: {configError}</p>;
+  if (configError)
+    return <p role="alert">Could not load the settings: {configError}</p>;
   if (!config || !form || !check) return <p role="status">Loading…</p>;
 
   const f = form;
@@ -156,7 +182,8 @@ export default function JobFlow({
     setSubmitError(null);
     setForm({ ...f, ...patch });
   };
-  const editOpt = (patch: Partial<OptionsForm>) => edit({ options: { ...f.options, ...patch } });
+  const editOpt = (patch: Partial<OptionsForm>) =>
+    edit({ options: { ...f.options, ...patch } });
   const onUpload = (u: UploadOut | null) => {
     setSubmitError(null);
     setUploaded(u);
@@ -175,6 +202,7 @@ export default function JobFlow({
       setPollError(null);
       setReport(null);
       setReportFailed(false);
+      currentJob.current = created.job_id;
       setJobId(created.job_id);
       onNavigate?.("progress");
     } catch (e) {
@@ -243,14 +271,24 @@ export default function JobFlow({
             <legend>Dates (local standard time, inclusive)</legend>
             <label>
               First day{" "}
-              <input type="date" value={f.amyStart} onChange={(e) => edit({ amyStart: e.target.value })} />
+              <input
+                type="date"
+                value={f.amyStart}
+                onChange={(e) => edit({ amyStart: e.target.value })}
+              />
             </label>{" "}
             <label>
               Last day{" "}
-              <input type="date" value={f.amyEnd} onChange={(e) => edit({ amyEnd: e.target.value })} />
+              <input
+                type="date"
+                value={f.amyEnd}
+                onChange={(e) => edit({ amyEnd: e.target.value })}
+              />
             </label>
             <p>
-              <small>At most {config.limits.amy_max_years} calendar years.</small>
+              <small>
+                At most {config.limits.amy_max_years} calendar years.
+              </small>
             </p>
           </fieldset>
         )}
@@ -281,14 +319,19 @@ export default function JobFlow({
             </label>
             <p>
               <small>
-                {years !== null && years > 0 ? `${years} years. ` : ""}Default: the last 15 complete years.
-                At most {f.product === "tmy" ? config.limits.tmy_max_years : config.limits.ddy_max_years}{" "}
+                {years !== null && years > 0 ? `${years} years. ` : ""}Default:
+                the last 15 complete years. At most{" "}
+                {f.product === "tmy"
+                  ? config.limits.tmy_max_years
+                  : config.limits.ddy_max_years}{" "}
                 years, at least {config.limits.tmy_min_years}.
               </small>
             </p>
           </fieldset>
         )}
-        {f.product === "ddy_upload" && <p>The date range comes from the uploaded file.</p>}
+        {f.product === "ddy_upload" && (
+          <p>The date range comes from the uploaded file.</p>
+        )}
         <fieldset>
           <legend>Options</legend>
           {rel.gaps && (
@@ -323,13 +366,19 @@ export default function JobFlow({
                     step="0.01"
                     aria-label={`Weight ${k}`}
                     value={v}
-                    onChange={(e) => editOpt({ weights: { ...f.options.weights, [k]: e.target.value } })}
+                    onChange={(e) =>
+                      editOpt({
+                        weights: { ...f.options.weights, [k]: e.target.value },
+                      })
+                    }
                   />{" "}
                 </label>
               ))}
               <p aria-label="Weight sum">
                 Sum: {wSum === null ? "?" : roundSum(wSum)}{" "}
-                {wSum !== null && Math.abs(wSum - 1) <= WEIGHT_SUM_TOLERANCE ? "(OK)" : "(must be 1)"}
+                {wSum !== null && Math.abs(wSum - 1) <= WEIGHT_SUM_TOLERANCE
+                  ? "(OK)"
+                  : "(must be 1)"}
               </p>
             </fieldset>
           )}
@@ -337,11 +386,17 @@ export default function JobFlow({
             <>
               <label>
                 Cooling percentiles{" "}
-                <input value={f.options.cooling} onChange={(e) => editOpt({ cooling: e.target.value })} />
+                <input
+                  value={f.options.cooling}
+                  onChange={(e) => editOpt({ cooling: e.target.value })}
+                />
               </label>{" "}
               <label>
                 Heating percentiles{" "}
-                <input value={f.options.heating} onChange={(e) => editOpt({ heating: e.target.value })} />
+                <input
+                  value={f.options.heating}
+                  onChange={(e) => editOpt({ heating: e.target.value })}
+                />
               </label>{" "}
               <label>
                 Clearness (0–1.2){" "}
@@ -369,27 +424,38 @@ export default function JobFlow({
           <li>Product: {product.label}</li>
           {f.product === "ddy_upload" ? (
             <li>
-              File: {uploaded ? `${uploaded.site.name || "(unnamed)"}, years ${uploaded.years.join(", ")}` : "none uploaded"}
+              File:{" "}
+              {uploaded
+                ? `${uploaded.site.name || "(unnamed)"}, years ${uploaded.years.join(", ")}`
+                : "none uploaded"}
             </li>
           ) : (
             <>
               <li>Location: {selectionText(selection)}</li>
               <li>
                 Period:{" "}
-                {f.product === "amy" ? `${f.amyStart} to ${f.amyEnd}` : `${f.startYear} to ${f.endYear}`}
+                {f.product === "amy"
+                  ? `${f.amyStart} to ${f.amyEnd}`
+                  : `${f.startYear} to ${f.endYear}`}
               </li>
             </>
           )}
         </ul>
         {uploaded?.typical.is_typical && f.product === "ddy_upload" && (
           <p role="alert">
-            <strong>Warning: typical-year file.</strong> Design days from a typical year understate
-            extremes.
+            <strong>Warning: typical-year file.</strong> Design days from a
+            typical year understate extremes.
           </p>
         )}
         {messages}
-        {submitError && <p role="alert">The job was not started: {submitError}</p>}
-        <button type="button" disabled={!check.request || submitting} onClick={() => void run()}>
+        {submitError && (
+          <p role="alert">The job was not started: {submitError}</p>
+        )}
+        <button
+          type="button"
+          disabled={!check.request || submitting}
+          onClick={() => void run()}
+        >
           {submitting ? "Starting…" : "Run"}
         </button>
       </section>
@@ -398,7 +464,9 @@ export default function JobFlow({
 
   // progress and download share the job state
   const files = status?.files ?? [];
-  const warnings = report?.warnings.length ? report.warnings : (status?.warnings ?? []);
+  const warnings = report?.warnings.length
+    ? report.warnings
+    : (status?.warnings ?? []);
 
   if (step === "progress") {
     if (!jobId) return <p>No job has been started. Use the Run step.</p>;
@@ -419,11 +487,15 @@ export default function JobFlow({
         ) : (
           <p role="status">Waiting for the first status…</p>
         )}
-        {pollError && <p role="alert">Could not read the job status: {pollError}</p>}
+        {pollError && (
+          <p role="alert">Could not read the job status: {pollError}</p>
+        )}
         {status?.state === "failed" && (
           <p role="alert">Job failed: {status.error ?? "no reason given"}</p>
         )}
-        {status?.state === "expired" && <p role="alert">The files of this job have expired.</p>}
+        {status?.state === "expired" && (
+          <p role="alert">The files of this job have expired.</p>
+        )}
         {succeeded && (
           <p>
             Done.{" "}
@@ -440,9 +512,15 @@ export default function JobFlow({
   if (!jobId || !status) return <p>No finished job yet. Use the Run step.</p>;
   return (
     <section aria-label="Download">
-      {status.state === "failed" && <p role="alert">Job failed: {status.error ?? "no reason given"}</p>}
-      {status.state === "expired" && <p role="alert">The files of this job have expired.</p>}
-      {!isTerminal(status.state) && <p role="status">The job is still {status.state}.</p>}
+      {status.state === "failed" && (
+        <p role="alert">Job failed: {status.error ?? "no reason given"}</p>
+      )}
+      {status.state === "expired" && (
+        <p role="alert">The files of this job have expired.</p>
+      )}
+      {!isTerminal(status.state) && (
+        <p role="status">The job is still {status.state}.</p>
+      )}
       {succeeded && (
         <>
           <h3>Files</h3>
@@ -484,14 +562,19 @@ export default function JobFlow({
           {report && report.tmyMonths.length > 0 && (
             <p>
               TMY months (source year):{" "}
-              {report.tmyMonths.map((m) => `${MONTHS[m.month - 1] ?? m.month} ${m.sourceYear}`).join(", ")}
+              {report.tmyMonths
+                .map((m) => `${MONTHS[m.month - 1] ?? m.month} ${m.sourceYear}`)
+                .join(", ")}
             </p>
           )}
           {report && report.excludedMonths.length > 0 && (
             <p>
               Excluded months (too much filled data):{" "}
               {report.excludedMonths
-                .map((m) => `${MONTHS[m.month - 1] ?? m.month} ${m.year} (${Math.round(m.filledShare * 100)}% filled)`)
+                .map(
+                  (m) =>
+                    `${MONTHS[m.month - 1] ?? m.month} ${m.year} (${Math.round(m.filledShare * 100)}% filled)`,
+                )
                 .join(", ")}
             </p>
           )}
@@ -501,9 +584,10 @@ export default function JobFlow({
               {report.licensing.switchedToReanalysis ? (
                 <>
                   <p role="status">
-                    This station is outside the US and, in the delivered period, has observations
-                    whose data licence does not allow use here. The whole run was switched to
-                    reanalysis mode (ERA5 and NASA POWER); no station observation was used.
+                    This station is outside the US and, in the delivered period,
+                    has observations whose data licence does not allow use here.
+                    The whole run was switched to reanalysis mode (ERA5 and NASA
+                    POWER); no station observation was used.
                   </p>
                   <ul aria-label="Licence restricted hours">
                     {report.licensing.restricted.map((r) => (
@@ -516,8 +600,9 @@ export default function JobFlow({
               ) : (
                 report.licensing.nonUsRule && (
                   <p>
-                    This station is outside the US. Every observation in the delivered period
-                    comes from an open-access or CC BY source, so station mode was kept.
+                    This station is outside the US. Every observation in the
+                    delivered period comes from an open-access or CC BY source,
+                    so station mode was kept.
                   </p>
                 )
               )}
@@ -525,7 +610,8 @@ export default function JobFlow({
                 <ul aria-label="Excluded source 357 hours">
                   {report.licensing.excluded357.map((r) => (
                     <li key={r.variable}>
-                      {r.variable}: {r.hours} hours from source 357 (CC BY-NC) not used
+                      {r.variable}: {r.hours} hours from source 357 (CC BY-NC)
+                      not used
                     </li>
                   ))}
                 </ul>
@@ -533,7 +619,9 @@ export default function JobFlow({
               {report.licensing.ccByProviders.length > 0 && (
                 <p>
                   CC BY providers:{" "}
-                  {report.licensing.ccByProviders.map((p) => `${p.name} (${p.code})`).join("; ")}
+                  {report.licensing.ccByProviders
+                    .map((p) => `${p.name} (${p.code})`)
+                    .join("; ")}
                 </p>
               )}
             </>

@@ -24,7 +24,7 @@ export TMPDIR=$HOME/scratch/t_a649889c/tmp && mkdir -p $TMPDIR   # /tmp may be f
 | T29 3 | TMY → Options → weight ghi = 0.5 | "Sum: 1.25 (must be 1)", error text, Run disabled; set dni=0 → "Sum: 1 (OK)", Run enabled. Tolerance 1e-9. |
 | T29 4 | Read `features/job/fixtures.ts` | 10 index names summing to 1. |
 | T29 5 | report.json 404 or not an object | "Summary unavailable, see report.md." |
-| T29 6 | Poll returns another `job_id` | Ignored; polling continues. |
+| T29 6 | A tick of the previous job resolves after the next job was created | Ignored (guard: the ref `currentJob`); job2 keeps "Waiting for the first status…". |
 | T29 7 | First year 1800 / 2200; also `2e3` | "Years must be between 1900 and 2100." / "Enter a first and a last year."; inputs have min 1900 max 2100. |
 | T29 8 | Report with site.name and mode | "Site: X, data mode: Y." |
 | T29 9 | `upload/api.ts`, `location/api.ts` | Use `readResponse`/`request` from `api/client.ts`; existing error tests still pass. |

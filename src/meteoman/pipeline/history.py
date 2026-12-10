@@ -452,7 +452,9 @@ class _Run:
         # T32: nothing restricted in the delivered period. Source 357 (and restricted values
         # outside the period) are removed; the codes are then dropped.
         self._warn_357(self._licence)
-        reports = remove_restricted(reports, self.site.station_id).drop(columns=code_cols)
+        cleaned = remove_restricted(reports, self.site.station_id)
+        removed = int(reports.notna().sum().sum() - cleaned.notna().sum().sum())
+        reports = cleaned.drop(columns=code_cols)
         reg = regularise(reports, self.grid, source=adapter.name)
         reg_stats["duplicates_dropped"] = int(reg.duplicates_dropped)
         reg_stats["multi_report_hours"] = int(reg.multi_report_hours)
@@ -460,7 +462,17 @@ class _Run:
         data = _ensure_columns(reg.data, (*CORE_VARIABLES, v.WIND_DIR, v.TOTAL_SKY, v.PRECIP))
         # D11: fail now, before any other source is called, if ERA5 will be needed.
         if self._gap_columns(data)[0] or self._solar_needs_era5():
-            self.registry.require_reanalysis()
+            try:
+                self.registry.require_reanalysis()
+            except CredentialsMissing as exc:
+                if not removed:
+                    raise
+                raise CredentialsMissing(
+                    f"{exc} Reason: {removed} observation values of this station were removed for "
+                    "data "
+                    "licensing (source 357, or restricted sources outside the delivered period), "
+                    "which leaves gaps that only ERA5 can fill. No restricted value was used."
+                ) from exc
         return data
 
     def _switch_to_reanalysis(self) -> HourlyData:

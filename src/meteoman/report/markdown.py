@@ -6,7 +6,7 @@ import json
 from collections import defaultdict
 
 from meteoman.report.attribution import cc_by_provider_notice
-from meteoman.report.codes import human_message
+from meteoman.report.codes import SYNTHETIC_CODE, SYNTHETIC_MARKER, human_message
 from meteoman.report.model import Report
 
 _MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
@@ -44,6 +44,8 @@ def _table(header: list[str], rows: list[list[str]]) -> list[str]:
 def render_markdown(report: Report) -> str:
     r = report
     out: list[str] = [f"# MeteoMan report: {r.site.name}", ""]
+    if any(w.code == SYNTHETIC_CODE for w in r.warnings):
+        out += [f"> **{SYNTHETIC_MARKER}.** See the warning {SYNTHETIC_CODE} below.", ""]
     out += [
         f"- Product: {_PRODUCTS[r.job.product]}",
         f"- Job: `{r.job.job_id}` (created {r.job.created_utc})",
