@@ -2,5 +2,6 @@
 
 from meteoman.products.amy import run_amy
 from meteoman.products.common import ProductResult, RequestError
+from meteoman.products.ddy import run_ddy, run_ddy_upload
 
-__all__ = ["ProductResult", "RequestError", "run_amy"]
+__all__ = ["ProductResult", "RequestError", "run_amy", "run_ddy", "run_ddy_upload"]

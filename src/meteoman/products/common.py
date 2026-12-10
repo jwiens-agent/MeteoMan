@@ -49,10 +49,13 @@ __all__ = [
     "epw_name",
     "fill_stats",
     "ground_layers",
+    "month_keys",
     "output_file",
     "processing_options",
+    "product_name",
     "qc_stats",
     "resolve_site",
+    "select_rows",
     "site_id",
     "software_versions",
     "source_infos",
@@ -222,9 +225,19 @@ def site_id(site: Site) -> str:
     return f"{ns}{abs(site.lat):05.2f}_{ew}{abs(site.lon):06.2f}"
 
 
-def epw_name(site: Site, year: int, product: str = "AMY") -> str:
+def product_name(
+    site: Site, product: str, label: object, ext: str = "epw", suffix: str = ""
+) -> str:
+    """``MeteoMan_<PRODUCT>_<siteid>_<label><suffix>.<ext>``, the one naming rule of all products.
+
+    ``label`` is the year or year range, ``suffix`` an optional tail such as ``_design_stats``.
+    """
+    return f"MeteoMan_{product}_{site_id(site)}_{label}{suffix}.{ext}"
+
+
+def epw_name(site: Site, year: int | str, product: str = "AMY") -> str:
     """``MeteoMan_AMY_<siteid>_<year>.epw`` (TMY: pass ``product='TMY'`` and a year label)."""
-    return f"MeteoMan_{product}_{site_id(site)}_{year}.epw"
+    return product_name(site, product, year)
 
 
 # --- sources and comments --------------------------------------------------------------------
@@ -342,14 +355,14 @@ def software_versions() -> rm.SoftwareVersions:
     )
 
 
-def _month_keys(hourly: HourlyData, tz: float) -> tuple[np.ndarray, np.ndarray]:
+def month_keys(hourly: HourlyData, tz: float) -> tuple[np.ndarray, np.ndarray]:
     year, month, _day, _hour = epw_fields(hourly.values.index, tz)
     return year, month
 
 
 def fill_stats(hourly: HourlyData, tz: float) -> list[rm.FillStat]:
     """Interpolated and reanalysis-filled counts per variable and LST month of ``hourly``."""
-    year, month = _month_keys(hourly, tz)
+    year, month = month_keys(hourly, tz)
     rows: list[rm.FillStat] = []
     for col in hourly.flags.columns:
         flags = hourly.flags[col].to_numpy()
@@ -373,6 +386,16 @@ def fill_stats(hourly: HourlyData, tz: float) -> list[rm.FillStat]:
     return rows
 
 
+def select_rows(hourly: HourlyData, rows: np.ndarray) -> HourlyData:
+    """The rows of ``hourly`` where the boolean array ``rows`` is true (all columns)."""
+    return HourlyData(
+        values=hourly.values[rows],
+        flags=hourly.flags[rows],
+        sources=dict(hourly.sources),
+        qc_failed=hourly.qc_failed[rows],
+    )
+
+
 def qc_stats(hourly: HourlyData) -> list[rm.QcStat]:
     out = []
     for col in hourly.qc_failed.columns:
@@ -384,34 +407,59 @@ def qc_stats(hourly: HourlyData) -> list[rm.QcStat]:
 def build_report(
     *,
     job_id: str,
-    product: Literal["amy", "tmy", "ddy"],
+    product: Literal["amy", "tmy", "ddy", "ddy_upload"],
     request: Mapping[str, Any],
-    history: History,
-    mode: Mode,
+    history: History | None = None,
+    mode: Mode | None = None,
     hourly: HourlyData,
-    years: Sequence[int],
+    years: Sequence[int] = (),
     sources: Sequence[rm.SourceInfo],
     outputs: Sequence[rm.OutputFile] = (),
     created_utc: str | None = None,
+    site: Site | None = None,
+    warnings: Sequence[rm.ReportWarning] = (),
+    extra_sections: Mapping[str, Any] | None = None,
 ) -> Report:
-    """The :class:`Report` of a history-based product (T19 contract).
+    """The :class:`Report` of a product (T19 contract).
 
     ``request`` is stored verbatim (``JobRequest.model_dump(mode="json")``), ``mode`` is the
     effective mode, and the counts are those of ``hourly``, the rows that went into the files.
+
+    A history-based product passes ``history``. A product made from an uploaded EPW
+    (``ddy_upload``) has no history: it passes ``site`` and no ``mode`` (``None``), and the
+    report then has no QC, fill, excluded-month or solar entries. ``warnings`` follow the
+    history's own. ``extra_sections`` are further :class:`Report` fields (``design_days``,
+    ``tmy``).
     """
-    site = history.site
-    solar_years = [
-        rm.SolarYear(year=int(y), source="era5" if source_key(n) == "era5" else "power")
-        for y, n in sorted(history.stats.solar_by_year.items())
-    ]
-    periods = {(y, m) for y, m in zip(*_month_keys(hourly, site.tz_offset_h), strict=True)}
-    excluded = [
-        rm.ExcludedMonth(
-            year=e.year, month=e.month, filled_share=min(1.0, max(0.0, e.filled_share))
-        )
-        for e in history.stats.excluded_months
-        if (e.year, e.month) in periods
-    ]
+    if history is not None:
+        site = history.site
+    elif site is None:
+        raise ValueError("build_report needs a history or a site")
+    if mode is None and product != "ddy_upload":
+        raise ValueError(f"mode is required for product {product!r}; only ddy_upload has none")
+    solar_years: list[rm.SolarYear] = []
+    excluded: list[rm.ExcludedMonth] = []
+    qc: list[rm.QcStat] = []
+    fill: list[rm.FillStat] = []
+    all_warnings: list[rm.ReportWarning] = []
+    if history is not None:
+        solar_years = [
+            rm.SolarYear(year=int(y), source="era5" if source_key(n) == "era5" else "power")
+            for y, n in sorted(history.stats.solar_by_year.items())
+        ]
+        periods = {(y, m) for y, m in zip(*month_keys(hourly, site.tz_offset_h), strict=True)}
+        excluded = [
+            rm.ExcludedMonth(
+                year=e.year, month=e.month, filled_share=min(1.0, max(0.0, e.filled_share))
+            )
+            for e in history.stats.excluded_months
+            if (e.year, e.month) in periods
+        ]
+        qc = qc_stats(hourly)
+        fill = fill_stats(hourly, site.tz_offset_h)
+        all_warnings = [
+            rm.ReportWarning(code=w.code, message=w.message) for w in history.stats.warnings
+        ]
     return Report(
         job=rm.JobInfo(
             job_id=job_id,
@@ -432,12 +480,13 @@ def build_report(
         mode=mode,
         sources=list(sources),
         software=software_versions(),
-        qc=qc_stats(hourly),
-        fill=fill_stats(hourly, site.tz_offset_h),
+        qc=qc,
+        fill=fill,
         excluded_months=excluded,
         solar=rm.SolarSection(years=solar_years),
         outputs=list(outputs),
-        warnings=[rm.ReportWarning(code=w.code, message=w.message) for w in history.stats.warnings],
+        warnings=[*all_warnings, *warnings],
+        **dict(extra_sections or {}),
     )
 
 
