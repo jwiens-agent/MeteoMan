@@ -44,10 +44,10 @@ Open http://127.0.0.1:8000/docs for the interactive API. Without `METEOMAN_FAKE_
 ## Behaviour worth knowing
 - A period that ends after the data exists is a 422. Both modes: the period must end at least 120 days ago (NASA POWER solar lag, one message names it); for a TMY the last year must be over by that date. `ddy_upload` has no bound.
 - `bundle.zip` is the product's own zip when it made one (DDY), otherwise it is built on request.
-- Uploads are stored under `<data dir>/uploads` and removed when older than the retention period (checked on the next upload).
+- Uploads are stored under `<data dir>/uploads` and removed when older than 24 hours (setting `METEOMAN_UPLOAD_RETENTION_HOURS`) and not used by a queued or running job; checked at server start and at most hourly.
 - The `decomposition` option was removed (no product reads it); sending it is a 422.
 - `JobStatus.error` shows only: messages of `RequestError` and of `MeteoManError` subclasses (source unavailable, credentials missing, data dir missing, invalid EPW, TMY and settings errors) and the runner's fixed messages. Any other failure shows `<ExcType>: internal error (details are in the server log)`; the traceback is in the server log.
-- Host rule: the server answers only for `Host: localhost` or `127.0.0.1` (any port); other hosts get 400 (blocks DNS rebinding). `serve --host X` also allows X; `--host 0.0.0.0` allows any host and logs a warning.
+- Host rule: the server answers only for `Host: localhost`, `127.0.0.1` or `[::1]` (any port); other hosts get 400 (blocks DNS rebinding). `serve --host X` also allows X (an IPv6 address is bracketed; a loopback such as `127.0.0.2` is accepted too); `--host 0.0.0.0` and `--host ::` allow any host and log a warning. Since cleanup 5 a POST/PUT/PATCH/DELETE with an `Origin` header that names another host gets 403, and uploads older than 24 h with no queued or running job are deleted (see `docs/tasks/t_3a9e772a/`).
 - Stopping the server with Ctrl-C waits for a running product to finish, which can include a long CDS wait.
 
 ## Limits, not tested

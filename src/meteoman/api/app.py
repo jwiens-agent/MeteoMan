@@ -11,8 +11,15 @@ Error policy of the API:
   ``"<ExcType>: internal error (details are in the server log)"`` (see ``api/work.py``). All of
   it passes through :func:`meteoman.jobs.runner.public_error` too. Tracebacks and raw
   diagnostics (file paths, column names) are only in the server log.
-* the ``Host`` header must name ``localhost`` or ``127.0.0.1`` (plus ``allowed_hosts``), else
-  the answer is ``400``: this blocks DNS rebinding against the local server.
+* the ``Host`` header must name ``localhost``, ``127.0.0.1`` or ``[::1]`` (plus
+  ``allowed_hosts``), else the answer is ``400``: this blocks DNS rebinding against the local
+  server.
+* a state-changing request (POST, PUT, PATCH, DELETE) that carries an ``Origin`` header must
+  name an allowed host (any scheme and port), else the answer is ``403``: this blocks
+  cross-site requests from a page in the user's browser. No ``Origin`` is allowed (curl, CLI).
+* uploads older than ``Settings.upload_retention_hours`` (default 24, env
+  ``METEOMAN_UPLOAD_RETENTION_HOURS``) that no queued or running job names are deleted at
+  server start and at most once an hour after that (checked when an upload arrives).
 * ``GET /api/config`` reports whether a CDS key is configured, never the key.
 """
 
@@ -29,11 +36,14 @@ from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.datastructures import Headers
+from starlette.middleware.trustedhost import TrustedHostMiddleware, parse_host_header
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from meteoman import __version__
 from meteoman.api import schemas as s
@@ -45,7 +55,7 @@ from meteoman.epw.reader import read_epw
 from meteoman.epw.typical import detect_typical
 from meteoman.epw.validate import EpwValidationError
 from meteoman.jobs.runner import JobRunner, public_error
-from meteoman.jobs.store import Job, JobState
+from meteoman.jobs.store import Job, JobState, JobStore
 from meteoman.pipeline.history import ProcessingOptions
 from meteoman.sources import power
 from meteoman.sources.registry import SourceRegistry
@@ -56,7 +66,9 @@ __all__ = ["DEFAULT_HOSTS", "UPLOAD_MAX_BYTES", "create_app", "default_static_di
 
 log = logging.getLogger(__name__)
 
-DEFAULT_HOSTS = ("localhost", "127.0.0.1")
+DEFAULT_HOSTS = ("localhost", "127.0.0.1", "[::1]")
+UPLOAD_PURGE_INTERVAL_S = 3600
+_STATE_CHANGING = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 UPLOAD_MAX_BYTES = 10 * 1024 * 1024
 _CHUNK = 1024 * 1024
 _MEDIA = {
@@ -67,6 +79,42 @@ _MEDIA = {
     ".md": "text/markdown; charset=utf-8",
     ".zip": "application/zip",
 }
+
+
+def _host_allowed(host: str, patterns: Sequence[str]) -> bool:
+    host = host.lower()
+    return any(
+        host == p.lower() or (p.startswith("*") and host.endswith(p[1:].lower())) for p in patterns
+    )
+
+
+class OriginCheckMiddleware:
+    """Refuse a state-changing request whose ``Origin`` is not an allowed host (403).
+
+    Any scheme and port is accepted on an allowed host. A request without ``Origin`` passes.
+    """
+
+    def __init__(self, app: ASGIApp, allowed_hosts: Sequence[str]) -> None:
+        self.app = app
+        self.allowed_hosts = list(allowed_hosts)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope["method"] in _STATE_CHANGING:
+            origin = Headers(scope=scope).get("origin")
+            if origin is not None and not self._ok(origin):
+                resp = JSONResponse({"detail": "cross-origin request refused"}, status_code=403)
+                await resp(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+    def _ok(self, origin: str) -> bool:
+        if "*" in self.allowed_hosts:
+            return True
+        try:
+            parsed = parse_host_header(urlsplit(origin).netloc)
+        except ValueError:
+            return False
+        return parsed is not None and _host_allowed(parsed.host, self.allowed_hosts)
 
 
 def default_static_dir() -> Path:
@@ -149,9 +197,24 @@ def create_app(
                 raise HTTPException(503, "the station catalog is not available") from None
             return state["catalog"]  # type: ignore[return-value]
 
+    purge_state = {"at": float("-inf")}
+
+    def maybe_purge(*, force: bool = False) -> None:
+        """Run :func:`purge_stale_uploads` at start and then at most once an hour."""
+        with lock:
+            now = clock().timestamp()
+            if not force and now - purge_state["at"] < UPLOAD_PURGE_INTERVAL_S:
+                return
+            purge_state["at"] = now
+        try:
+            purge_stale_uploads(settings, store, clock())
+        except Exception:
+            log.exception("upload purge failed")
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         runner.start()  # once; a failure ends the process (no retry)
+        maybe_purge(force=True)
         try:
             yield
         finally:
@@ -163,7 +226,9 @@ def create_app(
         description="Weather files (AMY, TMY, DDY) for building energy simulation.",
         lifespan=lifespan,
     )
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=[*DEFAULT_HOSTS, *allowed_hosts])
+    hosts = [*DEFAULT_HOSTS, *allowed_hosts]
+    app.add_middleware(OriginCheckMiddleware, allowed_hosts=hosts)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)  # outermost: Host first
     app.state.runner = runner
     app.state.settings = settings
 
@@ -266,7 +331,7 @@ def create_app(
         tmp = path.with_name(path.name + ".part")
         tmp.write_bytes(data)
         os.replace(tmp, path)
-        _purge_uploads(path.parent, settings.retention_days, clock())
+        maybe_purge()
         loc = epw.header.location
         return {
             "upload_id": upload_id,
@@ -381,12 +446,28 @@ def create_app(
     return app
 
 
-def _purge_uploads(directory: Path, retention_days: int, now: dt.datetime) -> None:
-    """Delete stored uploads older than the job retention period (best effort)."""
-    cutoff = now.timestamp() - retention_days * 86400
+def purge_stale_uploads(settings: Settings, store: JobStore, now: dt.datetime) -> list[str]:
+    """Delete uploads older than ``upload_retention_hours`` that no live job needs.
+
+    A queued or running job keeps the upload it names. Best effort: a file that cannot be
+    removed is logged and skipped. Returns the names removed.
+    """
+    directory = upload_path(settings, "x").parent
+    if not directory.is_dir():
+        return []
+    cutoff = now.timestamp() - settings.upload_retention_hours * 3600
+    live = {
+        str(j.request.get("upload_id"))
+        for state in (JobState.QUEUED, JobState.RUNNING)
+        for j in store.list(state)
+        if j.request.get("upload_id")
+    }
+    removed: list[str] = []
     for p in directory.glob(f"*{UPLOAD_SUFFIX}"):
         try:
-            if p.stat().st_mtime < cutoff:
+            if p.stem not in live and p.stat().st_mtime < cutoff:
                 p.unlink()
+                removed.append(p.name)
         except OSError:
             log.warning("could not remove expired upload %s", p.name)
+    return removed
