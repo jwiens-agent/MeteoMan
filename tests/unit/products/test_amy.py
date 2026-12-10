@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import calendar
 import json
 import zipfile
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 import pytest
 from support.synth import CHICAGO, make_registry
 
@@ -155,6 +153,35 @@ def test_report_fill_counts_cover_only_the_requested_days(two_year_run):
     assert (2023, 1) not in months and (2023, 2) not in months
     assert all((y, m) >= (2023, 3) and (y, m) <= (2024, 2) for y, m in months)
     assert res.report.solar.years  # solar source per UTC year
+
+
+def test_station_run_fill_counts_and_qc_cover_only_the_delivered_days(tmp_path):
+    """T20 m4: a January outage must not show in a June request (fails on whole history)."""
+    (tmp_path / "jobs").mkdir()
+    registry = make_registry(gaps=[("2023-01-10", "2023-01-12")])
+    res = run_amy(
+        _station_request("2023-06-01", "2023-06-30"),
+        registry,
+        _settings(tmp_path),
+        out_dir=tmp_path / "jobs",
+    )
+    assert all((s.year, s.month) == (2023, 6) for s in res.report.fill)
+    assert res.report.qc and all(q.n_values <= 30 * 24 for q in res.report.qc)
+    assert max(q.n_values for q in res.report.qc) == 30 * 24
+
+
+def test_comments_hold_the_ghcnh_and_timezonefinder_attributions(tmp_path):
+    """T20 m3: every source of the report is acknowledged in COMMENTS 1 of every file."""
+    (tmp_path / "jobs").mkdir()
+    req = _station_request("2023-06-01", "2023-06-30")
+    del req["location"]["tz_offset_h"]  # the time zone is derived from the coordinates
+    res = run_amy(req, make_registry(), _settings(tmp_path), out_dir=tmp_path / "jobs")
+    keys = {s.key for s in res.report.sources}
+    assert {"ghcnh", "timezonefinder"} <= keys
+    for path in res.files:
+        c1 = read_epw_file(path).header.comments_1
+        for s in res.report.sources:
+            assert s.attribution.replace(",", ";") in c1
 
 
 def test_report_lists_station_mode_fill_counts_and_warnings(tmp_path):
@@ -410,5 +437,3 @@ def test_local_fields_is_epw_fields(tz):
     exp = timegrid.epw_fields(grid, tz)
     for col, arr in zip(got.columns, exp, strict=True):
         assert got[col].to_numpy().tolist() == arr.tolist()
-    assert calendar.isleap(2024)
-    assert isinstance(pd.Timestamp("2024-01-01"), pd.Timestamp)

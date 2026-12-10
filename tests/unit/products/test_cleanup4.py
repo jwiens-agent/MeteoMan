@@ -71,3 +71,53 @@ def test_tmy_rejects_non_integral_years():
 def test_cooling_db_wet_bulb_cap_is_documented():
     # T24 m1: the cap on the coincident wet bulb is the one cooling cap, and it is documented.
     assert "capped at T_p" in (days.__doc__ or "")
+
+
+# --- m5 in every runner: bad option / period types are RequestError --------------------------
+
+_LOC = {"station_id": "USW00094846", "tz_offset_h": -6.0}
+_AMY_PERIOD = {"start": "2023-01-01", "end": "2023-01-31"}
+_YEAR_PERIOD = {"start_year": 2015, "end_year": 2024}
+
+
+def _runner(product: str):
+    from meteoman.products.amy import run_amy
+    from meteoman.products.ddy import run_ddy
+    from meteoman.products.tmy import run_tmy
+
+    return {"amy": run_amy, "tmy": run_tmy, "ddy": run_ddy}[product]
+
+
+def _bad_requests():
+    periods = {"amy": _AMY_PERIOD, "tmy": _YEAR_PERIOD, "ddy": _YEAR_PERIOD}
+    for product, period in periods.items():
+        base = {"product": product, "location": _LOC, "period": period}
+        for opt in ({"short_gap_hours": 2.5}, {"short_gap_hours": "3"}, {"max_fill_share": "x"}):
+            yield pytest.param(product, {**base, "options": opt}, id=f"{product}-{opt}")
+        yield pytest.param(product, {**base, "options": "nope"}, id=f"{product}-options-str")
+    for bad in ("2023-6-1", "20230101", 20230101, "2023-02-30", None):
+        yield pytest.param(
+            "amy",
+            {"product": "amy", "location": _LOC, "period": {**_AMY_PERIOD, "start": bad}},
+            id=f"amy-start-{bad}",
+        )
+        yield pytest.param(
+            "amy",
+            {"product": "amy", "location": _LOC, "period": {**_AMY_PERIOD, "end": bad}},
+            id=f"amy-end-{bad}",
+        )
+    for product in ("tmy", "ddy"):
+        for bad in (2015.5, "2015", True, None):
+            for key in ("start_year", "end_year"):
+                period = {**_YEAR_PERIOD, key: bad}
+                yield pytest.param(
+                    product,
+                    {"product": product, "location": _LOC, "period": period},
+                    id=f"{product}-{key}-{bad!r}",
+                )
+
+
+@pytest.mark.parametrize(("product", "request_"), list(_bad_requests()))
+def test_every_runner_raises_request_error_for_bad_options_and_periods(product, request_):
+    with pytest.raises(RequestError):
+        _runner(product)(request_, None, None, out_dir=None)  # type: ignore[arg-type]

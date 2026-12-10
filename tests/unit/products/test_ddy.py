@@ -323,8 +323,10 @@ def _q9_epw(tmp_path: Path) -> Path:
     return path
 
 
-def test_question_mark_9_flags_are_eligible_and_never_relabelled(tmp_path):
+def test_question_mark_9_flags_are_eligible_and_never_relabelled(tmp_path, monkeypatch):
     """Real-style ``?9`` values (MODELLED) count; an observed-only rule would find no hours."""
+    from meteoman.products import ddy as ddy_mod
+
     path = _q9_epw(tmp_path)
     _, hourly = to_hourly(read_epw_file(path))
     core = ["dry_bulb_c", "dew_point_c", "wind_speed_ms", "station_pressure_pa"]
@@ -332,13 +334,21 @@ def test_question_mark_9_flags_are_eligible_and_never_relabelled(tmp_path):
         assert (hourly.flags[c] == Flag.MODELLED).all()
     assert len(compute_design_stats(hourly, -6.0, eligibility=OBSERVED_ONLY)) == 0
     assert len(compute_design_stats(hourly, -6.0, eligibility=UPLOAD_ELIGIBILITY)) == 120
+    # spy: the hourly data the runner really hands to the statistics keeps its MODELLED flags
+    seen = []
+    real = ddy_mod.compute_design_stats
+
+    def spy(h, *args, **kwargs):
+        seen.append(h.flags[core].copy())
+        return real(h, *args, **kwargs)
+
+    monkeypatch.setattr(ddy_mod, "compute_design_stats", spy)
     (tmp_path / "jobs").mkdir()
     res = run_ddy_upload(_upload_request(), path, _settings(tmp_path), out_dir=tmp_path / "jobs")
     assert len(_objects(res.files[0].read_text())) == 120
-    # the rule never rewrites flags: reading again gives the same flags, none OBSERVED
-    _, again = to_hourly(read_epw_file(path))
-    assert (again.flags[core] == Flag.MODELLED).all().all()
-    assert not (again.flags[core] == Flag.OBSERVED).any().any()
+    assert seen, "the runner did not call compute_design_stats"
+    for flags in seen:
+        assert (flags == Flag.MODELLED).all().all()
 
 
 def test_upload_eligibility_rejects_missing_values():
