@@ -15,7 +15,8 @@
     "test": "vitest run",
     "gen:types": "node scripts/gen-types.mjs",
     "check:types": "node scripts/gen-types.mjs --check",
-    "check:licenses": "node scripts/check-licenses.mjs"
+    "check:licenses": "node scripts/check-licenses.mjs",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "leaflet": "^1.9.4",
