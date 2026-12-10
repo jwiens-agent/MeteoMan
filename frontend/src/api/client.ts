@@ -19,8 +19,8 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, init);
+/** Read a response: parse JSON (or keep text) and throw `ApiError` with the server's `detail` when not ok. */
+export async function readResponse<T>(res: Response): Promise<T> {
   const text = await res.text();
   let body: unknown = undefined;
   if (text) {
@@ -38,6 +38,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError(res.status, detail);
   }
   return body as T;
+}
+
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  return readResponse<T>(await fetch(path, init));
 }
 
 export const api = {

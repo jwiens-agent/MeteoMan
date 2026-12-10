@@ -33,6 +33,9 @@ function porText(s: StationOut): string {
   return `${s.por_start ?? "?"}–${s.por_end ?? "?"}`;
 }
 
+/** Map clicks give long floats; 4 decimals is about 11 m. */
+const round4 = (x: number): number => Math.round(x * 1e4) / 1e4;
+
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
@@ -225,7 +228,9 @@ export default function LocationStep({
           attribution={config.tile_attribution}
           point={point}
           markers={markers}
-          onMapClick={(lat, lon) => pickPoint({ lat, lon })}
+          onMapClick={(lat, lon) =>
+            pickPoint({ lat: round4(lat), lon: round4(lon) })
+          }
           onMarkerClick={markerClick}
         />
       )}

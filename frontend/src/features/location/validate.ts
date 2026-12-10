@@ -2,7 +2,8 @@ export type Parsed = { ok: true; lat: number; lon: number } | { ok: false; error
 
 function num(text: string): number {
   const t = text.trim();
-  return t === "" ? NaN : Number(t);
+  // Plain decimals only: Number() would also take "0x1A" and "1e1".
+  return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(t) ? Number(t) : NaN;
 }
 
 /** Parse the lat/lon entry fields. Latitude −90..90, longitude −180..180. */

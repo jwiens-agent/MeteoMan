@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConfigOut } from "../../api/client";
 import type { NearbyOut, StationOut } from "./api";
 import LocationStep from "./LocationStep";
+import { nearestWorldLon } from "../../components/worldLon";
 import { parseLatLon, REANALYSIS_WARNING } from "./validate";
 
 type LL = {
@@ -19,8 +20,9 @@ type LL = {
 };
 type ClickHandler = (e: { latlng: LL }) => void;
 
-// Leaflet's LatLng.wrap(): lng into [-180, 180).
-const wrapLng = (lng: number) => ((((lng + 180) % 360) + 360) % 360) - 180;
+// Leaflet's LatLng.wrap() (wrapNum with includeMax): lng into [-180, 180); +180 stays +180.
+const wrapLng = (lng: number) =>
+  lng === 180 ? 180 : ((((lng + 180) % 360) + 360) % 360) - 180;
 function ll(lat: number, lng: number): LL {
   return { lat, lng, wrap: () => ({ lat, lng: wrapLng(lng) }) };
 }
@@ -48,7 +50,13 @@ const leaflet = vi.hoisted(() => {
     return map;
   };
   map.remove = () => undefined;
+  map.stop = () => undefined;
   map.getZoom = () => 2;
+  const setView = vi.fn();
+  map.setView = (...a: unknown[]) => {
+    setView(...a);
+    return map;
+  };
   const circleMarker = (
     latlng: [number, number],
     options: Record<string, unknown>,
@@ -64,7 +72,7 @@ const leaflet = vi.hoisted(() => {
     return c;
   };
   const tileLayer = vi.fn(() => chain());
-  return { state, map, tileLayer, circleMarker };
+  return { state, map, tileLayer, circleMarker, setView };
 });
 vi.mock("leaflet", () => ({
   default: {
@@ -119,6 +127,7 @@ beforeEach(() => {
   leaflet.state.click = null;
   leaflet.state.circles.length = 0;
   leaflet.tileLayer.mockClear();
+  leaflet.setView.mockClear();
 });
 
 describe("LocationStep", () => {
@@ -194,6 +203,58 @@ describe("LocationStep", () => {
       mode: "station",
       station: near[0]!.station,
     });
+  });
+
+  it("keeps +180 when wrapping, like Leaflet", async () => {
+    setup();
+    await waitFor(() => expect(leaflet.state.click).not.toBeNull());
+    act(() => leaflet.state.click!({ latlng: ll(10, 180) }));
+    expect(screen.getByLabelText("Longitude")).toHaveValue("180");
+  });
+
+  it("rounds map-click coordinates to 4 decimals", async () => {
+    const { stations } = setup();
+    await waitFor(() => expect(leaflet.state.click).not.toBeNull());
+    act(() => leaflet.state.click!({ latlng: ll(30.35391637229704, -87.19999999) }));
+    expect(screen.getByLabelText("Latitude")).toHaveValue("30.3539");
+    expect(screen.getByLabelText("Longitude")).toHaveValue("-87.2");
+    expect(screen.getByText(/Point: 30\.3539, -87\.2/)).toBeInTheDocument();
+    await waitFor(() => expect(stations.nearbyStations).toHaveBeenCalledWith(30.3539, -87.2));
+  });
+
+  it("re-centres the map when the point changes, not when stations load", async () => {
+    setup();
+    await waitFor(() => expect(leaflet.state.click).not.toBeNull());
+    act(() => leaflet.state.click!({ latlng: ll(41.5, -87.5) }));
+    await screen.findByText("MIDWAY");
+    await waitFor(() => expect(leaflet.state.circles.some((c) => c.options.radius === 6)).toBe(true));
+    // The nearby answer re-drew the layers; the view was set once, for the click.
+    expect(leaflet.setView.mock.calls.filter((c) => c[1] === 6)).toHaveLength(1);
+    expect(leaflet.setView).toHaveBeenCalledWith([41.5, -87.5], 6);
+  });
+
+  it("draws the picked point before the stations so the stations stay clickable", async () => {
+    setup();
+    await waitFor(() => expect(leaflet.state.click).not.toBeNull());
+    act(() => leaflet.state.click!({ latlng: ll(41.9, -87.9) }));
+    await screen.findByText("MIDWAY");
+    await waitFor(() => expect(leaflet.state.circles.some((c) => c.options.radius === 6)).toBe(true));
+    const last = leaflet.state.circles.slice(-2);
+    expect(last[0]!.options.radius).toBe(9);
+    expect(last[0]!.options.interactive).toBe(false);
+    expect(last[1]!.options.radius).toBe(6);
+  });
+
+  it("draws stations across the date line in the world copy nearest the point", async () => {
+    const across: NearbyOut[] = [{ distance_km: 20, station: { ...station("FJ1", "TAVEUNI"), lat: -16.8, lon: -179.9 } }];
+    const stations = { searchStations: vi.fn(async () => []), nearbyStations: vi.fn(async () => across) };
+    render(<LocationStep stations={stations} loadConfig={async () => config} debounceMs={50} />);
+    await waitFor(() => expect(leaflet.state.click).not.toBeNull());
+    act(() => leaflet.state.click!({ latlng: ll(-16.8, 179.9) }));
+    await screen.findByText("TAVEUNI");
+    await waitFor(() => expect(leaflet.state.circles.some((c) => c.options.radius === 6)).toBe(true));
+    const c = leaflet.state.circles.find((x) => x.options.radius === 6)!;
+    expect(c.latlng[1]).toBeCloseTo(180.1, 6);
   });
 
   it("keeps the newest nearby answer when answers arrive out of order", async () => {
@@ -358,5 +419,23 @@ describe("parseLatLon", () => {
     expect(parseLatLon("90.1", "0").ok).toBe(false);
     expect(parseLatLon("Infinity", "0").ok).toBe(false);
     expect(parseLatLon(" ", "0").ok).toBe(false);
+  });
+
+  it("rejects hex, exponent and other non-decimal forms", () => {
+    for (const bad of ["0x1A", "1e1", "1E1", "--1", "1,5", "1 2", "+", "."]) {
+      expect(parseLatLon(bad, "0").ok, bad).toBe(false);
+      expect(parseLatLon("0", bad).ok, bad).toBe(false);
+    }
+    expect(parseLatLon("+12.5", "-.5")).toEqual({ ok: true, lat: 12.5, lon: -0.5 });
+    expect(parseLatLon("12.", " 7 ")).toEqual({ ok: true, lat: 12, lon: 7 });
+  });
+});
+
+describe("nearestWorldLon", () => {
+  it("shifts a longitude by 360 degrees to the copy nearest the reference", () => {
+    expect(nearestWorldLon(-179.9, 179.9)).toBeCloseTo(180.1, 9);
+    expect(nearestWorldLon(179.9, -179.9)).toBeCloseTo(-180.1, 9);
+    expect(nearestWorldLon(10, 20)).toBe(10);
+    expect(nearestWorldLon(-100, 0)).toBe(-100);
   });
 });

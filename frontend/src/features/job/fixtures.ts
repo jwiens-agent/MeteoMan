@@ -11,7 +11,19 @@ export const config: ConfigOut = {
   defaults: {
     short_gap_hours: 6,
     max_fill_share: 0.3,
-    tmy_weights: { dry_bulb: 0.2, ghi: 0.5 },
+    // The server's ten daily indices (TMY3 weights); they sum to 1.
+    tmy_weights: {
+      db_max: 0.05,
+      db_min: 0.05,
+      db_mean: 0.1,
+      dp_max: 0.05,
+      dp_min: 0.05,
+      dp_mean: 0.1,
+      ws_max: 0.05,
+      ws_mean: 0.05,
+      ghi: 0.25,
+      dni: 0.25,
+    },
     cooling_percentiles: [0.4, 1, 2],
     heating_percentiles: [99.6, 99],
     clearness: 1,
