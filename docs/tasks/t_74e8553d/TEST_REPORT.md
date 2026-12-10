@@ -72,3 +72,4 @@ Items 1-4 of the architect's decision are verified: the clamp and `enthalpy_writ
 
 ### Exact-head CI
 (see below, filled in after the push)
+Head 43babed (developer's 9403113 plus my tests and this report): CI run 48475884647, job `ci` **cancelled by the 10-minute job timeout** during the `Tests` step (Lint, Licence check passed; EnergyPlus steps skipped). The developer's run on 9403113 (48473390173) took 7m28s, so the suite is already close to the cap and my ~15 s of added tests plus runner variance tipped it over. The re-run was refused (`Resource not accessible by personal access token`), so the result for the next head is recorded in the card, not here.
