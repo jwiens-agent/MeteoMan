@@ -47,3 +47,8 @@ Already done on main before this card (verified, no change): #35 round-1 m1 (ver
 - `test_default_collection_deselects_live_and_external_tests`: a default `pytest --collect-only` reports "deselected" and contains none of the live test ids.
 Full suite now: 2418 passed, 11 skipped, 7 deselected; local run 4m30s.
 CI Tests-step duration: before 9m42s (run 48486023335, failed on a NOAA timeout); after: see PR comment / below.
+
+### Second CI fix: product test speed
+The collect-only change alone was not enough: exact-head run 48488181338 (head 9f0372a) was cancelled at the 10-minute cap with the Tests step 45% through, inside tests/unit/products (pvlib solar position dominates: the fakes and the pipeline recompute the same series per test). Added `tests/unit/products/conftest.py`, an autouse fixture that memoises `interval_sun` and `clear_sky` (deterministic, returns copies) for the product tests only. No source change, no value change.
+Local: products dir 172s -> 72s; full suite 270s -> 173s (2418 passed, 11 skipped, 7 deselected).
+CI Tests-step: before 9m42s (failed) / >10m (cancelled); after: see the final CI run on the PR.
