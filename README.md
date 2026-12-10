@@ -45,8 +45,12 @@ Interactive docs are at `/docs`. Routes: `/api/health`, `/api/config`, `/api/sta
 `/api/stations/nearby`, `/api/stations/{id}`, `POST /api/uploads` (EPW, at most 10 MB),
 `POST /api/jobs` (202), `/api/jobs/{id}`, `/api/jobs/{id}/files/{name}`,
 `/api/jobs/{id}/bundle.zip`. `frontend/dist` is served at `/` when it exists. One server
-process owns a jobs database. `JobStatus.error` holds only a short, user-readable message;
-tracebacks stay in the server log. `schemas/openapi.json` is committed and compared in a test;
+process owns a jobs database. `JobStatus.error` holds only messages written for the user
+(`RequestError`, `MeteoManError` subclasses, the runner's fixed messages); any other failure is
+`<ExcType>: internal error (details are in the server log)`. Only `localhost` and `127.0.0.1` are
+accepted as `Host` (`serve --host X` adds X; `0.0.0.0` allows any and warns). Periods must end
+120 days or more ago (NASA POWER lag) in both modes. `schemas/openapi.json` is committed and
+compared in a test;
 the front end generates its types from it.
 
 ## EnergyPlus check (AC4)

@@ -42,10 +42,13 @@ Open http://127.0.0.1:8000/docs for the interactive API. Without `METEOMAN_FAKE_
 7. `tests/unit/api/test_api.py`, `tests/unit/jobs/test_jobs_t26.py`.
 
 ## Behaviour worth knowing
-- A period that ends after the data exists is a 422. Station mode: only the future. Reanalysis mode: more than 120 days ago (NASA POWER solar lag); for a TMY the last year must be over by that date.
+- A period that ends after the data exists is a 422. Both modes: the period must end at least 120 days ago (NASA POWER solar lag, one message names it); for a TMY the last year must be over by that date. `ddy_upload` has no bound.
 - `bundle.zip` is the product's own zip when it made one (DDY), otherwise it is built on request.
 - Uploads are stored under `<data dir>/uploads` and removed when older than the retention period (checked on the next upload).
-- The `decomposition` option is accepted and stored in the request, but no product reads it yet.
+- The `decomposition` option was removed (no product reads it); sending it is a 422.
+- `JobStatus.error` shows only: messages of `RequestError` and of `MeteoManError` subclasses (source unavailable, credentials missing, data dir missing, invalid EPW, TMY and settings errors) and the runner's fixed messages. Any other failure shows `<ExcType>: internal error (details are in the server log)`; the traceback is in the server log.
+- Host rule: the server answers only for `Host: localhost` or `127.0.0.1` (any port); other hosts get 400 (blocks DNS rebinding). `serve --host X` also allows X; `--host 0.0.0.0` allows any host and logs a warning.
+- Stopping the server with Ctrl-C waits for a running product to finish, which can include a long CDS wait.
 
 ## Limits, not tested
 - Only fake sources were used; real ERA5, GHCNh and POWER runs through the API are not tested here.

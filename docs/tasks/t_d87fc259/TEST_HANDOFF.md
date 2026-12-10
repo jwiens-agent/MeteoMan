@@ -50,3 +50,20 @@ Poll `/api/jobs/<id>` until `succeeded` (a few seconds), download a file and `bu
 - `bundle.zip` of an AMY or TMY job (no product zip) is built on the fly.
 - `python -m meteoman` needs `serve` or `openapi`.
 - No new dependency was added.
+
+## Round 1
+
+Setup: `git pull`, `uv sync --locked`. New tests: `tests/unit/api/test_api_errors.py`, plus `test_station_mode_has_the_same_power_bound` in `test_api.py`. Full suite: `uv run pytest -q` (expect all pass, 0 warnings).
+
+| # | Item | Input | Expected |
+|---|---|---|---|
+| 1 | Error policy | job raising `KeyError('internal_column_name')` | `error` == `KeyError: internal error (details are in the server log)`; traceback in log |
+| 1 | Path leak | `FileNotFoundError` on a `/Volumes/...` path | no path in `error`; path in log |
+| 1 | Pass-through | `RequestError`, `SourceUnavailable` | message verbatim |
+| 2 | start() abort | `_dispatch` raises `KeyboardInterrupt` on first call | generation `closed` set, progress thread dead |
+| 3 | POWER bound | amy ending today-120 d / today-119 d, station and point | 202 / 422 naming POWER, 120 days |
+| 4 | decomposition | `options.decomposition` | 422; absent from `schemas/openapi.json` (`uv run python -m meteoman openapi` leaves no diff) |
+| 5 | Host | `Host: localhost:8000`, `127.0.0.1` / `evil.example` | 200 / 400; `allowed_hosts=["*"]` allows all; `serve --host 0.0.0.0` warns |
+| 6 | Docs | OWNER_GUIDE | stop-wait and host rule present |
+
+Real server: `METEOMAN_FAKE_SOURCES=1 METEOMAN_DATA_DIR=<dir> uv run python -m meteoman serve`, then `curl -H 'Host: evil.example' localhost:8000/api/health` gives 400.
