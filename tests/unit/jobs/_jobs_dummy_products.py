@@ -43,3 +43,14 @@ def observe_state(ctx):
 
     job = JobStore(ctx.job_dir.parent).get(ctx.job_id)
     (ctx.job_dir / "seen.txt").write_text(f"{job.state.value}|{job.started is not None}")
+
+
+def wrapped_diagnostic(ctx):
+    """An exception whose message wraps a stack dump (a diagnostic pasted into the text)."""
+    raise RuntimeError(
+        "step failed\n"
+        "Traceback (most recent call last):\n"
+        '  File "/srv/meteoman/secret_module.py", line 3, in f\n'
+        "    boom()\n"
+        "ValueError: inner"
+    )

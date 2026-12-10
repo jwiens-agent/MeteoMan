@@ -6,6 +6,9 @@
   parent writes it to the :class:`JobStore`.
 * A product function raising, or a worker process dying, marks the job ``failed`` with a short
   message. The traceback is logged server-side only.
+* The public ``error`` of a failed job is the exception message passed through
+  :func:`public_error`: a message that carries a stack dump is replaced by a short summary
+  (tracebacks are only ever logged).
 * A dead worker breaks the whole pool (and may die holding the queue's lock), so a crash
   replaces the pool *and* its queue; jobs that were pending in the broken pool fail too.
 """
@@ -15,23 +18,43 @@ from __future__ import annotations
 import logging
 import multiprocessing
 import queue
+import re
 import threading
 import traceback
 from collections.abc import Callable, Mapping
-from concurrent.futures import BrokenExecutor, Future, ProcessPoolExecutor
+from concurrent.futures import BrokenExecutor, CancelledError, Future, ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from meteoman.core.config import Settings
 from meteoman.jobs.retention import INTERVAL_SECONDS, RetentionThread
-from meteoman.jobs.store import JobState, JobStore
+from meteoman.jobs.store import Job, JobState, JobStore
 
 log = logging.getLogger(__name__)
 
 _CTX = multiprocessing.get_context("spawn")
 CRASH_MESSAGE = "worker process terminated unexpectedly"
 DISPATCH_MESSAGE = "could not prepare job directory"
+STOPPED_MESSAGE = "the server stopped before the job could start"
+PUBLIC_ERROR_MAX_CHARS = 500
+_STACK_DUMP = re.compile(r'Traceback \(most recent call last\)|^\s*File "[^"\n]*", line \d+', re.M)
+
+
+def public_error(message: str | None, exc_type: str = "Error") -> str:
+    """The text a client may see in ``JobStatus.error`` (error policy of PLAN T26).
+
+    Product code raises messages meant for the user (``RequestError``); they pass through
+    trimmed and capped at :data:`PUBLIC_ERROR_MAX_CHARS`. A message that carries a stack dump
+    (a wrapped diagnostic) is replaced by ``"<ExcType>: internal error (details are in the
+    server log)"``. Raw diagnostics and tracebacks stay in the server log.
+    """
+    text = (message or "").strip()
+    if not text:
+        return exc_type or "job failed"
+    if _STACK_DUMP.search(text):
+        return f"{exc_type or 'Error'}: internal error (details are in the server log)"
+    return text[:PUBLIC_ERROR_MAX_CHARS]
 
 
 @dataclass
@@ -77,7 +100,7 @@ def _run_job(
         warnings = fn(JobContext(job_id, request, Path(job_dir), _worker_queue))
         return ("ok", list(warnings or []))
     except Exception as exc:
-        return ("error", str(exc) or type(exc).__name__, traceback.format_exc())
+        return ("error", public_error(str(exc), type(exc).__name__), traceback.format_exc())
 
 
 class _Generation:
@@ -86,6 +109,8 @@ class _Generation:
     def __init__(self, max_workers: int, store: JobStore) -> None:
         self._store = store
         self._stop = threading.Event()
+        self.closed = threading.Event()  # set once close() has finished
+        self.dispatched = False  # set once work was handed to the pool
         self._queue = _CTX.Queue()
         self.pool = ProcessPoolExecutor(
             max_workers=max_workers,
@@ -111,11 +136,14 @@ class _Generation:
                 log.exception("could not record progress message %r", msg)
 
     def close(self, wait: bool) -> None:
-        self.pool.shutdown(wait=wait, cancel_futures=True)
-        self._stop.set()
-        self._thread.join(timeout=10)
-        self._queue.cancel_join_thread()  # a dead worker may have left it unflushable
-        self._queue.close()
+        try:
+            self.pool.shutdown(wait=wait, cancel_futures=True)
+            self._stop.set()
+            self._thread.join(timeout=10)
+            self._queue.cancel_join_thread()  # a dead worker may have left it unflushable
+            self._queue.close()
+        finally:
+            self.closed.set()
 
 
 class JobRunner:
@@ -132,6 +160,7 @@ class JobRunner:
         self._retention_interval = retention_interval
         self._lock = threading.Lock()
         self._gen: _Generation | None = None
+        self._detached: list[_Generation] = []  # unwound generations that may still run work
         self._retention: RetentionThread | None = None
 
     @classmethod
@@ -142,37 +171,66 @@ class JobRunner:
 
     # -- lifecycle ----------------------------------------------------------------------
     def start(self) -> None:
-        """Recover from a previous process, start workers and retention, requeue leftovers."""
-        with self._lock:
-            if self._gen is not None:
-                return
-            interrupted = self.store.fail_interrupted()
-            if interrupted:
-                log.warning("marked %d interrupted job(s) as failed", interrupted)
-            self._gen = _Generation(self.max_workers, self.store)
-            try:
-                self._retention = RetentionThread(self.store, self._retention_interval)
-                self._retention.start()
-                leftovers = self.store.list(JobState.QUEUED)
-            except BaseException:
-                self._unwind()
-                raise
+        """Recover from a previous process, start workers and retention, requeue leftovers.
+
+        A start that fails halfway undoes itself. When work had already been handed to the pool
+        by then, the undo waits (after releasing the lock) for that work to finish, and a
+        ``start()`` called meanwhile waits for it too. So no product of an aborted start is
+        still running when the next start marks leftover ``running`` jobs as interrupted.
+        """
+        while True:
+            with self._lock:
+                if self._gen is not None:
+                    return
+                waiting = [g for g in self._detached if not g.closed.is_set()]
+                self._detached = waiting
+                if not waiting:
+                    leftovers = self._start_locked()
+                    break
+            for g in waiting:
+                g.closed.wait()
         try:
             for job in leftovers:  # queued by a previous process: run them now
                 self._dispatch(job.id)
         except BaseException:
             with self._lock:
-                self._unwind()
+                gen = self._unwind()
+            if gen is not None:
+                # wait for products that already began (the lock is released); a generation
+                # with nothing dispatched is still closed, so its pool and thread do not leak
+                gen.close(gen.dispatched)
             raise
 
-    def _unwind(self) -> None:
-        """Undo a failed start (caller holds the lock) so a later start() retries."""
+    def _start_locked(self) -> list[Job]:
+        """Caller holds the lock. Returns the queued jobs to replay."""
+        interrupted = self.store.fail_interrupted()
+        if interrupted:
+            log.warning("marked %d interrupted job(s) as failed", interrupted)
+        self._gen = _Generation(self.max_workers, self.store)
+        try:
+            self._retention = RetentionThread(self.store, self._retention_interval)
+            self._retention.start()
+            return self.store.list(JobState.QUEUED)
+        except BaseException:
+            gen = self._unwind()  # nothing was dispatched yet
+            if gen is not None:
+                gen.close(False)
+            raise
+
+    def _unwind(self) -> _Generation | None:
+        """Detach the current generation and stop retention (caller holds the lock).
+
+        Returns the detached generation. When work was dispatched to it, it is also kept in
+        ``_detached`` so that the next ``start()`` waits for it; the caller then closes it
+        with ``close(True)`` after releasing the lock.
+        """
         gen, self._gen = self._gen, None
         retention, self._retention = self._retention, None
         if retention:
             retention.stop()
-        if gen:
-            gen.close(False)
+        if gen is not None and gen.dispatched:
+            self._detached.append(gen)
+        return gen
 
     def shutdown(self, wait: bool = True) -> None:
         with self._lock:
@@ -219,12 +277,17 @@ class JobRunner:
         with self._lock:
             gen = self._gen
             if gen is None:
+                # shutdown() ran between the insert and the handoff. Decision (T25 follow-up
+                # b): fail the job, as shutdown does for the jobs it cancels, rather than
+                # leave a queued row that only a later process would run.
+                self.store.mark_failed(job_id, STOPPED_MESSAGE)
                 return
             try:
                 future = gen.pool.submit(*args)
             except BrokenExecutor:
                 gen = self._replace(gen)
                 future = gen.pool.submit(*args)
+            gen.dispatched = True
         future.add_done_callback(lambda f, jid=job_id, g=gen: self._finished(jid, f, g))
 
     def _replace(self, broken: _Generation) -> _Generation:
@@ -247,7 +310,8 @@ class JobRunner:
                 self.store.mark_failed(job_id, CRASH_MESSAGE)
             else:
                 log.error("job %s: not completed: %r", job_id, exc)
-                self.store.mark_failed(job_id, type(exc).__name__)
+                cancelled = isinstance(exc, CancelledError)
+                self.store.mark_failed(job_id, STOPPED_MESSAGE if cancelled else type(exc).__name__)
             return
         if result[0] == "skipped":
             return
