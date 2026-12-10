@@ -46,7 +46,7 @@ See the PR #29 checks and the card handoff for the exact-head `ci` run; it is no
 | 5 `FM12:...` -> FM12 (+ FM-15, METAR, SPECI, SYNOP, unknown) | test_report_types, test_report_type_in_parsed_frame | pass |
 | 6 500,429,200 -> 3 attempts, 2 increasing sleeps; transport errors x3; 503 x3 raises; 404 -> empty, 1 call; 400/401/403/410 raise at once; created client closed, injected client left open | 8 tests | pass |
 | 7 calm direction source = wind_speed source; non-calm keeps own | 2 tests | pass |
-| NEW regression: sky parse when no summation has a `;` second code | test_sky_parses_when_no_summation_has_a_second_code | **FAIL** |
+| NEW regression: sky parse when no summation has a `;` second code | test_sky_parses_when_no_summation_has_a_second_code | pass (after fix ff32f75; failed on a81141b) |
 
 ### Defect found (blocks PASS)
 `parse_psv` raises `AttributeError: Can only use .str accessor with string values, not floating` from
@@ -64,3 +64,16 @@ Followable and accurate except the missed crash above.
 
 ### CI (exact head)
 Recorded in the card verdict.
+
+
+### Round 1 re-test on ff32f75 (developer's fix for the defect above)
+Sandbox (fresh `uv sync --locked`):
+- `uv run pytest -q` -> 1905 passed, 1 failed, 8 skipped, 5 deselected. The one failure,
+  tests/unit/test_ci_skeleton_tester.py::test_live_marker_collects_zero_and_exits_zero, is unrelated to T11
+  (a subprocess test that takes ~142 s alone here); re-run alone it passed (1 passed). Treated as a
+  load-related flake in the sandbox, not a T11 defect.
+- `uv run pytest -q tests/unit/sources/test_ghcnh_tester_r1.py tests/unit/sources/test_ghcnh.py` -> 166 passed
+  (includes test_sky_parses_when_no_summation_has_a_second_code, now passing).
+- `uv run pytest -q -m live tests/live/test_ghcnh_live.py -rs` -> 2 passed, none skipped.
+The defect is fixed; items 1-8 still pass. No test changes were needed; this section only updates the report.
+Exact-head CI result is recorded in the card verdict.
