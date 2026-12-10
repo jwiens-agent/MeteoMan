@@ -40,3 +40,10 @@ Already done on main before this card (verified, no change): #35 round-1 m1 (ver
 - `{"short_gap_hours": 2.5}`, `"3"`, `True` → RequestError; `3.0` accepted.
 - Period `"2023-6-1"`, `20230601`, `"2023-02-30"` → RequestError (AMY); TMY/DDY years `2015.5`, `"2015"`, `True` → RequestError.
 - To see the m4 test fail: in `products/amy.py` change `hourly=_slice(data, in_range),` of the `build_report` call to `hourly=data,` and run the test (revert afterwards).
+
+## CI infrastructure fix (Maxwell's request)
+`tests/unit/test_ci_skeleton_tester.py::test_live_marker_collects_zero_and_exits_zero` ran `pytest -m live/external/eplus` for real, so every unit run hit noaa.gov/NASA/CDS and ran EnergyPlus tests twice. It is now two tests that use `--collect-only -q` (nothing is executed, no network):
+- `test_marked_tests_are_collect_only_and_registered`: `--strict-markers` accepts live/external/eplus, exit code 0 or 5, no "passed"/"failed" in output.
+- `test_default_collection_deselects_live_and_external_tests`: a default `pytest --collect-only` reports "deselected" and contains none of the live test ids.
+Full suite now: 2418 passed, 11 skipped, 7 deselected; local run 4m30s.
+CI Tests-step duration: before 9m42s (run 48486023335, failed on a NOAA timeout); after: see PR comment / below.
