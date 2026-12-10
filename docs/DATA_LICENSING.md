@@ -128,3 +128,5 @@ NCEI's CC0 statement (§4.1) and the per-source Res. 40 flags (§4.2) are not re
 | 7 | Legal review before launch | yes / no | yes (this is not legal advice) | yes |
 
 Owner decisions recorded 2026-12-09 (all recommendations approved).
+
+Row 1 (b) enforced as a whole-station switch (owner, 2026-12-10); US territories treated as non-US until NCEI replies.

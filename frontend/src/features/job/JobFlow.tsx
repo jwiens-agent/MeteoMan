@@ -495,6 +495,49 @@ export default function JobFlow({
                 .join(", ")}
             </p>
           )}
+          {report && report.licensing && (
+            <>
+              <h4>Data licensing</h4>
+              {report.licensing.switchedToReanalysis ? (
+                <>
+                  <p role="status">
+                    This station is outside the US and, in the delivered period, has observations
+                    whose data licence does not allow use here. The whole run was switched to
+                    reanalysis mode (ERA5 and NASA POWER); no station observation was used.
+                  </p>
+                  <ul aria-label="Licence restricted hours">
+                    {report.licensing.restricted.map((r) => (
+                      <li key={r.variable}>
+                        {r.variable}: {r.hours} hours with restricted values
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : (
+                report.licensing.nonUsRule && (
+                  <p>
+                    This station is outside the US. Every observation in the delivered period
+                    comes from an open-access or CC BY source, so station mode was kept.
+                  </p>
+                )
+              )}
+              {report.licensing.excluded357.length > 0 && (
+                <ul aria-label="Excluded source 357 hours">
+                  {report.licensing.excluded357.map((r) => (
+                    <li key={r.variable}>
+                      {r.variable}: {r.hours} hours from source 357 (CC BY-NC) not used
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {report.licensing.ccByProviders.length > 0 && (
+                <p>
+                  CC BY providers:{" "}
+                  {report.licensing.ccByProviders.map((p) => `${p.name} (${p.code})`).join("; ")}
+                </p>
+              )}
+            </>
+          )}
           {report && report.sources.length > 0 && (
             <>
               <h4>Data sources and attribution</h4>

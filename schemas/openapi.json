@@ -17,8 +17,34 @@
         "title": "Body_upload_api_uploads_post",
         "type": "object"
       },
+      "CcByProviderOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ],
+        "title": "CcByProviderOut",
+        "type": "object"
+      },
       "ConfigOut": {
         "properties": {
+          "cc_by_providers": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CcByProviderOut"
+            },
+            "title": "Cc By Providers",
+            "type": "array"
+          },
           "cds_configured": {
             "title": "Cds Configured",
             "type": "boolean"
@@ -668,6 +694,21 @@
             "title": "Lat",
             "type": "number"
           },
+          "licence_hint": {
+            "anyOf": [
+              {
+                "enum": [
+                  "observed",
+                  "may_use_reanalysis"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Licence Hint"
+          },
           "lon": {
             "title": "Lon",
             "type": "number"
@@ -807,6 +848,21 @@
           "lat": {
             "title": "Lat",
             "type": "number"
+          },
+          "licence_hint": {
+            "anyOf": [
+              {
+                "enum": [
+                  "observed",
+                  "may_use_reanalysis"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Licence Hint"
           },
           "lon": {
             "title": "Lon",

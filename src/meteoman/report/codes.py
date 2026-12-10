@@ -52,6 +52,22 @@ _ENTRIES = (
         ("meteoman.pipeline.history",),
     ),
     WarningCode(
+        "LICENCE_SWITCHED_TO_REANALYSIS",
+        "The station is outside the US and, in the delivered period, has observation values from "
+        "GHCNh sources whose licence does not allow use here (not open-access or CC BY). The "
+        "whole run was therefore switched to reanalysis mode (ERA5 and NASA POWER), the same as "
+        "choosing reanalysis at the station's coordinates; no station value was used and no "
+        "file mixes the two. The message gives the number of affected hours per variable.",
+        ("meteoman.pipeline.history",),
+    ),
+    WarningCode(
+        "LICENCE_SOURCE_357_DROPPED",
+        "Observation values from GHCNh source 357 (CC BY-NC, not allowed) were not used. They "
+        "were handled as gaps under the normal gap rules (interpolated, or filled from ERA5). "
+        "The message gives the number of hours per variable.",
+        ("meteoman.pipeline.history",),
+    ),
+    WarningCode(
         "FEW_YEARS",
         "The typical year was built from fewer than 10 years of data, so it is less "
         "representative of the long-term climate.",

@@ -28,6 +28,10 @@ interface Props {
 
 type Point = { lat: number; lon: number };
 
+/** T32: shown for a station outside the US, where licensing decides which values may be used. */
+export const LICENCE_NOTICE =
+  "Data licensing: this station is outside the US. If any observation in the period you request comes from a source that is not open-access or CC BY, the whole run is switched to reanalysis mode (ERA5 and NASA POWER) and the report says why. Otherwise the station values are used and the CC BY providers are named in the report.";
+
 function porText(s: StationOut): string {
   if (s.por_start == null && s.por_end == null) return "period unknown";
   return `${s.por_start ?? "?"}–${s.por_end ?? "?"}`;
@@ -47,6 +51,7 @@ export default function LocationStep({
   onChange,
 }: Props) {
   const [config, setConfig] = useState<ConfigOut | null>(null);
+  const providers = config?.cc_by_providers ?? [];
   const [configError, setConfigError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<StationOut[]>([]);
@@ -251,6 +256,18 @@ export default function LocationStep({
           Selected station: {selection.station.name} ({selection.station.id})
         </p>
       )}
+      {selection?.mode === "station" &&
+        selection.station.licence_hint === "may_use_reanalysis" && (
+          <p role="note" aria-label="Data licensing notice">
+            {LICENCE_NOTICE}
+            {providers.length > 0 && (
+              <>
+                {" "}
+                CC BY providers: {providers.map((p) => `${p.name} (${p.code})`).join("; ")}.
+              </>
+            )}
+          </p>
+        )}
 
       {point && (
         <div>
@@ -267,6 +284,9 @@ export default function LocationStep({
                 <strong>{n.station.name}</strong> ({n.station.id}),{" "}
                 {n.distance_km.toFixed(1)} km, period {porText(n.station)}{" "}
                 <CompletenessBar value={n.station.mean_completeness} />{" "}
+                {n.station.licence_hint === "may_use_reanalysis" && (
+                  <em>(may switch to reanalysis: licensing)</em>
+                )}{" "}
                 <button type="button" onClick={() => pickStation(n.station)}>
                   Use this station
                 </button>

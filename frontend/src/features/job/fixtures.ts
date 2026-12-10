@@ -28,6 +28,7 @@ export const config: ConfigOut = {
     heating_percentiles: [99.6, 99],
     clearness: 1,
   },
+  cc_by_providers: [],
   limits: {
     amy_max_years: 30,
     tmy_min_years: 3,

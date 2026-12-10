@@ -187,8 +187,20 @@ export interface components {
              */
             file: string;
         };
+        /** CcByProviderOut */
+        CcByProviderOut: {
+            /** Code */
+            code: number;
+            /** Name */
+            name: string;
+        };
         /** ConfigOut */
         ConfigOut: {
+            /**
+             * Cc By Providers
+             * @default []
+             */
+            cc_by_providers: components["schemas"]["CcByProviderOut"][];
             /** Cds Configured */
             cds_configured: boolean;
             defaults: components["schemas"]["DefaultsOut"];
@@ -393,6 +405,8 @@ export interface components {
             iso_code?: string | null;
             /** Lat */
             lat: number;
+            /** Licence Hint */
+            licence_hint?: ("observed" | "may_use_reanalysis") | null;
             /** Lon */
             lon: number;
             /** Mean Completeness */
@@ -430,6 +444,8 @@ export interface components {
             iso_code?: string | null;
             /** Lat */
             lat: number;
+            /** Licence Hint */
+            licence_hint?: ("observed" | "may_use_reanalysis") | null;
             /** Lon */
             lon: number;
             /** Mean Completeness */
