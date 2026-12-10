@@ -31,4 +31,8 @@ None. The "at most hourly" re-purge on upload is covered by the developer's `UPL
 - The hourly purge is triggered by an upload request, not a timer: an idle server purges only at start.
 
 ## Exact-head CI
-(filled in after the push)
+Verdict: **FAIL** (separate from the sandbox results above, which are green).
+
+- Developer head a7b8494, CI run 48506875740, job `ci`: **failure**. `FAILED tests/unit/api/test_cleanup5.py::test_every_product_has_a_wrapper_test - PermissionError: [Errno 13] Permission denied: '/nonexistent'`. The test calls `settings_for(Path("/nonexistent"))`, whose `root.mkdir(parents=True)` works as root in the sandbox (it even creates `/nonexistent`) but fails for the non-root CI user. 1 failed, 2686 passed.
+- My head 8dcc73b (a7b8494 plus my test file and this report), CI run 48508792206, job `ci`: **cancelled** after 10m15s ("The job has exceeded the maximum execution time of 10m0s", tests at 73%). The runner was slower than usual (recent green runs took 8 to 9 min); the suite is close to the 10 min limit. `gh run rerun` is refused for this token, so no re-run was possible. The red test above would fail this run anyway.
+- Fix needed: make `settings_for` in `test_cleanup5.py` not create the directory for that call (or use `tmp_path`), then re-check CI. Also keep an eye on the 10 min `timeout-minutes` (not mine to change).
