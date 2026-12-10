@@ -69,3 +69,6 @@ Setup as above. Full suite: `uv run ruff check . && uv run ruff format --check .
 | 6 | Client + retries | `test_retries_503_503_200_…`, `test_three_failures_raise_ghcnh_error` (500/503/429), `test_transport_error_is_retried_then_recovers`, `test_other_4xx_raises_at_once` (400/401/403/410), `test_404_is_not_retried`, `test_the_client_the_adapter_creates_is_closed`, `test_an_injected_client_is_left_open` | 3 attempts, waits [2.0, 4.0]; 404 → empty frame after 1 call; other 4xx 1 call; created client closed, injected one left open |
 | 7 | Calm provenance | `test_calm_direction_takes_the_wind_speed_source_code`, `test_calm_direction_provenance_without_wind_speed_requested` | direction 0 with the `wind_speed` source code; a reported direction keeps its own |
 | 8 | Docs | read `output_columns` docstring, TEST_REPORT "CI (exact head)" | no dangling "appended below" |
+
+## Round 1 fix 2
+Tester defect: parse_psv raised AttributeError when no summation cell contains ";". Fixed in _sky_tenths (split result filled with "" before the regex). Regression tests: test_summations_with_no_semicolon_anywhere_do_not_crash and the tester test_sky_parses_when_no_summation_has_a_second_code. Full suite: 1906 passed, 8 skipped.

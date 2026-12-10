@@ -789,6 +789,14 @@ def test_summation_okta_code_2_wins_over_code_1(cell, expected):
     assert r[V.TOTAL_SKY] == expected
 
 
+def test_summations_with_no_semicolon_anywhere_do_not_crash():
+    blank = {f"sky_cover_summation_{i}": "" for i in range(1, 4)}
+    r = parse_psv(one_row_psv(**{**blank, "sky_condition": "", "sky_cover_layer_1": "BKN:06"}))[
+        0
+    ].iloc[0]
+    assert r[V.TOTAL_SKY] == 7.5
+
+
 def test_retries_503_503_200_then_succeeds_with_backoff():
     waits: list[float] = []
     calls: list[str] = []

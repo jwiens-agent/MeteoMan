@@ -290,7 +290,13 @@ def _sky_tenths(text: pd.Series, element: str) -> pd.Series:
     else:
         code = text.str.split(";").str[0].str.extract(_COLON_CODE.pattern, expand=False)
         if element in _SKY_SUMMATIONS:  # okta code 2 (after ``;``) wins over code 1
-            second = text.str.split(";").str[1].str.extract(_PLAIN_CODE.pattern, expand=False)
+            second = (
+                text.str.split(";")
+                .str[1]
+                .fillna("")
+                .astype(str)
+                .str.extract(_PLAIN_CODE.pattern, expand=False)
+            )
             code = second.fillna(code)
     return pd.to_numeric(code, errors="coerce").map(_okta_tenths).astype("float64")
 
