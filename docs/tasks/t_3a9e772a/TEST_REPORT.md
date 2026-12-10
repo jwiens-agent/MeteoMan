@@ -36,3 +36,9 @@ Verdict: **FAIL** (separate from the sandbox results above, which are green).
 - Developer head a7b8494, CI run 48506875740, job `ci`: **failure**. `FAILED tests/unit/api/test_cleanup5.py::test_every_product_has_a_wrapper_test - PermissionError: [Errno 13] Permission denied: '/nonexistent'`. The test calls `settings_for(Path("/nonexistent"))`, whose `root.mkdir(parents=True)` works as root in the sandbox (it even creates `/nonexistent`) but fails for the non-root CI user. 1 failed, 2686 passed.
 - My head 8dcc73b (a7b8494 plus my test file and this report), CI run 48508792206, job `ci`: **cancelled** after 10m15s ("The job has exceeded the maximum execution time of 10m0s", tests at 73%). The runner was slower than usual (recent green runs took 8 to 9 min); the suite is close to the 10 min limit. `gh run rerun` is refused for this token, so no re-run was possible. The red test above would fail this run anyway.
 - Fix needed: make `settings_for` in `test_cleanup5.py` not create the directory for that call (or use `tmp_path`), then re-check CI. Also keep an eye on the 10 min `timeout-minutes` (not mine to change).
+
+## Round 2 (head 3ac66d9)
+
+Sandbox (not CI): ruff, format, licenses clean; full suite 2718 passed, 11 skipped, 7 deselected in 4m44s. The api folder alone showed 3 intermittent multiprocessing ResourceTracker warnings once (the known one in test_api_tester_r1); the full run had 0 warnings.
+
+Exact-head CI on 3ac66d9: run 48512356871, job `ci`: **failure after 10m16s**. No test failed; the job hit the 10 min limit with tests at 78% (the api folder alone took about 3 min of runner time). Third head in a row (48508792206, 48510680630, 48512356871) to time out. `gh run rerun` is refused for this token. Verdict: blocked on CI runner speed / the 10 min `timeout-minutes` (not mine to change).
