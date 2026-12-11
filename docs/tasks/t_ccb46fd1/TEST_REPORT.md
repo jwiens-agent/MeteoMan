@@ -47,3 +47,32 @@ Followable as written. Minor: TEST_HANDOFF says run with `-n 4`; fine. Nothing w
 
 ## 4. Exact-head CI
 Recorded in the kanban completion summary (so this file does not need a second commit after the push): the `ci` job conclusion on the final head sha.
+
+# Round 1 (fix round, developer head f35e9d8)
+
+Fresh `uv sync --locked` and `npm ci`; TMPDIR under ~/scratch/t_fc7becc2.
+
+| # | Case | Result |
+|---|------|--------|
+| R1 | Item 1, backend: default (all-open non-US) AMY run: report switched, `restricted == []`; `## Data licensing` slice has the v1 reason, no "does not allow use here", no hours table (`test_default_non_us_run_has_v1_reason_and_no_restricted_hours`) | PASS |
+| R2 | Item 1, TOML flag flipped locally (temp copy) with every dry-bulb report code 220: restricted run shows T32 text, hours table, no v1 reason (`test_flipped_toml_restricted_run_keeps_t32_text_and_list`) | PASS |
+| R3 | Item 1, UI: switched + `restricted: []` shows the v1 reason, no T32 text, no "Licence restricted hours" list (`licensing.round1.tester.test.tsx`) | PASS |
+| R4 | Item 1, UI: switched + non-empty restricted shows the T32 text and the list with hours | PASS |
+| R5 | Item 2: mutant `if lic.switched_to_reanalysis and not lic.restricted:` → `if False:` in `report/markdown.py`: developer's `test_switched_report_names_no_cc_by_provider_and_says_why` FAILS and my R1 FAILS (2 failed, 27 passed). Reverted with `git checkout`. | PASS |
+| R6 | Item 3: for blocked station ASN00023034 `station_mode_blocked()` is True, but `check_period(...)` returns `non_us=True, station_mode_blocked=False` (`test_check_period_does_not_set_station_mode_blocked_for_a_blocked_station`) | PASS |
+| R7 | Item 4: DDY 2015-2023 (9 years) gives exactly one `FEW_YEARS_DDY` and "9 usable" in the markdown; 10 years gives none | PASS |
+| R8 | Item 5, by reading: `ddy.py` `_min_years_error` now says a year is unusable when one of its months is excluded; `DDY_MIN_YEARS = TMY_MIN_YEARS`; OWNER_GUIDE and the `LicensingSection.restricted` comment match the code | PASS |
+
+Tests added: `tests/unit/test_cleanup8_round1_tester.py` (5), `frontend/src/features/job/licensing.round1.tester.test.tsx` (2). No history or source-text assertions.
+
+Commands:
+```
+uv run ruff check src tests; uv run ruff format --check src tests   # clean
+uv run python scripts/check_licenses.py                              # OK
+uv run pytest -n 3 --dist loadfile -q                                # 2843 passed, 11 skipped (2838 + my 5)
+cd frontend && npm run typecheck && npm run lint && npm run check:types && npm run check:licenses   # clean
+npm test --silent                                                    # see kanban summary for count
+npm run e2e                                                          # 9 passed
+```
+Acceptance coverage: items 1-4 each covered by at least one test; item 5 by reading. Uncovered: none.
+Handoff: followable as written; the Round 1 section's step 22 mutant works as described. Exact-head CI result is in the kanban completion summary.
