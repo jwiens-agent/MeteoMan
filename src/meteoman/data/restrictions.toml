@@ -1,0 +1,82 @@
+# Licence restrictions on GHCNh observations (PLAN T32; docs/DATA_LICENSING.md, owner decisions
+# recorded 2026-12-09 in section 8).
+#
+# How it is used (src/meteoman/stations/restrictions.py):
+#   * A code in `always_excluded` is dropped for every station, US included (section 8 row 2).
+#   * A US station (station-ID prefix in `us_station_prefixes`) is otherwise used as observed
+#     (section 8 row 1 = (b); section 4.1: NOAA CC0 waiver).
+#   * For any other station an observation value is kept only if its <var>_Source_Code is in
+#     `open_access` or `cc_by`. Everything else, including a code not listed anywhere
+#     (`unknown_code = "restricted"`) and a value with no code, is dropped and the gap is filled
+#     from reanalysis by the normal gap-filling rules (PLAN T18).
+#
+# To relax the rule after NCEI's written reply (section 7), move codes from the `restricted_*`
+# lists into `open_access`, or set `non_us_filter = false` for option (a). No code change needed.
+# The `restricted_*` lists only document why a code is not allowed; the decision uses the
+# allowed lists above. Source table: ghcnh-source-list.pdf (Table 6), acc. 2026-12-08.
+
+[policy]
+# Section 8 row 1 = (b). false = option (a), allow every non-US value (notice text only).
+non_us_filter = true
+# Station-ID country prefixes treated as United States (section 4.1). US territories
+# (for example PR, GU) are NOT listed: add them here if the owner counts them as US.
+us_station_prefixes = ["US"]
+# "restricted" | "allowed": what to do with a code that appears in no list below.
+unknown_code = "restricted"
+
+[codes]
+# Section 4.2 and section 8 row 2: CC-BY-NC (University of Bern, Europe 1781-1792).
+always_excluded = [357]
+
+# Section 4.2: "Source Data Policy" = Open Access, minus the non-US rows that DATA_LICENSING
+# marks unclear (342, 412, 413; listed under restricted_unclear).
+open_access = [
+  83, 171, 172, 173, 174, 175, 176, 177, 179, 180,
+  247, 248, 250, 252, 254, 255, 256, 257, 258, 262, 263, 266, 267, 268, 269, 270, 271, 274,
+  277, 281, 285, 286, 287, 289, 290, 292, 294, 296, 298, 300, 301, 304, 305, 306, 307, 308,
+  310, 311, 312, 313, 314, 315, 316, 320, 321, 323, 324, 326, 327, 328, 329, 330, 334, 335,
+  336, 337, 338, 339, 340, 341, 343, 344, 345, 346, 347, 348, 349, 350, 356, 382,
+]
+
+# Section 4.2 and section 6 item 2: allowed with attribution of each provider.
+cc_by = [88, 158, 253, 272, 297, 331, 332]
+
+# Section 4.2: WMO Resolution 40 (333 is marked "WMO resolution 40??" in the table).
+restricted_res40 = [
+  220, 221, 222, 223, 246, 251, 259, 260, 261, 264, 265, 273, 275, 276, 278, 280, 282, 283,
+  284, 288, 291, 293, 295, 299, 302, 303, 309, 317, 318, 319, 322, 325, 333,
+]
+# Section 4.2: "Mixed data policy".
+restricted_mixed = [249, 279]
+# Section 4.2 and section 4.3: non-US rows unclear (342 "Open Access?", 412/413 start in 2026).
+restricted_unclear = [342, 412, 413]
+
+# Section 6 item 2 (T32 hand-off): the CC BY providers named in the report, the EPW COMMENTS
+# and the UI notice.
+[[cc_by_provider]]
+code = 88
+name = "Algeria (Bulletin Meteorologique de Algerie)"
+
+[[cc_by_provider]]
+code = 158
+name = "Met Éireann"
+
+[[cc_by_provider]]
+code = 253
+name = "KNMI (Royal Netherlands Meteorological Institute)"
+
+[[cc_by_provider]]
+code = 272
+name = "National Norwegian meteorological database"
+
+[[cc_by_provider]]
+code = 297
+name = "Stockholm University"
+
+[[cc_by_provider]]
+code = 331
+name = "Met Norway"
+
+[[cc_by_provider]]
+code = 332
+name = "SMHI (Swedish Meteorological and Hydrological Institute)"

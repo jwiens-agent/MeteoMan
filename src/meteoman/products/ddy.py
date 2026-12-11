@@ -54,6 +54,7 @@ from meteoman.preprocess.fill import ExcludedMonth
 from meteoman.products import common
 from meteoman.products.common import ProductResult, RequestError
 from meteoman.report import model as rm
+from meteoman.report.codes import SYNTHETIC_MARKER
 from meteoman.sources.registry import SourceRegistry
 
 __all__ = [
@@ -150,6 +151,7 @@ def _write_products(
     clearness: float,
     out: Path,
     label: str,
+    header_note: str = "",
 ) -> tuple[list, list[Path]]:
     if not len(stats):
         raise RequestError("no eligible hours: no design day can be built from these data")
@@ -159,7 +161,7 @@ def _write_products(
         raise RequestError(f"no DDY can be built from these data: {exc}") from None
     ddy_path = out / common.product_name(site, "DDY", label, "ddy")
     csv_path = out / common.product_name(site, "DDY", label, "csv", "_design_stats")
-    write_ddy(DdyFile(site, days), ddy_path)
+    write_ddy(DdyFile(site, days), ddy_path, header_note)
     stats.to_csv(csv_path)
     return days, [ddy_path, csv_path]
 
@@ -266,6 +268,7 @@ def run_ddy(
     history = build_history(
         site, years, mode, registry, options, lambda stage, fr: prog(stage, 0.85 * fr)
     )
+    mode = history.stats.mode  # a licensing switch to reanalysis changes it (T32)
     prog("design days", 0.88)
     eligibility = OBSERVED_ONLY if mode == "station" else REANALYSIS_ELIGIBILITY
     history = _design_exclusions(history, eligibility, options.max_fill_share)
@@ -279,13 +282,22 @@ def run_ddy(
         years=list(years),
     )
     label = _label(years[0], years[-1])
-    days, paths = _write_products(stats, site, clearness, out, label)
+    days, paths = _write_products(
+        stats,
+        site,
+        clearness,
+        out,
+        label,
+        header_note=SYNTHETIC_MARKER if settings.fake_sources else "",
+    )
 
     data = history.data
     year, _ = common.month_keys(data, site.tz_offset_h)
     rows = np.isin(year, list(years))
     used = common.select_rows(data, rows)
-    sources = common.source_infos(history, list(years), tz_from_coordinates=tz_from_coords)
+    sources = common.source_infos(
+        history, list(years), tz_from_coordinates=tz_from_coords, synthetic=settings.fake_sources
+    )
     report = common.build_report(
         job_id=job_id,
         product="ddy",
@@ -297,6 +309,7 @@ def run_ddy(
         sources=sources,
         outputs=_report_outputs(paths),
         extra_sections=_design_section(days, stats, (years[0], years[-1])),
+        synthetic=settings.fake_sources,
     )
     result = _finish(out=out, paths=paths, report=report, site=site, label=label)
     prog("write", 1.0)

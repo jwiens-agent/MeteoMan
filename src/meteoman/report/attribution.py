@@ -11,6 +11,7 @@ Placeholders in braces are filled by
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 
@@ -102,6 +103,39 @@ def attribution_text(key: str, **values: str) -> str:
     Unfilled placeholders are left visible, never invented.
     """
     return _fill(SOURCES[key].notice, values)
+
+
+CC_BY_LICENCE = "CC BY 4.0"
+CC_BY_URI = "https://creativecommons.org/licenses/by/4.0/"
+CC_BY_MODIFIED = (
+    "the data were modified: converted to hourly values on a local-standard-time grid, "
+    "quality-controlled, gap-filled and written to EPW"
+)
+
+
+def cc_by_provider_notice(code: int, name: str) -> str:
+    """One CC BY notice: provider, licence name and URI, and that the data were modified.
+
+    CC BY 4.0 section 3(a) asks for the creator, a licence notice with its URI, and an
+    indication that the material was modified.
+    """
+    return (
+        f"{name} (GHCNh source code {code}): licensed {CC_BY_LICENCE} ({CC_BY_URI}); "
+        f"{CC_BY_MODIFIED}."
+    )
+
+
+def cc_by_notice(providers: Sequence[tuple[int, str]]) -> str:
+    """Attribution text for the CC BY providers of GHCNh source codes (DATA_LICENSING §6).
+
+    Used for stations outside the US that stay in station mode. Each provider gets its own
+    notice (:func:`cc_by_provider_notice`).
+    """
+    if not providers:
+        return ""
+    return "Observations from CC BY providers: " + " ".join(
+        cc_by_provider_notice(code, name) for code, name in providers
+    )
 
 
 def citation_text(key: str, **values: str) -> str:

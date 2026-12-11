@@ -174,3 +174,37 @@ observations), the Copernicus Climate Change Service ERA5 reanalysis ("Contains 
 Copernicus Climate Change Service information"), NASA POWER (solar), and OpenStreetMap
 contributors (map tiles and data, ODbL). Keep these notices when you share the files. The licence
 review is in `docs/DATA_LICENSING.md`.
+
+## Demo mode
+
+Demo mode runs the whole tool with no network and no credentials. `METEOMAN_FAKE_SOURCES=1`
+replaces the weather sources and the station catalog with fakes (three stations: Chicago O'Hare,
+Madrid Retiro, Adelaide Airport). The data is synthetic or cut from test fixtures, so it is
+plausible but **not real weather**. Every output says so: the web page shows a banner, and
+the EPW (COMMENTS 1), the DDY (first comment line), `report.json` and `report.md` carry the
+text "SYNTHETIC DEMO DATA, not real weather". Demo files name no real provider (NOAA, NASA,
+Copernicus) as their source.
+
+```bash
+(cd frontend && npm ci && npm run build)
+METEOMAN_FAKE_SOURCES=1 METEOMAN_DATA_DIR=/tmp/meteoman-demo uv run python -m meteoman serve
+# open http://127.0.0.1:8000, search "chicago", pick a product, run it, download the files
+```
+
+The end-to-end browser test (`frontend/e2e/flow.spec.ts`, Playwright) drives exactly this: it starts
+the server in demo mode on a random port (set `E2E_PORT` to pin one) with a temporary data directory, searches a station,
+runs AMY, TMY and DDY, downloads the files, and uploads `tests/fixtures/epw/tmyx_small.epw` for a
+DDY from an upload. Downloaded EPW files are parsed with `read_epw`; the test also checks the demo banner and the
+marker in the downloads. It is not part of CI.
+
+```bash
+cd frontend
+npm ci && npm run build          # the server serves frontend/dist
+npx playwright install chromium  # once; skip it if the browsers are installed
+npm run e2e
+```
+
+`E2E_PORT` pins the port; `E2E_DATA_DIR` the data directory (it is then yours and never deleted);
+`E2E_UV` names the `uv` executable if it is not on the PATH; `PWDEBUG=1` or `--headed` shows the
+browser. A temporary data directory made by the run is removed after a passing run and kept
+after a failing one (it holds the traces; its path is printed).
