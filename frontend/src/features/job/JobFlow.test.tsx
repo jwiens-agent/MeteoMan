@@ -338,6 +338,28 @@ describe("progress and downloads", () => {
     expect(screen.queryByText(/replaced from ERA5/)).toBeNull();
   });
 
+  it("shows the v1 reason and no list when the run was switched with nothing restricted", async () => {
+    const job = vi.fn().mockResolvedValue(status({ state: "succeeded", progress: 1 }));
+    const report = vi.fn().mockResolvedValue({
+      site: { name: "ADELAIDE" },
+      licensing: {
+        non_us_rule: true,
+        switched_to_reanalysis: true,
+        restricted: [],
+        excluded_357: [],
+        cc_by_providers: [],
+      },
+    });
+    const { go } = await started({ job, report });
+    go("download");
+    await flush();
+    expect(screen.getByRole("heading", { name: "Data licensing" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(/uses no GHCNh observations from stations outside the US/);
+    expect(screen.getByRole("status")).toHaveTextContent(/no station observation was used/);
+    expect(screen.queryByText(/does not allow use here/)).toBeNull();
+    expect(screen.queryByRole("list", { name: "Licence restricted hours" })).toBeNull();
+  });
+
   it("falls back to the job's warnings when report.json is missing", async () => {
     const job = vi.fn().mockResolvedValue(
       status({ state: "succeeded", progress: 1, warnings: [{ code: "a", message: "from status" }] }),

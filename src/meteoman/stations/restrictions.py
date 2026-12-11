@@ -233,7 +233,7 @@ def check_period(
     """
     rules = rules or load_restrictions()
     non_us = rules.non_us_filter and not is_us_station(station_id, rules)
-    check = PeriodCheck(non_us, station_mode_blocked=station_mode_blocked(station_id, rules))
+    check = PeriodCheck(non_us)
     if reports.empty or len(grid) == 0:
         return check
     t_ns = pd.DatetimeIndex(reports[OBS_TIME]).as_unit("ns").asi8

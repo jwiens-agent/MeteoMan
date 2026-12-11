@@ -181,7 +181,8 @@ def _few_years_warnings(usable: list[int]) -> list[rm.ReportWarning]:
 def _min_years_error(usable: list[int], years: range) -> RequestError:
     return RequestError(
         f"Only {len(usable)} usable year(s) in {years[0]}-{years[-1]}; a DDY needs at least "
-        f"{MIN_YEARS}. Years with too many non-observed hours or missing days are not usable."
+        f"{MIN_YEARS}. A year is not usable when one of its months is excluded (too large a "
+        "share of hours the mode's rule rejects)."
     )
 
 

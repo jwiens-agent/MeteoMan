@@ -583,19 +583,31 @@ export default function JobFlow({
               <h4>Data licensing</h4>
               {report.licensing.switchedToReanalysis ? (
                 <>
-                  <p role="status">
-                    This station is outside the US and, in the delivered period,
-                    has observations whose data licence does not allow use here.
-                    The whole run was switched to reanalysis mode (ERA5 and NASA
-                    POWER); no station observation was used.
-                  </p>
-                  <ul aria-label="Licence restricted hours">
-                    {report.licensing.restricted.map((r) => (
-                      <li key={r.variable}>
-                        {r.variable}: {r.hours} hours with restricted values
-                      </li>
-                    ))}
-                  </ul>
+                  {report.licensing.restricted.length > 0 ? (
+                    <>
+                      <p role="status">
+                        This station is outside the US and, in the delivered
+                        period, has observations whose data licence does not
+                        allow use here. The whole run was switched to reanalysis
+                        mode (ERA5 and NASA POWER); no station observation was
+                        used.
+                      </p>
+                      <ul aria-label="Licence restricted hours">
+                        {report.licensing.restricted.map((r) => (
+                          <li key={r.variable}>
+                            {r.variable}: {r.hours} hours with restricted values
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  ) : (
+                    <p role="status">
+                      This station is outside the US. This version of MeteoMan
+                      uses no GHCNh observations from stations outside the US.
+                      The whole run was made in reanalysis mode (ERA5 and NASA
+                      POWER); no station observation was used.
+                    </p>
+                  )}
                 </>
               ) : (
                 report.licensing.nonUsRule && (

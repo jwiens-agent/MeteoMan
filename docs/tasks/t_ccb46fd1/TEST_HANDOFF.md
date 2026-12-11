@@ -65,3 +65,12 @@ E. PR #46 M1 (test rewritten), m1 (singular test), n1 (docstring line), DN1 (dem
 
 ## Not done / out of scope
 README not edited (card rule). If wanted, one README line: "v1 uses NOAA GHCNh data for US stations only; non-US stations run on ERA5 + NASA POWER." Prettier config and the JobFlow catch-branch test (round 0 follow-ups) are not part of this card's list.
+
+## Round 1 (architect CHANGES, PR #47 comment 7637597603)
+Setup: `uv sync --locked` and `(cd frontend && npm ci)`. Follow-ups are labelled PR #46 M1, m1, n1, DN1.
+21. Item 1 (UI): `cd frontend && npx vitest run src/features/job/JobFlow.test.tsx`. Case "shows the v1 reason and no list when the run was switched with nothing restricted": `switched_to_reanalysis: true`, `restricted: []` shows "uses no GHCNh observations from stations outside the US", no "does not allow use here", no "Licence restricted hours" list. The existing licensing case (restricted `dry_bulb_c` 120 h) still shows the T32 text and its list.
+22. Item 2: `uv run pytest tests/unit/test_cleanup8.py -q` → 24 passed. Mutant: in `src/meteoman/report/markdown.py` replace `if lic.switched_to_reanalysis and not lic.restricted:` with `if False:` → `test_switched_report_names_no_cc_by_provider_and_says_why` fails (the assertion reads only the `## Data licensing` slice). Revert with `git checkout src/meteoman/report/markdown.py`.
+23. Item 3: `check_period` no longer sets `station_mode_blocked` (only `history.py` does); `PeriodCheck.station_mode_blocked` stays.
+24. Item 4: `DDY_MIN_YEARS = TMY_MIN_YEARS` in `api/schemas.py`. `test_ddy_with_nine_usable_years_warns` expects one `FEW_YEARS_DDY` ("Only 9 usable year(s)"); the 10-year case has none.
+25. Item 5 (read): `ddy.py` `_min_years_error` and OWNER_GUIDE say a year is usable unless one of its months is excluded; OWNER_GUIDE no longer overclaims the UI or hedges; `LicensingSection.restricted` comment records the DN1 rule.
+Full suite: `uv run pytest -n auto --dist loadfile -q` → 2838 passed, 11 skipped. Frontend: `npm test`, `npm run e2e`.

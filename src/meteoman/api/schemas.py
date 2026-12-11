@@ -42,7 +42,7 @@ AMY_MAX_YEARS = 30
 TMY_MAX_YEARS = 40
 DDY_MAX_YEARS = 40
 TMY_MIN_YEARS = 3
-DDY_MIN_YEARS = 3  # same rule as the TMY (the UI uses limits.tmy_min_years for both)
+DDY_MIN_YEARS = TMY_MIN_YEARS  # one value: the UI uses limits.tmy_min_years for both
 MIN_YEAR = 1900
 MAX_YEAR = 2100
 

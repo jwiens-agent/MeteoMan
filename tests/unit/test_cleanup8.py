@@ -164,7 +164,8 @@ def test_switched_report_names_no_cc_by_provider_and_says_why(tmp_path):
     assert lic is not None and lic.switched_to_reanalysis and lic.cc_by_providers == []
     names = [p.name for p in load_restrictions().cc_by_providers]
     text = res.report_md.read_text(encoding="utf-8")
-    assert "uses no GHCNh observations from stations outside the US" in text
+    section = text.split("## Data licensing", 1)[1].split("\n## ", 1)[0]
+    assert "uses no GHCNh observations from stations outside the US" in section
     assert "CC BY providers" not in text and not any(n in text for n in names)
     assert report.job.request["mode"] == "station" and report.mode == "reanalysis"
 
@@ -215,6 +216,12 @@ def test_ddy_with_three_usable_years_runs_and_warns_below_ten(tmp_path):
     assert len(few) == 1 and "Only 5 usable year(s)" in few[0].message
     assert FEW_YEARS_DDY in set(CODES)
     assert "FEW_YEARS_DDY" in res.report_md.read_text(encoding="utf-8")
+
+
+def test_ddy_with_nine_usable_years_warns(tmp_path):
+    res = run_ddy(_ddy_request(2015, 2023), make_registry(), _settings(tmp_path))
+    few = [w for w in res.report.warnings if w.code == FEW_YEARS_DDY]
+    assert len(few) == 1 and "Only 9 usable year(s)" in few[0].message
 
 
 def test_ddy_with_ten_years_has_no_warning(tmp_path):
