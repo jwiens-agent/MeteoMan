@@ -8,6 +8,7 @@ from support.synth import ADELAIDE, CHICAGO, make_registry
 
 from meteoman.core.config import Settings
 from meteoman.pipeline import build_history
+from meteoman.pipeline import history as history_mod
 from meteoman.products import run_amy
 from meteoman.report.model import Report
 from meteoman.sources import ghcnh as ghcnh_mod
@@ -15,6 +16,9 @@ from meteoman.sources.era5 import CredentialsMissing
 from meteoman.sources.fake import FakeReanalysisAdapter, FakeSolarAdapter, FakeStationAdapter
 from meteoman.sources.registry import SourceRegistry
 from meteoman.stations.restrictions import load_restrictions
+
+# These tests are about the T32 per-value rules (non-US stations may run in station mode).
+pytestmark = pytest.mark.usefixtures("t32_rules")
 
 OBS = ghcnh_mod.OBS_TIME
 CCBY, RES40 = "88", "220"
@@ -53,15 +57,6 @@ def _one_hour(f):  # one restricted report only
     return [RES40 if x == t else CCBY for x in f[OBS]]
 
 
-class _NoYearSolar(FakeSolarAdapter):
-    """A solar source that lacks the year: solar then needs ERA5 on its own."""
-
-    def fetch_year(self, site, year, variables):
-        from meteoman.core.errors import SourceUnavailable
-
-        raise SourceUnavailable("no data for this year")
-
-
 def test_no_key_message_has_the_cds_sentence_once_then_the_reason():
     feb = (pd.Timestamp("2022-02-01").date(), pd.Timestamp("2022-02-28").date())
     with pytest.raises(CredentialsMissing) as exc:
@@ -73,12 +68,51 @@ def test_no_key_message_has_the_cds_sentence_once_then_the_reason():
     assert "core variables" in text and "No restricted value was used." in text
 
 
-def test_removed_values_without_a_core_gap_give_the_plain_message():
+def _one_357_core_value(f):  # code 357 (removed at every station) on one dry-bulb report
+    t = pd.Timestamp("2022-06-15 12:51", tz="UTC")
+    return ["357" if x == t else CCBY for x in f[OBS]]
+
+
+def test_removed_values_without_a_core_gap_give_the_plain_message(monkeypatch):
+    """Solar needs ERA5 (POWER lacks the year), one core value is removed, no core gap.
+
+    The error must come from D11 (before any solar call), without the licensing reason.
+    """
+    removed = []
+    real = history_mod.remove_restricted
+
+    def spy(reports, station_id, rules=None):
+        out = real(reports, station_id, rules)
+        removed.append(int((reports["dry_bulb_c"].notna() & out["dry_bulb_c"].isna()).sum()))
+        return out
+
+    monkeypatch.setattr(history_mod, "remove_restricted", spy)
+    solar = FakeSolarAdapter(years=range(2030, 2031))  # available_years excludes 2022
     with pytest.raises(CredentialsMissing) as exc:
-        build_history(CHICAGO, YEAR, "station", _registry(_one_hour, solar=_NoYearSolar()))
+        build_history(CHICAGO, YEAR, "station", _registry(_one_357_core_value, solar=solar))
     text = str(exc.value)
-    assert text.count(CDS_SENTENCE) == 1
-    assert "Reason" not in text and "licensing" not in text
+    assert text.count(CDS_SENTENCE) == 1 and "Reason" not in text and "licensing" not in text
+    assert sum(removed) >= 1  # a value really was removed
+    assert solar.calls == []  # D11 raised before the solar source was called
+
+
+def test_reason_uses_the_singular_for_one_removed_value():
+    """One removed core value inside a long gap: a core gap and 1 removed value."""
+    gaps = [
+        ("2022-06-10T00:00:00Z", "2022-06-15T12:30:00Z"),
+        ("2022-06-15T13:30:00Z", "2022-06-20T00:00:00Z"),
+    ]
+    reg = SourceRegistry.fakes(
+        station=_Coded(_one_357_core_value, gaps=gaps),
+        reanalysis=FakeReanalysisAdapter(has_key=False),
+        solar=FakeSolarAdapter(),
+    )
+    with pytest.raises(CredentialsMissing) as exc:
+        build_history(CHICAGO, YEAR, "station", reg)
+    text = str(exc.value)
+    assert text.count(CDS_SENTENCE) == 1 and text.count("Reason:") == 1
+    assert "removed 1 value of core variables" in text
+    assert "values of core variables" not in text
 
 
 def test_reason_uses_the_plural_for_many_removed_values():

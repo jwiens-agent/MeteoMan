@@ -57,7 +57,7 @@ Setup as above (`uv sync --locked`, `cd frontend && npm ci`).
 Test cases (new file `tests/unit/test_cleanup7_round1.py`, 6 tests):
 1. `uv run pytest tests/unit/test_cleanup7_round1.py -q` → `6 passed`.
 2. No-key AMY with removed core values: `str(exc).count("ERA5 needs Copernicus CDS credentials") == 1`, then exactly one `Reason: data licensing removed N values of core variables ...`.
-3. A US station with one restricted value and solar needing ERA5 (no core gap): plain message, no "Reason", no "licensing".
+3. (Corrected in Cleanup 8, M1.) A US station (CHICAGO) with one code-357 dry-bulb value, a solar fake whose `available_years` excludes the year (`FakeSolarAdapter(years=range(2030, 2031))`) and no core gap: `CredentialsMissing` from the D11 check with the plain message (no "Reason", no "licensing"), at least one value really removed, and `solar.calls == []`. Mutant check: changing `if not (core_gap and core_removed):` to `if not core_removed:` in `pipeline/history.py` must make this test fail. Cleanup 8 adds a 7th test for the singular wording ("removed 1 value of core variables"): `uv run pytest tests/unit/test_cleanup7_round1.py -q` → `7 passed`.
 4. Demo (`fake_sources=True`) AMY, station mode, Madrid (`SP000003195`) and Adelaide (`ASN00023034`): `report.json` `licensing` is null and neither report file contains "CC BY", "GHCNh" or any `cc_by_providers` name.
 5. Real mode (`fake_sources=False`), Madrid, station mode: licensing section lists the providers, report.md has "CC BY" (unchanged).
 6. Docs: `grep -rn "7 passed\|4 passed" docs/tasks/t_08af0a60 docs/tasks/t_86779d0c` shows no e2e count other than 9. Read the `playwright.config.ts` comment and the OWNER_GUIDE "Known deviation" line (item 5).

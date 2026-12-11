@@ -130,3 +130,5 @@ NCEI's CC0 statement (§4.1) and the per-source Res. 40 flags (§4.2) are not re
 Owner decisions recorded 2026-12-09 (all recommendations approved).
 
 Row 1 (b) enforced as a whole-station switch (owner, 2026-12-10); US territories treated as non-US until NCEI replies.
+
+v1: non-US GHCNh data excluded entirely (owner, 2026-12-10); NCEI letter optional; restore via restrictions.toml.

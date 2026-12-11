@@ -78,6 +78,12 @@ _ENTRIES = (
         "representative of the long-term climate.",
     ),
     WarningCode(
+        "FEW_YEARS_DDY",
+        "The design days were built from fewer than 10 usable years of data, so they are less "
+        "representative of the long-term climate.",
+        ("meteoman.products.ddy",),
+    ),
+    WarningCode(
         SYNTHETIC_CODE,
         f"{SYNTHETIC_MARKER}. The data come from MeteoMan's built-in demo generator "
         "(METEOMAN_FAKE_SOURCES=1), not from any weather service or reanalysis. Do not use "

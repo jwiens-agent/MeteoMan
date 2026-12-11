@@ -6,6 +6,8 @@ the GHCNh adapter keeps (T11), before ``regularise``:
 
 * a code in ``always_excluded`` (357, CC-BY-NC) is removed for every station;
 * a US station is otherwise used as observed;
+* with ``non_us_station_mode = false`` (v1, owner 2026-12-10) a non-US station never runs in
+  station mode: :func:`station_mode_blocked`, the history pipeline goes to reanalysis directly;
 * any other station runs in station mode only if every value in the delivered period has an
   open-access or CC BY code. A value that is restricted, has an unknown code or has no code
   (including a variable with no ``<var>_source_code`` column at all) is reported by
@@ -43,6 +45,7 @@ __all__ = [
     "licence_hint",
     "load_restrictions",
     "remove_restricted",
+    "station_mode_blocked",
 ]
 
 SOURCE_CODE_SUFFIX = "_source_code"
@@ -50,7 +53,7 @@ SOURCE_CODE_SUFFIX = "_source_code"
 _FOLLOWS = {"precip_period_h": "precip_mm"}
 DEFAULT_PATH = Path(__file__).resolve().parent.parent / "data" / "restrictions.toml"
 
-LicenceHint = Literal["observed", "may_use_reanalysis"]
+LicenceHint = Literal["observed", "may_use_reanalysis", "reanalysis_only"]
 _CODE = re.compile(r"\d+")
 
 
@@ -63,6 +66,7 @@ class CcByProvider:
 @dataclass(frozen=True)
 class Restrictions:
     non_us_filter: bool
+    non_us_station_mode: bool
     us_station_prefixes: frozenset[str]
     unknown_allowed: bool
     always_excluded: frozenset[int]
@@ -84,6 +88,8 @@ class PeriodCheck:
     """
 
     non_us: bool  # the non-US rule is in force for this station
+    # v1 (owner, 2026-12-10): a non-US station never runs in station mode
+    station_mode_blocked: bool = False
     restricted: dict[str, int] = field(default_factory=dict)  # non-US: hours that may not be used
     excluded: dict[str, int] = field(
         default_factory=dict
@@ -91,7 +97,7 @@ class PeriodCheck:
 
     @property
     def needs_reanalysis(self) -> bool:
-        return bool(self.restricted)
+        return bool(self.restricted) or self.station_mode_blocked
 
 
 def _codes(table: dict, key: str) -> frozenset[int]:
@@ -116,6 +122,7 @@ def _parse(raw: dict) -> Restrictions:
     )
     return Restrictions(
         non_us_filter=bool(policy.get("non_us_filter", True)),
+        non_us_station_mode=bool(raw.get("non_us_station_mode", True)),
         us_station_prefixes=frozenset(
             str(p).upper() for p in policy.get("us_station_prefixes", [])
         ),
@@ -150,9 +157,21 @@ def is_us_station(station_id: str | None, rules: Restrictions | None = None) -> 
 def licence_hint(station_id: str | None, rules: Restrictions | None = None) -> LicenceHint:
     """UI hint for the station list: ``may_use_reanalysis`` for a non-US station under (b)."""
     rules = rules or load_restrictions()
-    if not rules.non_us_filter or is_us_station(station_id, rules):
+    if is_us_station(station_id, rules):
         return "observed"
-    return "may_use_reanalysis"
+    if not rules.non_us_station_mode:
+        return "reanalysis_only"
+    return "observed" if not rules.non_us_filter else "may_use_reanalysis"
+
+
+def station_mode_blocked(station_id: str | None, rules: Restrictions | None = None) -> bool:
+    """True when ``station_id`` may not run in station mode at all (v1: every non-US station).
+
+    Set by ``non_us_station_mode = false`` in ``restrictions.toml``. No GHCNh value of such a
+    station is fetched or used; the run goes to reanalysis mode with the licensing reason.
+    """
+    rules = rules or load_restrictions()
+    return not rules.non_us_station_mode and not is_us_station(station_id, rules)
 
 
 def _code_sets(codes: pd.Series) -> list[tuple[int, ...]]:
@@ -214,7 +233,7 @@ def check_period(
     """
     rules = rules or load_restrictions()
     non_us = rules.non_us_filter and not is_us_station(station_id, rules)
-    check = PeriodCheck(non_us)
+    check = PeriodCheck(non_us, station_mode_blocked=station_mode_blocked(station_id, rules))
     if reports.empty or len(grid) == 0:
         return check
     t_ns = pd.DatetimeIndex(reports[OBS_TIME]).as_unit("ns").asi8

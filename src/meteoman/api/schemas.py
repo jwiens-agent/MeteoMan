@@ -20,6 +20,7 @@ __all__ = [
     "DDY_MAX_YEARS",
     "TMY_MAX_YEARS",
     "TMY_MIN_YEARS",
+    "DDY_MIN_YEARS",
     "ConfigOut",
     "DatePeriod",
     "FileOut",
@@ -41,6 +42,7 @@ AMY_MAX_YEARS = 30
 TMY_MAX_YEARS = 40
 DDY_MAX_YEARS = 40
 TMY_MIN_YEARS = 3
+DDY_MIN_YEARS = 3  # same rule as the TMY (the UI uses limits.tmy_min_years for both)
 MIN_YEAR = 1900
 MAX_YEAR = 2100
 
@@ -174,6 +176,11 @@ class JobRequest(_Strict):
                 f"A typical year needs at least {TMY_MIN_YEARS} years of data; the range "
                 f"{first}-{last} has {n}. Choose a longer range."
             )
+        if self.product == "ddy" and n < DDY_MIN_YEARS:
+            raise ValueError(
+                f"A DDY needs at least {DDY_MIN_YEARS} years of data; the range "
+                f"{first}-{last} has {n}. Choose a longer range."
+            )
         return self
 
     def effective_mode(self) -> Literal["station", "reanalysis"] | None:
@@ -241,7 +248,8 @@ class StationOut(BaseModel):
     mean_completeness: float | None = None
     # T32 UI hint: "may_use_reanalysis" for a station outside the US (the run may be switched
     # to reanalysis mode because of data licensing); the decision is made per run, by source code.
-    licence_hint: Literal["observed", "may_use_reanalysis"] | None = None
+    # v1: "reanalysis_only" for a non-US station (it always runs on reanalysis, for licensing).
+    licence_hint: Literal["observed", "may_use_reanalysis", "reanalysis_only"] | None = None
 
 
 class StationDetailOut(StationOut):

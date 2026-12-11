@@ -376,7 +376,7 @@ def test_all_products_run_and_download(tmp_path):
                 product="ddy",
                 location=POINT,
                 mode="reanalysis",
-                period={"start_year": 2022, "end_year": 2023},
+                period={"start_year": 2021, "end_year": 2023},
             ),
             "ddy_upload": post_job(c, product="ddy_upload", upload_id=up["upload_id"]),
         }

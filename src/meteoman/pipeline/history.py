@@ -56,7 +56,12 @@ from meteoman.sources import ghcnh as ghcnh_mod
 from meteoman.sources.base import SourceAdapter, SourceData
 from meteoman.sources.era5 import CredentialsMissing
 from meteoman.sources.registry import SourceRegistry
-from meteoman.stations.restrictions import PeriodCheck, check_period, remove_restricted
+from meteoman.stations.restrictions import (
+    PeriodCheck,
+    check_period,
+    remove_restricted,
+    station_mode_blocked,
+)
 
 log = logging.getLogger(__name__)
 
@@ -335,7 +340,11 @@ class _Run:
     def execute(self) -> History:
         site, prog = self.site, self.prog
         reg_stats: dict[str, int] = {}
-        if self.mode == "station":
+        if self.mode == "station" and station_mode_blocked(site.station_id):
+            # v1: no non-US GHCNh data at all; nothing is fetched from the station source
+            self._licence = PeriodCheck(non_us=True, station_mode_blocked=True)
+            data = self._switch_to_reanalysis()
+        elif self.mode == "station":
             reports = self._station_reports()
             self._licence = check_period(reports, self.grid, self._period_mask(), site.station_id)
             if self._licence.needs_reanalysis:
@@ -488,8 +497,12 @@ class _Run:
         station = self.site.station_id or self.site.name
         reason = (
             f"Station {station} was switched to reanalysis mode (ERA5 and NASA POWER) because of "
-            f"data licensing: in the delivered period it has observation values from GHCNh "
-            f"sources whose licence does not allow use here. Hours per variable: {counts}. "
+            "data licensing: this version uses no GHCNh observations from stations outside the "
+            "US. No observation of the station was used."
+            if self._licence.station_mode_blocked
+            else f"Station {station} was switched to reanalysis mode (ERA5 and NASA POWER) "
+            "because of data licensing: in the delivered period it has observation values from "
+            f"GHCNh sources whose licence does not allow use here. Hours per variable: {counts}. "
             "No observation of the station was used."
         )
         self.mode = "reanalysis"

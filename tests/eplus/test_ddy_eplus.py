@@ -58,7 +58,7 @@ def history_ddy(tmp_path_factory) -> Path:
             "tz_offset_h": CHICAGO.tz_offset_h,
             "name": CHICAGO.name,
         },
-        "period": {"start_year": 2022, "end_year": 2023},
+        "period": {"start_year": 2021, "end_year": 2023},
     }
     res = run_ddy(req, make_registry(), settings, out_dir=tmp / "jobs", job_id="eplus")
     return next(p for p in res.files if p.suffix == ".ddy")

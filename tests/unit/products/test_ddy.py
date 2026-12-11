@@ -52,7 +52,7 @@ def _request(**extra) -> dict:
     return {
         "product": "ddy",
         "location": dict(LOCATION),
-        "period": {"start_year": 2022, "end_year": 2023},
+        "period": {"start_year": 2021, "end_year": 2023},
         **extra,
     }
 
@@ -105,8 +105,8 @@ def test_default_output_is_120_design_days(history_run):
 def test_file_names_and_bundle(history_run):
     _, res = history_run
     assert [p.name for p in res.files] == [
-        "MeteoMan_DDY_N41.98_W087.91_2022-2023.ddy",
-        "MeteoMan_DDY_N41.98_W087.91_2022-2023_design_stats.csv",
+        "MeteoMan_DDY_N41.98_W087.91_2021-2023.ddy",
+        "MeteoMan_DDY_N41.98_W087.91_2021-2023_design_stats.csv",
     ]
     assert res.bundle is not None and res.bundle.suffix == ".zip"
     with zipfile.ZipFile(res.bundle) as z:
@@ -131,7 +131,7 @@ def test_report_contract(history_run):
     assert rep.job.product == "ddy" and rep.job.request == req
     assert rep.mode == "reanalysis"  # effective mode: lat/lon without station
     assert rep.design_days is not None
-    assert rep.design_days.year_range == (2022, 2023)
+    assert rep.design_days.year_range == (2021, 2023)
     assert len(rep.design_days.days) == 120
     assert [o.name for o in rep.outputs] == [p.name for p in res.files]
     assert "Design days" in res.report_md.read_text(encoding="utf-8")
@@ -241,7 +241,7 @@ def test_station_mode_uses_observed_values_only(tmp_path):
         "product": "ddy",
         "location": OHARE_STATION,
         "mode": "station",
-        "period": {"start_year": 2022, "end_year": 2023},
+        "period": {"start_year": 2021, "end_year": 2023},
     }
     res = run_ddy(req, make_registry(), _settings(tmp_path), out_dir=tmp_path / "jobs")
     assert res.report.mode == "station"
@@ -264,13 +264,14 @@ def test_month_exclusion_follows_the_modes_eligibility(tmp_path):
         "product": "ddy",
         "location": OHARE_STATION,
         "mode": "station",
-        "period": {"start_year": 2022, "end_year": 2022},
+        "period": {"start_year": 2020, "end_year": 2023},
     }
     res = run_ddy(req, make_registry(gaps=[gap]), _settings(tmp_path), out_dir=tmp_path / "jobs")
     assert [(e.year, e.month) for e in res.report.excluded_months] == [(2022, 3)]
     assert any(w.code == "MONTH_EXCLUDED" for w in res.report.warnings)
     march = [r for r in res.files[1].read_text().split("\n")[1:] if r.startswith("3,")]
-    assert march == []  # the excluded month gives no rows, not rows built from filled data
+    # the excluded March gives no data to the statistics: the other three years are used
+    assert march and all(r.split(",")[-2:] == ["2020;2021;2023", "2022-03"] for r in march)
 
 
 # --- upload ----------------------------------------------------------------------------------

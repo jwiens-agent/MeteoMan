@@ -1,5 +1,7 @@
 # T32 — Test handoff
 
+> Cleanup 8 (2026-12-11): v1 sets `non_us_station_mode = false` in `restrictions.toml`, so non-US stations no longer reach the per-value rules below. The T32 tests run with the `t32_rules` fixture (`tests/conftest.py`), which flips only that line. Everything below describes the T32 behaviour that this flag restores.
+
 ## Setup
 ```
 cd <worktree>

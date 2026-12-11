@@ -20,6 +20,9 @@ from meteoman.sources.era5 import CredentialsMissing
 from meteoman.sources.fake import FakeReanalysisAdapter, FakeSolarAdapter, FakeStationAdapter
 from meteoman.sources.registry import SourceRegistry
 
+# These tests are about the T32 per-value rules (non-US stations may run in station mode).
+pytestmark = pytest.mark.usefixtures("t32_rules")
+
 CODE = ghcnh_mod.SOURCE_CODE_SUFFIX
 OBS = ghcnh_mod.OBS_TIME
 CCBY, RES40 = "88", "220"

@@ -699,7 +699,8 @@
               {
                 "enum": [
                   "observed",
-                  "may_use_reanalysis"
+                  "may_use_reanalysis",
+                  "reanalysis_only"
                 ],
                 "type": "string"
               },
@@ -854,7 +855,8 @@
               {
                 "enum": [
                   "observed",
-                  "may_use_reanalysis"
+                  "may_use_reanalysis",
+                  "reanalysis_only"
                 ],
                 "type": "string"
               },

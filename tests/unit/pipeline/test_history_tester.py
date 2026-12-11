@@ -19,6 +19,9 @@ from meteoman.sources.fake import FakeStationAdapter
 from meteoman.sources.power import PowerFormatError
 from meteoman.sources.registry import SourceRegistry
 
+# These tests are about the T32 per-value rules (non-US stations may run in station mode).
+pytestmark = pytest.mark.usefixtures("t32_rules")
+
 YEARS = range(2022, 2023)
 
 

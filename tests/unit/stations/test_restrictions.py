@@ -41,6 +41,9 @@ from meteoman.stations.restrictions import (
     remove_restricted,
 )
 
+# These tests are about the T32 per-value rules (non-US stations may run in station mode).
+pytestmark = pytest.mark.usefixtures("t32_rules")
+
 CODE = ghcnh_mod.SOURCE_CODE_SUFFIX
 OBS = ghcnh_mod.OBS_TIME
 OPEN, CCBY, RES40, NC = "343", "88", "220", "357"

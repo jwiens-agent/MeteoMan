@@ -406,7 +406,7 @@ export interface components {
             /** Lat */
             lat: number;
             /** Licence Hint */
-            licence_hint?: ("observed" | "may_use_reanalysis") | null;
+            licence_hint?: ("observed" | "may_use_reanalysis" | "reanalysis_only") | null;
             /** Lon */
             lon: number;
             /** Mean Completeness */
@@ -445,7 +445,7 @@ export interface components {
             /** Lat */
             lat: number;
             /** Licence Hint */
-            licence_hint?: ("observed" | "may_use_reanalysis") | null;
+            licence_hint?: ("observed" | "may_use_reanalysis" | "reanalysis_only") | null;
             /** Lon */
             lon: number;
             /** Mean Completeness */

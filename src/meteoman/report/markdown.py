@@ -168,7 +168,15 @@ def render_markdown(report: Report) -> str:
     if r.licensing:
         lic = r.licensing
         out += ["", "## Data licensing", ""]
-        if lic.switched_to_reanalysis:
+        if lic.switched_to_reanalysis and not lic.restricted:
+            out.append(
+                "This station is outside the US. This version of MeteoMan uses no GHCNh "
+                "observations from stations outside the US (data licensing, owner decision "
+                "2026-12-10). The whole run was therefore made in reanalysis mode (ERA5 and "
+                "NASA POWER), as if reanalysis had been chosen at the station's coordinates. "
+                "No station observation was used, so the file mixes no sources."
+            )
+        elif lic.switched_to_reanalysis:
             out.append(
                 "This station is outside the US. In the delivered period its GHCNh observations "
                 "include values from sources whose licence does not allow use here (not "

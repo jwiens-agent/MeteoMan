@@ -53,12 +53,16 @@ from meteoman.pipeline.history import (
 from meteoman.preprocess.fill import ExcludedMonth
 from meteoman.products import common
 from meteoman.products.common import ProductResult, RequestError
+from meteoman.products.tmy import FEW_YEARS_LIMIT as TMY_FEW_YEARS_LIMIT
+from meteoman.products.tmy import MIN_YEARS as TMY_MIN_YEARS
 from meteoman.report import model as rm
 from meteoman.report.codes import SYNTHETIC_MARKER
 from meteoman.sources.registry import SourceRegistry
 
 __all__ = [
+    "FEW_YEARS_LIMIT",
     "MAX_YEARS",
+    "MIN_YEARS",
     "REANALYSIS_ELIGIBILITY",
     "UPLOAD_ELIGIBILITY",
     "UPLOAD_ELIGIBILITY_TEXT",
@@ -67,6 +71,12 @@ __all__ = [
 ]
 
 MAX_YEARS = 40  # PLAN T26: DDY requests cover at most 40 years
+# Same minimum as the TMY (T22) and the UI (T29): fewer usable years are refused (RequestError),
+# fewer than FEW_YEARS_LIMIT add the report warning FEW_YEARS_DDY. A DDY from an uploaded EPW
+# (run_ddy_upload) is one year by nature and is not subject to this rule.
+MIN_YEARS = TMY_MIN_YEARS
+FEW_YEARS_LIMIT = TMY_FEW_YEARS_LIMIT
+FEW_YEARS_DDY = "FEW_YEARS_DDY"
 
 #: Uploaded EPW values of unknown provenance: any value that is not ``MISSING`` (the stats
 #: also drop non-finite values). Flags are never rewritten.
@@ -135,7 +145,44 @@ def _years(request: Mapping[str, Any]) -> range:
         raise RequestError(f"period end_year {last} is before start_year {first}")
     if last - first + 1 > MAX_YEARS:
         raise RequestError(f"a DDY request covers at most {MAX_YEARS} years")
+    n = last - first + 1
+    if n < MIN_YEARS:  # same rule and wording as the UI and the API schema (T22, T29)
+        raise RequestError(
+            f"A DDY needs at least {MIN_YEARS} years of data; the range {first}-{last} has {n}. "
+            "Choose a longer range."
+        )
     return range(first, last + 1)
+
+
+def _usable_years(history: History, years: range) -> list[int]:
+    """Years the design statistics can use: as for the TMY (T22), the fewest over the 12 months.
+
+    A year counts for a calendar month unless the month is excluded (too large a share of
+    hours the mode's eligibility rule rejects). ``history`` already holds the exclusions.
+    """
+    out = {m: set(years) for m in range(1, 13)}
+    for e in history.stats.excluded_months:
+        out[e.month].discard(e.year)
+    return sorted(min(out.values(), key=len))
+
+
+def _few_years_warnings(usable: list[int]) -> list[rm.ReportWarning]:
+    if len(usable) >= FEW_YEARS_LIMIT:
+        return []
+    listed = ", ".join(str(y) for y in usable)
+    return [
+        rm.ReportWarning(
+            code=FEW_YEARS_DDY,
+            message=f"Only {len(usable)} usable year(s) ({listed}); fewer than {FEW_YEARS_LIMIT}.",
+        )
+    ]
+
+
+def _min_years_error(usable: list[int], years: range) -> RequestError:
+    return RequestError(
+        f"Only {len(usable)} usable year(s) in {years[0]}-{years[-1]}; a DDY needs at least "
+        f"{MIN_YEARS}. Years with too many non-observed hours or missing days are not usable."
+    )
 
 
 def _label(first: int, last: int) -> str:
@@ -272,6 +319,10 @@ def run_ddy(
     prog("design days", 0.88)
     eligibility = OBSERVED_ONLY if mode == "station" else REANALYSIS_ELIGIBILITY
     history = _design_exclusions(history, eligibility, options.max_fill_share)
+    usable = _usable_years(history, years)
+    if len(usable) < MIN_YEARS:
+        raise _min_years_error(usable, years)
+    few = _few_years_warnings(usable)
     stats = compute_design_stats(
         history.data,
         site.tz_offset_h,
@@ -308,6 +359,7 @@ def run_ddy(
         years=list(years),
         sources=sources,
         outputs=_report_outputs(paths),
+        warnings=few,
         extra_sections=_design_section(days, stats, (years[0], years[-1])),
         synthetic=settings.fake_sources,
     )
