@@ -18,6 +18,9 @@ from meteoman.sources.fake import FakeReanalysisAdapter, FakeSolarAdapter, FakeS
 from meteoman.sources.registry import SourceRegistry
 from meteoman.stations.restrictions import load_restrictions
 
+# These tests are about the T32 per-value rules (non-US stations may run in station mode).
+pytestmark = pytest.mark.usefixtures("t32_rules")
+
 OBS = ghcnh_mod.OBS_TIME
 CCBY, RES40 = "88", "220"
 CDS = "ERA5 needs Copernicus CDS credentials"

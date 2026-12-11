@@ -145,6 +145,12 @@ def _station_out(info: StationInfo, years: dict[int, float] | None = None) -> di
     }
 
 
+def _notice_providers():
+    """CC BY providers for the pre-run notice: none when no non-US GHCNh data is used."""
+    rules = load_restrictions()
+    return rules.cc_by_providers if rules.non_us_station_mode else ()
+
+
 def _job_files(job_dir: Path) -> list[Path]:
     if not job_dir.is_dir():
         return []
@@ -251,9 +257,17 @@ def create_app(
             fake_sources=fake,
             cds_configured=cds,
             sources=[
-                s.SourceOut(role="station", name="NOAA GHCNh", configured=True),
+                s.SourceOut(
+                    role="station",
+                    name="NOAA GHCNh (synthetic stand-in)" if fake else "NOAA GHCNh",
+                    configured=True,
+                ),
                 s.SourceOut(role="reanalysis", name="ERA5 (CDS)", configured=cds or fake),
-                s.SourceOut(role="solar", name="NASA POWER", configured=True),
+                s.SourceOut(
+                    role="solar",
+                    name="NASA POWER (synthetic stand-in)" if fake else "NASA POWER",
+                    configured=True,
+                ),
             ],
             defaults=s.DefaultsOut(
                 short_gap_hours=defaults.short_gap_hours,
@@ -271,8 +285,7 @@ def create_app(
                 upload_max_bytes=UPLOAD_MAX_BYTES,
             ),
             cc_by_providers=[
-                s.CcByProviderOut(code=p.code, name=p.name)
-                for p in load_restrictions().cc_by_providers
+                s.CcByProviderOut(code=p.code, name=p.name) for p in _notice_providers()
             ],
         )
 

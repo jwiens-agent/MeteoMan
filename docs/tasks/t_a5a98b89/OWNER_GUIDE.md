@@ -9,6 +9,7 @@ You decided on 2026-12-09 (DATA_LICENSING §8 row 1) to use option (b), and on 2
 - **No ERA5 key:** the usual "ERA5 needs Copernicus CDS credentials" error, with a licensing reason added after the standard message.
 - **Source 357** (CC-BY-NC) is not used anywhere. At a US station the value is dropped and handled as a gap (interpolated, filled from ERA5, or set to 0 for precipitation), and the run stays in station mode (warning `LICENCE_SOURCE_357_DROPPED`).
 - A variable with values but no `<var>_source_code` column counts as unknown, which is restricted.
+- (Cleanup 8: superseded for v1 by `non_us_station_mode = false`; the rules here apply again when it is set to `true`.)
 - US territories (RQ, GQ, VQ) stay non-US via `us_station_prefixes` in the TOML, until NCEI replies.
 - Only the delivered period is checked, in local standard time, once per hour and variable. A restricted value in the margin year or outside the requested days does not trigger a switch. The values are still removed from the history so they cannot reach the ground-temperature calculation.
 - Rules are in `src/meteoman/data/restrictions.toml`; edit it if NCEI relaxes a rule.

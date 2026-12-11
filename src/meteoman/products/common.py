@@ -641,6 +641,9 @@ def licensing_section(history: History, *, synthetic: bool = False) -> rm.Licens
     Present when the station was switched to reanalysis for licensing, when source 357 values
     were dropped, and for a non-US station that stayed in station mode (the CC BY providers are
     named). Counts are LST hours of the delivered period, once per hour and variable.
+
+    With ``synthetic=True`` (demo data, ``fake_sources``) it always returns ``None``: demo data
+    carry no provider licence.
     """
     if synthetic:  # demo data carry no provider licence (as synthetic_source_info)
         return None

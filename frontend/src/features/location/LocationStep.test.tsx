@@ -477,6 +477,32 @@ describe("LocationStep data licensing (T32)", () => {
     expect(within(list).getByText(/may switch to reanalysis/)).toBeInTheDocument();
   });
 
+  it("v1: a non-US station is shown as running on reanalysis, with no CC BY providers", async () => {
+    const adelaide: StationOut = { ...madrid, licence_hint: "reanalysis_only" };
+    const stations = {
+      searchStations: vi.fn(async () => [adelaide]),
+      nearbyStations: vi.fn(async () => [{ distance_km: 3, station: adelaide }]),
+    };
+    render(
+      <LocationStep
+        stations={stations}
+        loadConfig={async () => ({ ...config, cc_by_providers: [] })}
+        debounceMs={50}
+        onChange={vi.fn()}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText(/Search stations/), {
+      target: { value: "madrid" },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /MADRID/ }));
+    const notice = await screen.findByLabelText("Data licensing notice");
+    expect(notice).toHaveTextContent(/outside the US/);
+    expect(notice).toHaveTextContent(/reanalysis mode \(ERA5 and NASA POWER\)/);
+    expect(notice).not.toHaveTextContent(/CC BY providers/);
+    const list = await screen.findByRole("list", { name: "Nearby stations" });
+    expect(within(list).getByText(/runs on reanalysis/)).toBeInTheDocument();
+  });
+
   it("shows no notice for a US station", async () => {
     const stations = {
       searchStations: vi.fn(async () => [

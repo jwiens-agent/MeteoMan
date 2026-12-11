@@ -28,3 +28,23 @@ def pytest_configure(config):
         r"ignore:Please use `import python_multipart` instead\.:"
         r"PendingDeprecationWarning:importlib",
     )
+
+
+@pytest.fixture
+def t32_rules(tmp_path, monkeypatch):
+    """The T32 rules: ``restrictions.toml`` with ``non_us_station_mode = true`` (the one TOML edit
+    that undoes the v1 "no non-US GHCNh data" decision). For tests of the per-value source-code
+    rules and of non-US stations that run in station mode."""
+    import re
+
+    from meteoman.stations import restrictions
+
+    text = restrictions.DEFAULT_PATH.read_text(encoding="utf-8")
+    flipped, n = re.subn(
+        r"(?m)^non_us_station_mode\s*=\s*false\s*$", "non_us_station_mode = true", text
+    )
+    assert n == 1, "restrictions.toml must hold exactly one non_us_station_mode line"
+    path = tmp_path / "restrictions_t32.toml"
+    path.write_text(flipped, encoding="utf-8")
+    monkeypatch.setattr(restrictions, "DEFAULT_PATH", path)
+    return path

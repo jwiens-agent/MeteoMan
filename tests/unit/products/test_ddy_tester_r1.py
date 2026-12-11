@@ -43,7 +43,7 @@ def _run(tmp: Path, bias_k: float):
     request = {
         "product": "ddy",
         "location": dict(LOCATION),
-        "period": {"start_year": 2022, "end_year": 2023},
+        "period": {"start_year": 2021, "end_year": 2023},
     }
     return run_ddy(request, make_registry(bias_k=bias_k), settings, out_dir=tmp / "jobs")
 

@@ -32,6 +32,10 @@ type Point = { lat: number; lon: number };
 export const LICENCE_NOTICE =
   "Data licensing: this station is outside the US. If any observation in the period you request comes from a source that is not open-access or CC BY, the whole run is switched to reanalysis mode (ERA5 and NASA POWER) and the report says why. Otherwise the station values are used and the CC BY providers are named in the report.";
 
+/** v1 (owner, 2026-12-10): no non-US GHCNh data; a non-US station always runs on reanalysis. */
+export const REANALYSIS_ONLY_NOTICE =
+  "Data licensing: this station is outside the US. This version uses no observations from stations outside the US, so a run for this station is made in reanalysis mode (ERA5 and NASA POWER) at the station's coordinates, and the report says why.";
+
 function porText(s: StationOut): string {
   if (s.por_start == null && s.por_end == null) return "period unknown";
   return `${s.por_start ?? "?"}–${s.por_end ?? "?"}`;
@@ -257,6 +261,12 @@ export default function LocationStep({
         </p>
       )}
       {selection?.mode === "station" &&
+        selection.station.licence_hint === "reanalysis_only" && (
+          <p role="note" aria-label="Data licensing notice">
+            {REANALYSIS_ONLY_NOTICE}
+          </p>
+        )}
+      {selection?.mode === "station" &&
         selection.station.licence_hint === "may_use_reanalysis" && (
           <p role="note" aria-label="Data licensing notice">
             {LICENCE_NOTICE}
@@ -286,6 +296,9 @@ export default function LocationStep({
                 <CompletenessBar value={n.station.mean_completeness} />{" "}
                 {n.station.licence_hint === "may_use_reanalysis" && (
                   <em>(may switch to reanalysis: licensing)</em>
+                )}
+                {n.station.licence_hint === "reanalysis_only" && (
+                  <em>(runs on reanalysis: licensing)</em>
                 )}{" "}
                 <button type="button" onClick={() => pickStation(n.station)}>
                   Use this station

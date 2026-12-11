@@ -140,7 +140,9 @@ class LicensingSection(_Model):
     # True: a non-US station had values from restricted sources in the delivered period, so the
     # whole run was switched to reanalysis mode (ERA5 + POWER); no station value was used.
     switched_to_reanalysis: bool = False
-    restricted: list[LicenceCount] = Field(default_factory=list)  # hours that caused the switch
+    # Hours that caused the switch. Empty with switched_to_reanalysis: the v1 blocked-station
+    # path (T32 switches only when this is non-empty); the UI and render_markdown rely on it.
+    restricted: list[LicenceCount] = Field(default_factory=list)
     excluded_357: list[LicenceCount] = Field(default_factory=list)  # source 357 hours dropped
     cc_by_providers: list[CcByProviderInfo] = Field(default_factory=list)
 

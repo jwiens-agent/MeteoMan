@@ -22,6 +22,9 @@ from meteoman.sources.fake import FakeReanalysisAdapter, FakeSolarAdapter, FakeS
 from meteoman.sources.registry import SourceRegistry
 from meteoman.stations.restrictions import check_period, load_restrictions
 
+# These tests are about the T32 per-value rules (non-US stations may run in station mode).
+pytestmark = pytest.mark.usefixtures("t32_rules")
+
 CODE = ghcnh_mod.SOURCE_CODE_SUFFIX
 US, NON_US = "USW00094846", "ASN00023034"
 YEARS = range(2022, 2023)

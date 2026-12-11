@@ -44,7 +44,7 @@ def _request() -> dict:
     return {
         "product": "ddy",
         "location": dict(LOCATION),
-        "period": {"start_year": 2022, "end_year": 2023},
+        "period": {"start_year": 2021, "end_year": 2023},
     }
 
 

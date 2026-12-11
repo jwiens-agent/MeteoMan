@@ -15,6 +15,13 @@
 # The `restricted_*` lists only document why a code is not allowed; the decision uses the
 # allowed lists above. Source table: ghcnh-source-list.pdf (Table 6), acc. 2026-12-08.
 
+# v1 (owner decision 2026-12-10): no non-US GHCNh data at all. false = a non-US station never
+# runs in station mode; it always switches to reanalysis (ERA5 + POWER) with the licensing reason,
+# even when every code is open-access or CC BY, and no CC BY provider is named. US stations are
+# unchanged. true = the T32 behaviour below (per-value source-code rules). To restore T32,
+# edit only this line.
+non_us_station_mode = false
+
 [policy]
 # Section 8 row 1 = (b). false = option (a), allow every non-US value (notice text only).
 non_us_filter = true
