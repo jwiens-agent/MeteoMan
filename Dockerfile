@@ -21,7 +21,8 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     UV_PYTHON_DOWNLOADS=never \
     UV_LINK_MODE=copy \
-    UV_COMPILE_BYTECODE=0 \
+    UV_COMPILE_BYTECODE=1 \
+    UV_NO_CACHE=1 \
     PATH="/app/.venv/bin:$PATH" \
     METEOMAN_DATA_DIR=/data
 
@@ -38,6 +39,8 @@ USER meteoman
 
 # Dependencies first (cached until the lockfile changes), exactly as locked, no dev group.
 COPY --chown=meteoman:meteoman pyproject.toml uv.lock README.md ./
+RUN uv sync --locked --no-dev --no-install-project
+# Then the project itself (only these layers are rebuilt when src changes).
 COPY --chown=meteoman:meteoman src ./src
 RUN uv sync --locked --no-dev
 

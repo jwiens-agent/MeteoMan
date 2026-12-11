@@ -44,3 +44,15 @@ developer's run is recorded in the review summary. `git diff --stat main...HEAD`
 `Dockerfile`, `.dockerignore`, `README.md` (appended Run section) and `docs/tasks/t_836fb57d/*`.
 
 CI does not build the image (by design). Report sandbox results and exact-head CI separately.
+
+## Round 1 (architect CHANGES, PR #41 comment 7636045348)
+Read the files; no Docker in the sandbox.
+1. `Dockerfile` ENV has `UV_NO_CACHE=1` (so no `/app/.cache`).
+2. Dependency layer: `COPY pyproject.toml uv.lock README.md`, `uv sync --locked --no-dev --no-install-project`, then `COPY src`, `uv sync --locked --no-dev`.
+3. `UV_COMPILE_BYTECODE=1`.
+4. `.dockerignore` uses `**/` for `__pycache__`, `*.py[cod]`, `*.egg-info`, `.pytest_cache`, `.ruff_cache`, `pytest-of-*`, and has `**/.cdsapirc`.
+5. README Run section has the ODbL / public registry line; OWNER_GUIDE "Known limits" no longer says the image was never built without context.
+6. README says 127.0.0.1 does not stop DNS rebinding / cross-site requests from your own browser, and that `-e CDSAPI_KEY` is visible via `docker inspect` and the socket; OWNER_GUIDE check 5 says the history must show no key value.
+7. Docker evidence: if no "Owner Docker evidence:" comment from Maxwell exists, block with kind needs_input, reason "owner Docker check needed on head <sha>". Otherwise record the output verbatim in TEST_REPORT (Round 1, owner host run, head sha). PASS only if: `/app/.cache` absent, uid 10001, no `.env`/`external`, health and `/` both 200, key grep prints 0. The commands are in OWNER_GUIDE "Owner Docker check (Round 1)".
+Also confirm exact-head `ci` green and `headRefOid` equals HEAD; fill in the Exact-head CI section.
+Repo checks: `uv run ruff check . && uv run python scripts/check_licenses.py && uv run pytest -n auto --dist loadfile -q`.

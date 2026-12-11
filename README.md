@@ -136,6 +136,8 @@ docker run --rm -p 127.0.0.1:8000:8000 -v ~/meteoman-data:/data \
 
 # Real data: pass the ERA5 key from your shell. `-e CDSAPI_KEY` (no value) copies it from the
 # host environment, so it is not written in the command line, the image or `docker history`.
+# It is still visible through `docker inspect <container>` and to anyone with access to the
+# Docker socket.
 docker run --rm -p 127.0.0.1:8000:8000 -v ~/meteoman-data:/data -e CDSAPI_KEY meteoman
 ```
 
@@ -144,9 +146,12 @@ Then open <http://127.0.0.1:8000> (`/api/health` and `/docs` also work).
 - **Publish on the loopback only (`-p 127.0.0.1:8000:8000`).** Inside the container the server
   binds `0.0.0.0` (otherwise the published port could not reach it). The server then logs a warning
   and accepts any `Host` header and any `Origin`, so its protection against DNS rebinding and
-  cross-site requests is off. Binding the published port to `127.0.0.1` keeps the tool reachable only
-  from your own machine. `-p 8000:8000` would expose it to your whole network, with no login.
+  cross-site requests is off. Binding the published port to `127.0.0.1` keeps other machines out, but it
+  does not protect against DNS rebinding or cross-site requests from pages open in your own
+  browser, because the Host and Origin checks are off in the container. `-p 8000:8000` would expose it to your whole network, with no login.
   Put a reverse proxy with authentication in front of it before any wider use.
+- **Licence condition:** the image contains the timezonefinder ODbL database, so do not push it to
+  a public registry without a licence review (`docs/DATA_LICENSING.md`).
 - **`/data` is the volume** (`METEOMAN_DATA_DIR=/data`): `cache/` (raw source data), `jobs/`
   (job database and outputs) and `uploads/` (uploaded EPW files) are stored there. With a bind mount the folder
   must be writable by uid 10001 (Docker Desktop on a Mac handles this; on Linux use

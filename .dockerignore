@@ -1,6 +1,7 @@
 # Secrets and local data: never part of the build context or the image.
 **/.env
 **/.env.*
+**/.cdsapirc
 external
 /external
 
@@ -14,12 +15,12 @@ frontend/dist
 # VCS, caches, CI config and docs not needed at run time
 .git
 .github
-.pytest_cache
-.ruff_cache
-__pycache__
-*.py[cod]
-*.egg-info
-pytest-of-*
+**/.pytest_cache
+**/.ruff_cache
+**/__pycache__
+**/*.py[cod]
+**/*.egg-info
+**/pytest-of-*
 docs
 tests
 
