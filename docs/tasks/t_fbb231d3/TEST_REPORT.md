@@ -44,4 +44,4 @@ AC1 (case 6, plus developer's test), AC2 (cases 4, 4b), AC5 (case 7), AC7 (case 
 
 ## E. CI on the exact head
 
-See the final section appended below once CI finished.
+Run 48910937389 on head 932e5be (the commit that added my tests and this report): job `ci` passed (6m0s), the only check. The report edit that records this was pushed after; if that later commit has no `ci` run (docs-only), the code is identical to 932e5be.
