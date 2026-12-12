@@ -63,3 +63,33 @@ The failures are findings raised to the owner, not bugs to fix here; tolerances 
 
 `uv run ruff check . && uv run ruff format --check . && uv run python scripts/check_licenses.py && uv run pytest -n auto --dist loadfile -q`
 Expected: `2843 passed, 11 skipped` (the 16 external tests are deselected by default). CI must not use the network or the drive.
+
+## Round 1 (supersedes the cases and expected outcomes above where they differ)
+
+The owner decided "A2 B2" (2026-12-11): AC2 is judged by the same-year comparison, AC7 by the
+clear-day centroid; the old typical-year table and the peak-hour rule stay as reported diagnostics.
+Tolerances are unchanged. Cases 1-3 now give: stored-run test `34 passed, 1 skipped` (35 tests; the
+skip is the key-leak test when there is no `.env`); with `METEOMAN_EXTERNAL_DIR=/nonexistent`:
+`2 passed, 33 skipped`; default run: `35 deselected` for `tests/external`. Cases 4 and 5 below replace
+the old 4 and 5. The stored `results.json` and `docs/VALIDATION.md` were regenerated offline by `check` and `doc`.
+
+Setup: as above (`export METEOMAN_EXTERNAL_DIR=...`; `uv sync --locked`).
+
+R1. **`.env` is ignored.** `touch .env; git check-ignore -v .env; rm .env`. Expected: a line naming `.gitignore` and `.env`. (Item 1.)
+R2. **Same-year AC2, independent recompute (use your own code, not the script's CSVs).** For Chicago and Frankfurt, at least 3 months each:
+    read `comparison/<TMYx>.epw`; the source year of a month is the most frequent value of the `year` column in the rows of that month;
+    build the 2008-2022 hourly history with `meteoman` (or read `validation/2026-12-11/<station>/amy` only for the structure;
+    the history comes from `build_history` as in `history_frame()`); monthly mean DB, dew point and GHI sum / 1000 of that source year
+    minus the TMYx month. Expected (VALIDATION.md, delta = MeteoMan - TMYx): Chicago Apr DB +0.09, DP -0.36, GHI -5.2 %; Feb 2011 GHI -26.3 % (**outside 15 %**);
+    May DB +0.38; Frankfurt Jan DB -0.14, Mar DB -0.62, Jul DB -1.00 (source years 2016, 2020, 2014). Chicago Mar (2024) and Aug (2023) are "not comparable". (AC2.)
+R3. **Chicago result.** AC2 DB PASS, DP PASS, GHI **FAIL** (only Feb); 10 of 12 months compared. Frankfurt: all three PASS, 9 of 12. Singapore: all PASS, 9 of 12. 8 of 36 station-months not comparable. (AC2.)
+R4. **AC7 centroid, independent recompute.** For each station on the history's clear days (daily GHI >= 0.65 x daily `etr_horiz_wh_m2`, 24 rows per day): centroid of hourly GHI with hour h placed at h - 0.5, minus the same for `etr_horiz_wh_m2`, in minutes, averaged. Expected: Chicago -2.0 (1332 clear days), Frankfurt +1.6 (438), Singapore +3.5 (27); all PASS (limit +-10 min, at least 20 clear days). (AC7.)
+R5. **AC1 on all observed variables.** In `results.json`, `stations.chicago.ac1.equality.variables` has 11 variables (dry bulb, dew point, station pressure, wind speed, wind direction, total and opaque sky, visibility, ceiling, precipitation, snow depth), each with 0 mismatches. Spot-check 20 random observed Chicago hours per variable in `chicago/ac1_observed_hours.csv.gz` (`regularised` and `epw` equal within the stated tolerance; wind direction on the circle, ceiling 77777 for 22000 m or more). Say plainly in the report that `regularised` is the pipeline's own `regularise()` run a second time: it checks that QC, fill and the EPW writer keep the values, not the regulariser. The exclusion list is in VALIDATION.md Method. (AC1.)
+R6. **`check` keeps stored EnergyPlus results.** Back up `results.json`; run `uv run python scripts/validate_reference.py check --stations chicago --out "$METEOMAN_EXTERNAL_DIR/validation/2026-12-11"` WITHOUT `ENERGYPLUS_DIR`; `stations.chicago.eplus` still reads `pass` and the log says "EnergyPlus results kept". (Item 4.)
+R7. **Commit recorded.** New `run` stages write `meteoman_commit` and `git_dirty` into `DONE.json` (read the code in `_run_product`/the DONE marker, covered by no drive test). The stored run predates it; VALIDATION.md says "The commit that made the products was not recorded". `results.json` has `check_commit`. (Item 4.)
+R8. **Attribution (PLAN 9.2).** VALIDATION.md shows per station "Attribution in the EPW COMMENTS": Chicago ERA5, GHCNh, POWER present; Frankfurt and Singapore ERA5, POWER present. (Item 4.)
+R9. **Docs.** VALIDATION.md has no "independent regularisation" wording; the Findings are rewritten (8 items; the typical-year Chicago March -3.66 K and the peak-hour 84.7 % are described as diagnostics).
+
+Edge cases: a TMYx month whose source year is outside the history is `n/c`, never pass or fail; with fewer than 20 clear days AC7 is "NOT EVALUABLE"; `python scripts/validate_reference.py doc` twice gives an identical file.
+
+Full suite: `uv run ruff check . && uv run ruff format --check . && uv run python scripts/check_licenses.py && uv run pytest -n auto --dist loadfile -q`. Expected: `2852 passed, 11 skipped` (the 35 external tests are deselected). New unit tests: `tests/unit/test_validate_reference_criteria.py` (9 tests).

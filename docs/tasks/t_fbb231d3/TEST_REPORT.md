@@ -14,7 +14,7 @@ Stored run `validation/2026-12-11/` on the drive was readable from the sandbox. 
 | 4 | Recompute Chicago monthly DB, dew point, GHI vs TMYx (mean/max abs delta, March -3.66 K, annual GHI -5.0 %, March GHI -10.1 %) | PASS, matches VALIDATION.md (DB 0.84/3.66, dew 0.71/1.69) |
 | 4b | Frankfurt dew point (1.29 / 2.82), Frankfurt DB (1.12 / 2.66), Singapore dew point (0.37 / 0.70) | PASS, match |
 | 5 | AC7 Chicago: `validate_reference.py check --stations chicago` | PASS as a reproduction: 45 days tested, 39 at offset 0 = 86.7 % (documented AC7 FAIL, < 90 %) |
-| 6 | AC1: 20 random observed hours per variable, regularised vs EPW within 0.05 | PASS, max diff 0.0 (34 874 rows in file) |
+| 6 | AC1: 20 random observed hours per variable, regularised vs EPW within 0.05 | PASS, max diff 0.0 (34 874 rows in file). Note: the "regularised" column is the pipeline's own `regularise()` run a second time on the raw reports, so this shows that QC, fill and the EPW writer keep the values, not that the regulariser is right |
 | 7 | AC5 CSV: header + 12 months | PASS |
 | 8 | Hygiene: no tracked TMYx/comparison files added by the diff, no key pattern in VALIDATION.md, script or tests; no UUID-like key in any stored output | PASS |
 | 8b | Exact key value search in stored files and docs | NOT RUN: no `.env` in the sandbox (test skips). Pattern search used instead |

@@ -102,7 +102,11 @@ def test_ac1_recheck(run, results, vr, key):
         eq = st["ac1"]["equality"]
         assert eq["applicable"]
         assert all(v["mismatches"] == 0 for v in eq["variables"].values())
-        assert all(v["kept_observed_hours"] > 8000 for v in eq["variables"].values())
+        assert set(eq["variables"]) == set(vr._EPW_STEP)  # every observed EPW variable
+        assert all(v["kept_observed_hours"] > 0 for v in eq["variables"].values())
+        for core in ("dry_bulb_c", "dew_point_c", "wind_speed_ms", "station_pressure_pa"):
+            assert eq["variables"][core]["kept_observed_hours"] > 8000
+        assert st["ac1"]["attribution"] == {"ERA5": True, "GHCNh": True, "POWER": True}
     else:
         assert not st["ac1"]["equality"]["applicable"]
 
@@ -128,7 +132,7 @@ def test_ac2_recomputed_from_stored_files(run, results, vr, key):
         pytest.skip(f"{ref_path.name} is not on the drive")
     ref = _epw(ref_path, check_rows=False).data
     again = vr.ac2_compare(tmy, ref)
-    stored = st["ac2"]
+    stored = st["ac2_typical"]  # the typical-year diagnostic
     for name in ("db", "dp"):
         assert again[name]["delta"] == stored[name]["delta"]
         assert again[name]["pass"] == stored[name]["pass"]
@@ -137,16 +141,53 @@ def test_ac2_recomputed_from_stored_files(run, results, vr, key):
 
 
 @pytest.mark.parametrize("key", ["chicago", "frankfurt", "singapore"])
-def test_ac7_recomputed(run, results, vr, key):
+def test_ac2_same_year_reference_side_recomputed(run, results, vr, key):
+    """The TMYx side of the same-year AC2 (source year, monthly values) is recomputed from the
+    TMYx file; the comparable flag follows the history years; the flags follow the stored deltas
+    and the PLAN tolerances."""
+    a2 = results["stations"][key]["ac2"]
+    ref_path = _external() / "comparison" / f"{vr.STATIONS[key]['tmyx']}.epw"
+    if not ref_path.is_file():
+        pytest.skip(f"{ref_path.name} is not on the drive")
+    ref = _epw(ref_path, check_rows=False).data
+    lo, hi = a2["history_years"]
+    assert [lo, hi] == list(vr.TMY_YEARS)
+    for e in a2["months"]:
+        r = ref[ref["month"] == e["month"]]
+        assert e["source_year"] == int(r["year"].value_counts().index[0])
+        assert e["comparable"] == (lo <= e["source_year"] <= hi)
+        assert e["ref_db"] == pytest.approx(float(r["dry_bulb_c"].mean()), abs=1e-3)
+        assert e["ref_ghi_kwh"] == pytest.approx(float(r["ghi_wh_m2"].sum()) / 1000, abs=0.01)
+        if e["comparable"]:
+            assert e["db_ok"] == (abs(e["db_delta"]) <= vr.TOL["db_month"])
+            assert e["dp_ok"] == (abs(e["dp_delta"]) <= vr.TOL["dp_month"])
+    comp = [e for e in a2["months"] if e["comparable"]]
+    assert a2["n_comparable"] == len(comp)
+    assert a2["not_comparable_months"] == [e["month"] for e in a2["months"] if not e["comparable"]]
+    mean_db = sum(abs(e["db_delta"]) for e in comp) / len(comp)
+    assert a2["db"]["pass"] == (all(e["db_ok"] for e in comp) and mean_db <= vr.TOL["db_mean"])
+
+
+@pytest.mark.parametrize("key", ["chicago", "frankfurt", "singapore"])
+def test_ac7_peak_hour_diagnostic_recomputed(run, results, vr, key):
+    """The peak-hour rule (a reported diagnostic) recomputed on the stored AMY file."""
     st = results["stations"][key]
     epw = _epw(run / key / "amy" / st["files"]["amy"])
     loc = epw.header.location
     again = vr.ac7_check(epw.data, loc.longitude, loc.time_zone)
-    assert again["days_tested"] == st["ac7"]["days_tested"]
-    assert again["clear_days"] == st["ac7"]["clear_days"]
-    if again["days_tested"]:
-        assert again["share"] == st["ac7"]["share"]
-    assert again["days_tested"] == st["ac7"]["days_tested"]
+    stored = st["ac7_peak_hour"]
+    assert again["days_tested"] == stored["days_tested"]
+    assert again["clear_days"] == stored["clear_days"]
+    assert again["share"] == stored["share"]
+
+
+@pytest.mark.parametrize("key", ["chicago", "frankfurt", "singapore"])
+def test_ac7_centroid_stored_result_consistent(results, vr, key):
+    a7 = results["stations"][key]["ac7"]
+    assert a7["limit_min"] == vr.AC7_CENTROID_MIN == 10.0
+    assert a7["clear_level"] == vr.AC7_CLEAR == 0.65
+    assert a7["evaluable"] == (a7["clear_days"] >= vr.AC7_MIN_CLEAR_DAYS)
+    assert a7["pass"] == (abs(a7["centroid_offset_min"]) <= 10.0)
 
 
 def test_ac5_csv(run):

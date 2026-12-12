@@ -81,7 +81,7 @@ def test_chicago_ghi_annual_and_march():
 
 
 def test_chicago_march_dry_bulb_fails_ac2_as_documented():
-    """The documented AC2 failure is real: March is outside 1.5 K, mean outside 0.8 K."""
+    """Typical-year diagnostic (not the pass criterion): March outside 1.5 K, mean outside 0.8 K."""
     ext = _ext()
     mine = _epw(_first(ext / "validation" / RUN / "chicago" / "tmy", "*.epw"))
     ref = _epw(_tmyx(ext, "Chicago"), check_rows=False)
@@ -107,12 +107,12 @@ def test_ac1_random_observed_hours_equal():
 def test_ac7_chicago_stored_result():
     ext = _ext()
     res = json.loads((ext / "validation" / RUN / "results.json").read_text())
-    ac7 = res["stations"]["chicago"].get("ac7")
+    ac7 = res["stations"]["chicago"].get("ac7_peak_hour")
     if ac7 is None:
-        pytest.skip("results.json layout has no chicago.ac7")
+        pytest.skip("results.json layout has no chicago.ac7_peak_hour")
     assert ac7["days_tested"] == 45
     assert ac7["offsets"]["0"] == 39
-    assert 39 / 45 < 0.90  # documented AC7 failure
+    assert 39 / 45 < 0.90  # the peak-hour rule is a reported diagnostic; below 90 % at Chicago
 
 
 def test_ac5_csv_has_twelve_months():
