@@ -19,7 +19,7 @@ comparable months for AC2, otherwise it is "not evaluable" (today: 10, 9 and 9).
 station-months are "not comparable" (TMYx took them from 2023-2025). AC7 is judged by the clear-day
 centroid and passes at all three stations (-2.0, +1.6 and +3.5 min; limit 10). The typical-year table
 and the peak-hour rule stay in VALIDATION.md as reported diagnostics. VALIDATION.md now has the daily
-diagnosis of the February gap (clear days agree within 5 %; TMYx reports implausibly high clearness on
+diagnosis of the February gap (clear days agree to about 5 %, from -5.2 % to +4.3 % on Feb 4, 10, 18 and 19; TMYx reports implausibly high clearness on
 overcast snow days).
 
 Other round 2 changes: February 29 is dropped before the same-year comparison; boundary tests pin every
@@ -32,23 +32,36 @@ longer need an exported key.
 ```
 cd MeteoMan && uv sync --locked
 export METEOMAN_EXTERNAL_DIR="/Volumes/Samsung USB/hermes/data/MeteoMan"
-uv run python scripts/validate_reference.py run   --out "$METEOMAN_EXTERNAL_DIR/validation/<date>"   # needs CDSAPI_KEY; resumable; slow (ERA5 queue)
-uv run python scripts/validate_reference.py check --out "$METEOMAN_EXTERNAL_DIR/validation/<date>"   # offline; set ENERGYPLUS_DIR to include EnergyPlus
-uv run python scripts/validate_reference.py doc   --out "$METEOMAN_EXTERNAL_DIR/validation/<date>"   # rewrites the generated part of docs/VALIDATION.md
-uv run pytest -m external tests/external                                                              # re-checks the stored run (52 passed, 1 skipped)
+
+# run: downloads ERA5; needs your real CDSAPI_KEY exported (or in .env). Resumable; slow (ERA5 queue).
+uv run python scripts/validate_reference.py run   --out "$METEOMAN_EXTERNAL_DIR/validation/<date>"
+
+# check: reads cached data only (no download), but the ERA5 adapter still demands a key to be set.
+# Either export your real key, or a placeholder is enough because nothing is sent:
+#   export CDSAPI_KEY=cache-only-placeholder
+# Without any key it stops with "BLOCKED (capability)". Set ENERGYPLUS_DIR to include EnergyPlus.
+uv run python scripts/validate_reference.py check --out "$METEOMAN_EXTERNAL_DIR/validation/<date>"
+
+# doc: no key needed; rewrites the generated part of docs/VALIDATION.md from results.json.
+uv run python scripts/validate_reference.py doc   --out "$METEOMAN_EXTERNAL_DIR/validation/<date>"
+
+# external tests: no key needed (the test module sets a placeholder itself); re-check the stored run.
+uv run pytest -m external tests/external
 ```
 
 ## Manual checks
 
 1. Open `docs/VALIDATION.md`: the summary table should show the pass/fail grid above; Chicago GHI reads
    "PASS with 1 waived month" and the Chicago February GHI cell shows "-26.3 (waived)" in bold, with a
-   "Waived month ... FAIL (waived by owner)" paragraph below the table.
-2. Run `uv run pytest -m external tests/external -q`: 53 external tests in total. With the drive and
-   without `CDSAPI_KEY` exported, expect `51 passed, 2 skipped` (the skips are the two key-leak tests
-   that need a key or a `.env`); with the key exported, `52 passed, 1 skipped`. Unplug the drive (or set
-   `METEOMAN_EXTERNAL_DIR=/nonexistent`): expect `3 passed, 50 skipped`.
-3. Run `uv run pytest -q`: the external tests are not run in the normal suite (expect `2875 passed, 11 skipped`;
-   see TEST_HANDOFF.md, Round 2. Run `git check-ignore -v .env`: it names `.gitignore`.
+   "Waived month ... FAIL (waived by owner)" paragraph below the table. The AC2 sentence for Chicago
+   reads "GHI: months FAIL (1 month outside tolerance: Feb, waived by owner, see below)". In
+   `results.json`, Chicago `ghi.pass_months` is false (raw) and `ghi.pass_months_after_waivers` is true.
+2. Run `uv run pytest -m external tests/external -q`. With the drive plugged in, every test passes except a
+   few that skip for a missing prerequisite (the key-leak tests need a key or a `.env`). Unplug the drive
+   (or set `METEOMAN_EXTERNAL_DIR=/nonexistent`): nearly all of them skip. A different error (for example
+   an invalid cache key) fails a test instead of skipping.
+3. Run `uv run pytest -q`: the normal suite passes (the external tests are not run in it).
+   Run `git check-ignore -v .env`: it names `.gitignore`.
 4. **AC5 (your step).** Open
    `/Volumes/Samsung USB/hermes/data/MeteoMan/validation/2026-12-11/chicago/chicago_monthly_cooling_db_0.4pct.csv`.
    It has the MeteoMan 0.4 % cooling dry-bulb value for each month (degrees C and F, plus the

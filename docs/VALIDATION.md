@@ -85,7 +85,7 @@ tolerances themselves are the PLAN values, unchanged.
 ## Results
 
 <!-- BEGIN GENERATED (scripts/validate_reference.py doc) -->
-Run folder `validation/2026-12-11/` on the external drive. AMY year 2022; TMY and DDY from 2008-2022; independent TMY: TMYx 2011-2025. The commit that made the products was not recorded: this run predates the field in `DONE.json`. Their `DONE.json` files give the finish times 2026-12-11T23:49:18+00:00 to 2026-12-12T00:26:22+00:00 UTC. The checks below ran at commit `1dc099b`.
+Run folder `validation/2026-12-11/` on the external drive. AMY year 2022; TMY and DDY from 2008-2022; independent TMY: TMYx 2011-2025. The commit that made the products was not recorded: this run predates the field in `DONE.json`. Their `DONE.json` files give the finish times 2026-12-11T23:49:18+00:00 to 2026-12-12T00:26:22+00:00 UTC. The checks below ran at commit `f1bd494` (working tree not clean).
 
 ### Summary
 
@@ -130,11 +130,11 @@ Equality with the regularised observations at observed hours (EPW value vs a sec
 | GHI MeteoMan (kWh/m2) | 52 | 62 | n/c | 136 | 172 | 196 | 197 | n/c | 132 | 93 | 64 | 48 | 1153 |
 | GHI TMYx (kWh/m2) | 59 | 84 | 129 | 143 | 174 | 203 | 208 | 177 | 136 | 90 | 67 | 50 | 1215 |
 
-DB: months PASS (limit 1.5 K), mean over the comparable months PASS (limit 0.8 K). Dew point: months PASS (limit 2.0 K), mean PASS (limit 1.0 K). GHI: months PASS (15 % or 3 kWh/m2; waived months count as passed here and are listed below), annual over the comparable months PASS (limit 8 %). Bold = outside tolerance; n/c = not comparable.
+DB: months PASS (limit 1.5 K), mean over the comparable months PASS (limit 0.8 K). Dew point: months PASS (limit 2.0 K), mean PASS (limit 1.0 K). GHI: months **FAIL** (1 month outside tolerance: Feb, waived by owner, see below) (15 % or 3 kWh/m2), annual over the comparable months PASS (limit 8 %). Bold = outside tolerance; n/c = not comparable.
 
 Months outside tolerance: GHI: Feb.
 
-**Waived month:** February 2011 GHI -26.3 % (limit 15 %): **FAIL (waived by owner)**, owner 2026-12-12. It is a failed month, not a pass; the tolerance is unchanged. TMYx reports clear-sky-like irradiance on overcast days over snow (kt 0.57-0.68 under 10/10 sky cover on 23-25 Feb 2011); on clear days both files agree within 5 %. See Findings.
+**Waived month:** February 2011 GHI -26.3 % (limit 15 %): **FAIL (waived by owner)**, owner 2026-12-12. It is a failed month, not a pass; the tolerance is unchanged. TMYx reports clear-sky-like irradiance on overcast days over snow (kt 0.57-0.68 under 10/10 sky cover on 23-25 Feb 2011); on clear days both files agree to about 5 % (−5.2 % to +4.3 % on Feb 4, 10, 18 and 19). See Findings.
 
 AC2 diagnostic, typical-year table (MeteoMan TMY, 2008-2022 selection, against the TMYx typical year; different selection method and window, so it is reported, not a pass criterion; it would be **FAIL** against the tolerances):
 
@@ -178,7 +178,7 @@ Equality with observations: not applicable (reanalysis mode: no station observat
 | GHI MeteoMan (kWh/m2) | 25 | n/c | 99 | 130 | 154 | 171 | 163 | 143 | 100 | n/c | n/c | 21 | 1005 |
 | GHI TMYx (kWh/m2) | 25 | 49 | 93 | 140 | 166 | 171 | 166 | 153 | 103 | 57 | 28 | 20 | 1038 |
 
-DB: months PASS (limit 1.5 K), mean over the comparable months PASS (limit 0.8 K). Dew point: months PASS (limit 2.0 K), mean PASS (limit 1.0 K). GHI: months PASS (15 % or 3 kWh/m2; waived months count as passed here and are listed below), annual over the comparable months PASS (limit 8 %). Bold = outside tolerance; n/c = not comparable.
+DB: months PASS (limit 1.5 K), mean over the comparable months PASS (limit 0.8 K). Dew point: months PASS (limit 2.0 K), mean PASS (limit 1.0 K). GHI: months PASS (15 % or 3 kWh/m2), annual over the comparable months PASS (limit 8 %). Bold = outside tolerance; n/c = not comparable.
 
 AC2 diagnostic, typical-year table (MeteoMan TMY, 2008-2022 selection, against the TMYx typical year; different selection method and window, so it is reported, not a pass criterion; it would be **FAIL** against the tolerances):
 
@@ -228,7 +228,7 @@ Equality with observations: not applicable (reanalysis mode: no station observat
 | GHI MeteoMan (kWh/m2) | 156 | n/c | 165 | n/c | 144 | n/c | 143 | 140 | 145 | 150 | 129 | 126 | 1297 |
 | GHI TMYx (kWh/m2) | 154 | 150 | 173 | 154 | 146 | 134 | 151 | 151 | 146 | 153 | 130 | 126 | 1331 |
 
-DB: months PASS (limit 1.5 K), mean over the comparable months PASS (limit 0.8 K). Dew point: months PASS (limit 2.0 K), mean PASS (limit 1.0 K). GHI: months PASS (15 % or 3 kWh/m2; waived months count as passed here and are listed below), annual over the comparable months PASS (limit 8 %). Bold = outside tolerance; n/c = not comparable.
+DB: months PASS (limit 1.5 K), mean over the comparable months PASS (limit 0.8 K). Dew point: months PASS (limit 2.0 K), mean PASS (limit 1.0 K). GHI: months PASS (15 % or 3 kWh/m2), annual over the comparable months PASS (limit 8 %). Bold = outside tolerance; n/c = not comparable.
 
 AC2 diagnostic, typical-year table (MeteoMan TMY, 2008-2022 selection, against the TMYx typical year; different selection method and window, so it is reported, not a pass criterion; it would be PASS against the tolerances):
 
@@ -270,8 +270,8 @@ the one waived month in item 1. Failed or open:
    script.** This is the only month outside a tolerance in the same-year comparison. In that
    month DB and dew point equal TMYx to 0.0 K and 0.02 K, so both files see the same weather but
    not the same irradiance. Daily diagnosis (architect, daily sums from the 2008-2022 history
-   against the TMYx file's own sky and snow columns): on clear days the two files agree within
-   5 % (Feb 4 -1.5 %, Feb 10 -5.2 %, Feb 18 +4.3 %, Feb 19 -1.3 %), with DB equal to 0.1 K on every
+   against the TMYx file's own sky and snow columns): on clear days the two files agree to about
+   5 % (−5.2 % to +4.3 % on Feb 4, 10, 18 and 19: Feb 4 -1.5 %, Feb 10 -5.2 %, Feb 18 +4.3 %, Feb 19 -1.3 %), with DB equal to 0.1 K on every
    day. The whole gap comes from overcast days with snow on the ground (the month after the
    1-2 Feb 2011 blizzard; TMYx snow depth 14-53 cm until Feb 17): on Feb 23-25 the TMYx file itself
    reports 10/10 total sky cover with a daily clearness index kt of 0.57-0.68, which is implausibly

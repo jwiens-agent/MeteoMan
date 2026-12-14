@@ -65,14 +65,56 @@ def _cache_only_key():
     mp.undo()
 
 
+def _is_missing_prerequisite(exc: BaseException) -> bool:
+    """True only when the cached data cannot be read for lack of a prerequisite: no CDS key, no
+    data directory (drive unplugged), or a source that is unavailable because a cache miss would
+    need a download. Every other ``MeteoManError`` (for example ``InvalidCacheKey``) is a real
+    failure and must fail the test."""
+    from meteoman.core.errors import DataDirMissing, SourceUnavailable
+    from meteoman.sources.era5 import CredentialsMissing
+
+    return isinstance(exc, (CredentialsMissing, DataDirMissing, SourceUnavailable))
+
+
 def _build_history(*args, **kwargs):
     from meteoman.core.errors import MeteoManError
     from meteoman.pipeline.history import build_history
 
     try:
         return build_history(*args, **kwargs)
-    except MeteoManError as exc:  # cache incomplete: would need a download with a real key
-        pytest.skip(f"cached source data incomplete for this check ({type(exc).__name__})")
+    except MeteoManError as exc:
+        if _is_missing_prerequisite(exc):  # cache incomplete: would need a download
+            pytest.skip(f"cached source data incomplete for this check ({type(exc).__name__})")
+        raise
+
+
+def test_only_missing_prerequisites_skip_the_history_build(monkeypatch):
+    """Any other MeteoManError (InvalidCacheKey style) fails; prerequisites skip."""
+    from meteoman.core.errors import (
+        CacheError,
+        DataDirMissing,
+        InvalidCacheKey,
+        MeteoManError,
+        SourceUnavailable,
+    )
+    from meteoman.pipeline import history
+    from meteoman.sources.era5 import CredentialsMissing
+
+    def boom(exc):
+        def _raise(*a, **k):
+            raise exc
+
+        return _raise
+
+    for exc in (InvalidCacheKey("bad"), CacheError("x"), MeteoManError("y")):
+        monkeypatch.setattr(history, "build_history", boom(exc))
+        with pytest.raises(MeteoManError) as info:
+            _build_history()
+        assert info.value is exc
+    for exc in (CredentialsMissing("k"), DataDirMissing("/nope"), SourceUnavailable("net")):
+        monkeypatch.setattr(history, "build_history", boom(exc))
+        with pytest.raises(pytest.skip.Exception):
+            _build_history()
 
 
 _HIST: dict = {}

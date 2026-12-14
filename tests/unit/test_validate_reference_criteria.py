@@ -335,3 +335,59 @@ def test_check_without_a_key_is_blocked_not_a_traceback(vr, monkeypatch, tmp_pat
         vr.stage_check(tmp_path / "run", ["chicago"])
     assert exc.value.kind == "capability" and "CDSAPI_KEY" in str(exc.value)
     assert "no download" in str(exc.value)
+
+
+# --- round 3: raw versus waiver-adjusted result, rendering, centroid gate ----------------------
+
+
+def _chicago_style(vr, station="chicago"):
+    hist = pd.concat([_frame([2010], 10.0, 5.0, 1000.0), _frame([2011], 10.0, 5.0, 1000.0)])
+    ref = _frame([2010], 10.0, 5.0, 1000.0)
+    ref.loc[ref["month"] == 2, "year"] = 2011
+    ref.loc[ref["month"] == 2, "ghi_wh_m2"] = 1000.0 / 0.737  # MeteoMan -26.3 %
+    return vr.ac2_same_year(hist, ref, station)
+
+
+def test_raw_and_waiver_adjusted_ghi_months_are_separate_fields(vr):
+    a2 = _chicago_style(vr)
+    ghi = a2["ghi"]
+    assert ghi["pass_months"] is False  # raw: February is outside 15 %
+    assert ghi["pass_months_after_waivers"] is True
+    assert ghi["pass"] is True  # driven by the adjusted field
+    assert a2["failed_months"]["ghi"] == [2]
+    assert a2["verdict"] == "PASS with 1 waived month"
+
+
+def test_without_the_waiver_entry_the_same_month_fails_the_station(vr, monkeypatch):
+    a2 = _chicago_style(vr, station=None)
+    assert a2["verdict"] == "FAIL" and a2["pass"] is False
+    assert a2["ghi"]["pass_months"] is False and a2["ghi"]["pass_months_after_waivers"] is False
+    monkeypatch.setattr(vr, "AC2_WAIVERS", ())
+    a2 = _chicago_style(vr)
+    assert a2["verdict"] == "FAIL" and a2["ghi"]["pass"] is False
+
+
+def test_unwaived_stations_keep_both_fields_equal(vr):
+    ghi = _same(vr)["ghi"]
+    assert ghi["pass_months"] is True and ghi["pass_months_after_waivers"] is True
+
+
+def test_render_never_says_months_pass_for_a_waived_month(vr):
+    text = vr._ghi_months_text(_chicago_style(vr))
+    assert "months PASS" not in text
+    assert text.startswith("months **FAIL**") and "Feb" in text and "waived by owner" in text
+    assert vr._ghi_months_text(_same(vr)) == "months PASS"
+
+
+def test_waiver_reason_says_about_5_percent_with_the_real_range(vr):
+    reason = vr.AC2_WAIVERS[0]["reason"]
+    assert "within 5 %" not in reason
+    assert "about 5 % (\u22125.2 % to +4.3 % on Feb 4, 10, 18 and 19)" in reason
+
+
+@pytest.mark.parametrize(
+    ("offset", "ok"),
+    [(10.0, True), (-10.0, True), (10.01, False), (-10.01, False), (0.0, True)],
+)
+def test_centroid_ok_boundary_is_inclusive_at_ten_minutes(vr, offset, ok):
+    assert vr._centroid_ok(offset) is ok

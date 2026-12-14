@@ -112,7 +112,7 @@ AC2_WAIVERS: tuple[dict[str, Any], ...] = (
         "variable": "ghi",
         "reason": (
             "TMYx reports clear-sky-like irradiance on overcast days over snow (kt 0.57-0.68 under "
-            "10/10 sky cover on 23-25 Feb 2011); on clear days both files agree within 5 %. See "
+            "10/10 sky cover on 23-25 Feb 2011); on clear days both files agree to about 5 % (−5.2 % to +4.3 % on Feb 4, 10, 18 and 19). See "
             "Findings."
         ),
         "owner": "owner 2026-12-12",
@@ -602,10 +602,13 @@ def ac2_same_year(
         "annual_mine_kwh": round(mine, 1),
         "annual_ref_kwh": round(refk, 1),
         "annual_rel": round(ann, 4),
-        "pass_months": bool(all(e["ghi_ok"] or e["ghi_waived"] for e in comp)),
+        # raw result: a waived month is still a failed month here
+        "pass_months": bool(all(e["ghi_ok"] for e in comp)),
+        # owner-waived months (AC2_WAIVERS) do not count against the station
+        "pass_months_after_waivers": bool(all(e["ghi_ok"] or e["ghi_waived"] for e in comp)),
         "pass_annual": bool(abs(ann) <= TOL["ghi_annual_rel"]),
     }
-    res["ghi"]["pass"] = res["ghi"]["pass_months"] and res["ghi"]["pass_annual"]
+    res["ghi"]["pass"] = res["ghi"]["pass_months_after_waivers"] and res["ghi"]["pass_annual"]
     res["failed_months"] = {
         "db": [e["month"] for e in comp if not e["db_ok"]],
         "dp": [e["month"] for e in comp if not e["dp_ok"]],
@@ -634,6 +637,12 @@ def ac2_same_year(
         else "FAIL"
     )
     return res
+
+
+def _centroid_ok(offset_min: float) -> bool:
+    """AC7 gate (owner decision B2): the mean clear-day centroid offset is within +-10 min,
+    limits included."""
+    return bool(abs(offset_min) <= AC7_CENTROID_MIN)
 
 
 def ac7_centroid(hist: pd.DataFrame) -> dict[str, Any]:
@@ -674,9 +683,7 @@ def ac7_centroid(hist: pd.DataFrame) -> dict[str, Any]:
         )
     else:
         res.update({"centroid_offset_min": None})
-    res["pass"] = (
-        bool(abs(res["centroid_offset_min"]) <= AC7_CENTROID_MIN) if res["evaluable"] else None
-    )
+    res["pass"] = _centroid_ok(res["centroid_offset_min"]) if res["evaluable"] else None
     return res
 
 
@@ -1059,6 +1066,20 @@ def _pf(ok: bool | None) -> str:
     return "PASS" if ok else "**FAIL**"
 
 
+def _ghi_months_text(a2: Mapping[str, Any]) -> str:
+    """Rendered AC2 GHI monthly result: the raw result, plus the waived months if there are any."""
+    raw = _pf(a2["ghi"]["pass_months"])
+    w = a2.get("waived", [])
+    if not w:
+        return f"months {raw}"
+    names = ", ".join(calendar.month_abbr[x["month"]] for x in w)
+    n = len(w)
+    return (
+        f"months {raw} ({n} month{'s' if n != 1 else ''} outside tolerance: {names}, "
+        "waived by owner, see below)"
+    )
+
+
 def _ac2_verdict(a2: Mapping[str, Any], part: str | None = None) -> str:
     """Verdict text of the same-year AC2 (whole station, or one of db / dp / ghi). A waived month
     never turns into a plain PASS: the station reads "PASS with N waived month(s)"."""
@@ -1284,9 +1305,8 @@ def render_generated(results: Mapping[str, Any]) -> str:
                 f"DB: months {_pf(a2['db']['pass_months'])} (limit {TOL['db_month']} K), mean over the "
                 f"comparable months {_pf(a2['db']['pass_mean'])} (limit {TOL['db_mean']} K). Dew point: "
                 f"months {_pf(a2['dp']['pass_months'])} (limit {TOL['dp_month']} K), mean "
-                f"{_pf(a2['dp']['pass_mean'])} (limit {TOL['dp_mean']} K). GHI: months "
-                f"{_pf(a2['ghi']['pass_months'])} (15 % or 3 kWh/m2; waived months count as passed "
-                "here and are listed below), annual over the comparable months "
+                f"{_pf(a2['dp']['pass_mean'])} (limit {TOL['dp_mean']} K). GHI: "
+                f"{_ghi_months_text(a2)} (15 % or 3 kWh/m2), annual over the comparable months "
                 f"{_pf(a2['ghi']['pass_annual'])} (limit 8 %). Bold = outside tolerance; n/c = not comparable."
             )
             fm = a2["failed_months"]

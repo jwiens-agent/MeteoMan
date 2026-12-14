@@ -123,7 +123,9 @@ so Python reused a stale `.pyc` and two tests failed in the next run; deleting
 `scripts/__pycache__/validate_reference*.pyc` fixed it. Not a code defect.
 
 Full suite and checks: ruff check, ruff format --check and licences clean. Full suite result and the
-exact-head CI run are recorded in the final lines below.
+exact-head CI run: round 2 head f1bd494 passed `ci` run 49350333193
+(https://github.com/jwiens-agent/MeteoMan/actions/runs/49350333193); the final round-3 head's run link is in
+the Round 3 section at the end of this report.
 
 Handoff notes: Round 2 setup is accurate; the counts (51/2, 3/50, 32) match what I measured. Criteria
 covered: C1 waiver (R2-1..3), Q-D (R2-4), m2 Feb 29 (R2-5), m3 boundaries (R2-6), m1 `check` without key,
@@ -131,4 +133,5 @@ M1 external tests without key. Uncovered: none.
 
 Full suite (local, `-n 4 --dist loadfile`, sandbox): first run 2889 passed, 11 skipped, 2 failed; both
 failures were the stale `.pyc` described above (no code defect). A re-run hit the known sandbox xdist
-INTERNALERROR/hang and was killed, so the clean full-suite evidence is the CI run on the final head (below).
+INTERNALERROR/hang and was killed, so the clean full-suite evidence is the CI run on the final head (see the
+exact-head run above, and the Round 3 section for the round-3 head).

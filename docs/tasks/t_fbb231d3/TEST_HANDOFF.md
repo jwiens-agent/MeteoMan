@@ -131,3 +131,44 @@ Cases:
 
 Full suite: `uv run ruff check . && uv run ruff format --check . && uv run python scripts/check_licenses.py && uv run pytest -n auto --dist loadfile -q`. Expected: `2875 passed, 11 skipped` (measured here with `-n 4`; the 53 external tests are deselected).
 CI time: the new unit tests take well under 1 s; no CI time added (external tests are deselected).
+
+## Round 3 (fix round: raw versus waiver-adjusted result, centroid gate, narrow skip)
+
+Setup, exactly as typed (from the worktree root; the drive must be plugged in for the stored-run checks):
+
+```
+uv sync --locked
+export METEOMAN_EXTERNAL_DIR="/Volumes/Samsung USB/hermes/data/MeteoMan"
+unset CDSAPI_KEY
+```
+
+- R3-1. **Raw versus adjusted (items 1, 2).** `uv run pytest -q tests/unit/test_validate_reference_criteria.py -k "raw_and_waiver or without_the_waiver or unwaived or render_never"`:
+  all pass. They check: Chicago-style data gives `ghi.pass_months is False`, `failed_months.ghi == [2]`,
+  `ghi.pass_months_after_waivers is True`, `ghi.pass True`, verdict `PASS with 1 waived month`; the same month
+  without the waiver entry (other station, or `AC2_WAIVERS` emptied) gives verdict `FAIL`; the rendered GHI
+  sentence has no `months PASS` when a month was waived.
+- R3-2. **Stored run.** In `$METEOMAN_EXTERNAL_DIR/validation/2026-12-11/results.json` each station's
+  `ac2_same_year.ghi` (key `ac2` under `stations.<name>`) has both fields. Chicago: `pass_months` false,
+  `pass_months_after_waivers` true, `pass` true. Frankfurt and Singapore: both true.
+  `grep -n "months PASS" docs/VALIDATION.md` must not list the Chicago GHI sentence (Chicago reads
+  `GHI: months **FAIL** (1 month outside tolerance: Feb, waived by owner, see below)`); `grep -c "PASS with 1 waived month" docs/VALIDATION.md` is at least 1.
+- R3-3. **Wording (item 3).** `grep -rn "within 5 %" scripts docs` finds nothing; the waiver reason and
+  VALIDATION.md say `about 5 % (-5.2 % to +4.3 % on Feb 4, 10, 18 and 19)` (with the real minus sign in the
+  script reason). Test: `-k about_5_percent`.
+- R3-4. **Centroid gate (item 4).** `-k centroid_ok`: `_centroid_ok` is True at 10.0, -10.0, 0.0 and False at
+  10.01, -10.01. The older synthetic-day centroid tests still pass.
+- R3-5. **Narrow skip (item 5).** `uv run pytest -q -m external tests/external/test_validation_round1_tester.py -k only_missing`:
+  passes. An `InvalidCacheKey`, `CacheError` or plain `MeteoManError` from `build_history` is re-raised (test
+  fails); `CredentialsMissing`, `DataDirMissing` and `SourceUnavailable` skip.
+- R3-6. **External tests with the key unset** (`unset CDSAPI_KEY`): `uv run pytest -m external tests/external -q -rs`.
+  Expect no failures; skips only for missing prerequisites. Note: the round1 tester file builds the
+  2008-2022 history and needs several GB of memory; in the developer's sandbox the process was killed
+  (exit 137, out of memory) in those tests, so run them on a machine with enough RAM.
+- R3-7. **Docs (item 6).** Read OWNER_GUIDE.md "Run it on the Mac": each command says whether it needs
+  `CDSAPI_KEY`; no pinned suite counts remain. TEST_REPORT.md Round 3 must hold the exact-head `ci` run link.
+- R3-8. **Stored run regenerated, not hand-edited.** `check` (key placeholder, cache only) then `doc` rewrite
+  `results.json` and `VALIDATION.md`; the second `doc` run leaves `git diff` empty.
+
+Full suite and checks: `uv run ruff check . && uv run ruff format --check . && uv run python scripts/check_licenses.py && uv run pytest -n auto --dist loadfile -q`.
+Expect all tests to pass (no pinned count); in the sandbox `-n auto` can crash with the known xdist INTERNALERROR,
+`-n 3` ran clean (developer: 2901 passed, 11 skipped).

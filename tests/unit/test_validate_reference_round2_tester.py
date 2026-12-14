@@ -61,7 +61,7 @@ def test_waiver_rendered_as_fail_waived_not_pass(vr):
     md = vr.render_generated(json.loads(STORED.read_text()))
     assert "FAIL (waived by owner)" in md
     assert "PASS with 1 waived month" in md
-    line = next(x for x in md.splitlines() if "waived by owner" in x)
+    line = next(x for x in md.splitlines() if x.startswith("**Waived month:**"))
     assert "FAIL (waived by owner)" in line and "**PASS" not in line
 
 
