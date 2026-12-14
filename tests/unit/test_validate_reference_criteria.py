@@ -283,8 +283,6 @@ def test_annual_ghi_limit(vr, rel, ok):
     assert res["ghi"]["pass_months"] is True  # 8 % is inside the 15 % month limit
     assert res["ghi"]["pass_annual"] is ok
     assert res["ghi"]["annual_rel"] == pytest.approx(rel, abs=1e-3)
-        rel, abs=1e-3
-    )
 
 
 def test_ghi_month_limits_relative_and_absolute_basis(vr):
