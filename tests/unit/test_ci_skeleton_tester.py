@@ -51,7 +51,7 @@ def test_single_job_ci_ubuntu_timeout_no_matrix():
     jobs = CI.split("\njobs:\n", 1)[1]
     assert re.findall(r"^  ([A-Za-z0-9_-]+):", jobs, re.M) == ["ci"]
     assert "runs-on: ubuntu-latest" in jobs
-    assert "timeout-minutes: 10" in jobs
+    assert "timeout-minutes: 15" in jobs
     assert "matrix" not in CI
 
 

@@ -8,3 +8,5 @@
 **Read in order:** `.github/workflows/ci.yml` (one line), `docs/PLAN.md` (4 lines).
 
 **Limits:** no code changed; full pytest not run locally (optional per card).
+
+Two existing tests pinned `timeout-minutes: 10`; the first CI run failed on them, so they now expect 15.
