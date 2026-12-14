@@ -135,3 +135,28 @@ Full suite (local, `-n 4 --dist loadfile`, sandbox): first run 2889 passed, 11 s
 failures were the stale `.pyc` described above (no code defect). A re-run hit the known sandbox xdist
 INTERNALERROR/hang and was killed, so the clean full-suite evidence is the CI run on the final head (see the
 exact-head run above, and the Round 3 section for the round-3 head).
+
+## Round 3 (tester, developer head 5747a4b)
+
+New file `tests/unit/test_validate_reference_round3_tester.py` (13 tests, all pass). Environment:
+`METEOMAN_EXTERNAL_DIR="/Volumes/Samsung USB/hermes/data/MeteoMan"`, `CDSAPI_KEY` unset, `TMPDIR` under `~/scratch`.
+
+| Case | Result |
+|---|---|
+| R3-1/2 developer tests (raw False + `failed_months` [2], adjusted True, no waiver entry gives FAIL, no "months PASS" when waived, about 5 %, centroid_ok): `pytest -q tests/unit/test_validate_reference_criteria.py -k "raw_and_waiver or without_the_waiver or unwaived or render_never or about_5 or centroid_ok"` | PASS (10) |
+| Stored `results.json`: Chicago `ac2.ghi.pass_months` False, `pass_months_after_waivers` True, `pass` True, verdict "PASS with 1 waived month", `failed_months.ghi` [2] | PASS |
+| Stored Frankfurt and Singapore: both fields True, verdict PASS | PASS (2) |
+| Stored waiver reason says "about 5 %", not "within 5 %" | PASS |
+| `docs/VALIDATION.md`: "PASS with 1 waived month" present; no "within 5 %"; the only GHI sentence with "waived by owner" is Chicago and reads "GHI: months **FAIL**", the other two read "GHI: months PASS" | PASS |
+| `_centroid_ok` True at 10.0, -10.0, 0.0, 9.99; False at 10.01, -10.01, 25.0 | PASS (7) |
+| External helper re-raises `InvalidCacheKey` and a plain `MeteoManError` (test fails, not skips); `CredentialsMissing`, `DataDirMissing`, `SourceUnavailable` skip | PASS |
+| External tests, key unset: `uv run pytest -m external tests/external -q -rs` | 52 passed, 2 skipped (no CDSAPI_KEY / no .env, both prerequisite skips). The round-1 history tests ran here and passed, which the developer could not do (OOM) |
+| Item 6 by reading: OWNER_GUIDE says per command whether a key is needed (`run` real key, `check` key or placeholder, `doc` none, external tests none); no pinned suite counts | PASS |
+
+Full suite: `uv run ruff check .`, `ruff format --check .`, `scripts/check_licenses.py` clean;
+`uv run pytest -n 3 --dist loadfile -q`: 2914 passed, 11 skipped (`-n auto` is not used: known sandbox xdist crash).
+
+Acceptance criteria: items 1-5 each have a test; item 6 checked by reading; item 7 (`gh pr ready 48`) done after PASS. Uncovered: none.
+Handoff: accurate. Minor: the `check` note says a key placeholder is needed (confirmed in round 2).
+
+Exact-head CI run: see the line appended below after the final head's check finished.
