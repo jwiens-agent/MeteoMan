@@ -8,14 +8,24 @@ Frankfurt Main and Singapore Changi (reanalysis mode, because non-US stations ar
 v1). `docs/VALIDATION.md` holds the numbers, with a pass or fail for each criterion. No weather data
 and no tolerance changes are in git. All outputs and the independent TMYx files stay on your drive.
 
-**Result (round 1, after your decision "A2 B2" of 2026-12-11):** AC1 passes everywhere (now on all
-11 observed variables at Chicago) and EnergyPlus accepts all files. AC2 is judged by the same-year
-comparison: it passes at Frankfurt and Singapore, and at Chicago for dry bulb and dew point. One month
-is outside a tolerance: Chicago GHI in February 2011 (-26.3 %, limit 15 %). 8 of the 36 station-months
-are "not comparable" (TMYx took them from 2023-2025, outside the 2008-2022 history). AC7 is judged by
-the clear-day centroid and passes at all three stations (-2.0, +1.6 and +3.5 min; limit 10). The old
-typical-year table and the peak-hour rule stay in VALIDATION.md as reported diagnostics. I did not
-change any tolerance.
+**Result (round 2, after your decisions C1 and Q-D of 2026-12-12; round 1 "A2 B2" still holds):**
+AC1 passes everywhere (all 11 observed variables at Chicago) and EnergyPlus accepts all files. AC2 is
+judged by the same-year comparison: it passes at Frankfurt and Singapore. At Chicago it reads
+**"PASS with 1 waived month"**: dry bulb and dew point pass, and GHI passes only because you waived
+February 2011 (-26.3 %, limit 15 %). That month still shows as "FAIL (waived by owner)" in the tables,
+never as a pass, and no tolerance was changed. The waiver is one named entry (`AC2_WAIVERS`) in the
+script and only applies while TMYx takes February from 2011. A station now needs at least 6 of 12
+comparable months for AC2, otherwise it is "not evaluable" (today: 10, 9 and 9). 8 of the 36
+station-months are "not comparable" (TMYx took them from 2023-2025). AC7 is judged by the clear-day
+centroid and passes at all three stations (-2.0, +1.6 and +3.5 min; limit 10). The typical-year table
+and the peak-hour rule stay in VALIDATION.md as reported diagnostics. VALIDATION.md now has the daily
+diagnosis of the February gap (clear days agree within 5 %; TMYx reports implausibly high clearness on
+overcast snow days).
+
+Other round 2 changes: February 29 is dropped before the same-year comparison; boundary tests pin every
+tolerance; `check` stops with a clear message when `CDSAPI_KEY` is missing (it needs the key even though
+it only reads cached data; avoiding that would need a change in `src/`); the round-1 tester tests no
+longer need an exported key.
 
 ## Run it on the Mac
 
@@ -25,17 +35,20 @@ export METEOMAN_EXTERNAL_DIR="/Volumes/Samsung USB/hermes/data/MeteoMan"
 uv run python scripts/validate_reference.py run   --out "$METEOMAN_EXTERNAL_DIR/validation/<date>"   # needs CDSAPI_KEY; resumable; slow (ERA5 queue)
 uv run python scripts/validate_reference.py check --out "$METEOMAN_EXTERNAL_DIR/validation/<date>"   # offline; set ENERGYPLUS_DIR to include EnergyPlus
 uv run python scripts/validate_reference.py doc   --out "$METEOMAN_EXTERNAL_DIR/validation/<date>"   # rewrites the generated part of docs/VALIDATION.md
-uv run pytest -m external tests/external                                                              # re-checks the stored run (35 tests)
+uv run pytest -m external tests/external                                                              # re-checks the stored run (52 passed, 1 skipped)
 ```
 
 ## Manual checks
 
-1. Open `docs/VALIDATION.md`: the summary table should show the pass/fail grid above.
-2. Run `uv run pytest -m external tests/external -q`: expect `34 passed, 1 skipped` (the skip is the
-   key-leak test when there is no `.env`; it runs when `.env` has the key). Unplug the drive (or set
-   `METEOMAN_EXTERNAL_DIR=/nonexistent`): expect `2 passed, 33 skipped`.
-3. Run `uv run pytest -q`: the external tests are not run in the normal suite (2852 passed, 11 skipped).
-   Run `git check-ignore -v .env`: it names `.gitignore`.
+1. Open `docs/VALIDATION.md`: the summary table should show the pass/fail grid above; Chicago GHI reads
+   "PASS with 1 waived month" and the Chicago February GHI cell shows "-26.3 (waived)" in bold, with a
+   "Waived month ... FAIL (waived by owner)" paragraph below the table.
+2. Run `uv run pytest -m external tests/external -q`: 53 external tests in total. With the drive and
+   without `CDSAPI_KEY` exported, expect `51 passed, 2 skipped` (the skips are the two key-leak tests
+   that need a key or a `.env`); with the key exported, `52 passed, 1 skipped`. Unplug the drive (or set
+   `METEOMAN_EXTERNAL_DIR=/nonexistent`): expect `3 passed, 50 skipped`.
+3. Run `uv run pytest -q`: the external tests are not run in the normal suite (expect `2875 passed, 11 skipped`;
+   see TEST_HANDOFF.md, Round 2. Run `git check-ignore -v .env`: it names `.gitignore`.
 4. **AC5 (your step).** Open
    `/Volumes/Samsung USB/hermes/data/MeteoMan/validation/2026-12-11/chicago/chicago_monthly_cooling_db_0.4pct.csv`.
    It has the MeteoMan 0.4 % cooling dry-bulb value for each month (degrees C and F, plus the

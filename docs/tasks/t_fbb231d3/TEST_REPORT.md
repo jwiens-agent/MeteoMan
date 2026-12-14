@@ -44,7 +44,7 @@ AC1 (case 6, plus developer's test), AC2 (cases 4, 4b), AC5 (case 7), AC7 (case 
 
 ## E. CI on the exact head
 
-Run 48910937389 on head 932e5be (the commit that added my tests and this report): job `ci` passed (6m0s), the only check. The report edit that records this was pushed after; if that later commit has no `ci` run (docs-only), the code is identical to 932e5be.
+Run 48910937389 on head 932e5be (the commit that added my tests and this report): job `ci` passed (6m0s). Round 1 exact head: `ci` run 48926668775 on 9e4bf5c passed. The later commits are report-only edits or have their own run; check the PR for the final head.
 
 ## Round 1 (developer head 06a6f0e; owner decision A2 / B2)
 
@@ -62,7 +62,7 @@ most frequent `year` value in that month's rows). The script's CSVs are not used
 | R3 Chicago: 10 of 12 months comparable, GHI beyond 15 % only in Feb; 8 of 36 station-months not comparable in total | pass |
 | R4 AC7 centroid: Chicago -2.0 min (1332 clear days), Frankfurt +1.6 (438), Singapore +3.5 (27); all within 10 min, at least 20 days | pass |
 | R5 AC1 spot-check: 20 random observed Chicago hours (2022) for each of the 11 compared variables, raw GHCNh cache -> `regularise` -> compared with the AMY EPW (wind direction on the circle, ceiling 77777 for 22000 m or more) | pass, 0 mismatches |
-| Re-run with drive (`tests/external`, `-m external`) | 49 passed, 1 skipped (key-leak test, no `.env`) |
+| Re-run with drive (`tests/external`, `-m external`) | 49 passed, 1 skipped (key-leak test, no `.env`); the tester's shell had `CDSAPI_KEY` exported. Without the key the round-1 tests failed with CredentialsMissing (14 failures); fixed in round 2 |
 | Re-run with `METEOMAN_EXTERNAL_DIR=/nonexistent` | 3 passed, 47 skipped (the 3 do not need the drive: `.env` ignore check and two others) |
 
 Caveat for R5, stated plainly: this is the pipeline's own `regularise()` run a second time on the raw

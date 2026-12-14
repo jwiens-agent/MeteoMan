@@ -93,3 +93,41 @@ R9. **Docs.** VALIDATION.md has no "independent regularisation" wording; the Fin
 Edge cases: a TMYx month whose source year is outside the history is `n/c`, never pass or fail; with fewer than 20 clear days AC7 is "NOT EVALUABLE"; `python scripts/validate_reference.py doc` twice gives an identical file.
 
 Full suite: `uv run ruff check . && uv run ruff format --check . && uv run python scripts/check_licenses.py && uv run pytest -n auto --dist loadfile -q`. Expected: `2852 passed, 11 skipped` (the 35 external tests are deselected). New unit tests: `tests/unit/test_validate_reference_criteria.py` (9 tests).
+
+## Round 2 (owner decisions C1 and Q-D of 2026-12-12; supersedes Round 1 where it differs)
+
+Setup: as above. **Unset the key first:** `unset CDSAPI_KEY` (and keep no `.env` with a key), then
+`export METEOMAN_EXTERNAL_DIR="/Volumes/Samsung USB/hermes/data/MeteoMan"`.
+
+Counts (measured by the developer):
+- `uv run pytest -m external tests/external -q`, drive present, key UNSET: `51 passed, 2 skipped`
+  (skips: key-leak test needing a key, and the one needing a `.env`). Key exported: `52 passed, 1 skipped`.
+- `METEOMAN_EXTERNAL_DIR=/nonexistent`: `3 passed, 50 skipped`. No `-m external`: `53 deselected`.
+- `uv run pytest -q tests/unit/test_validate_reference_criteria.py`: `32 passed`.
+- Zero CredentialsMissing failures with the key unset (the round-1 tester module sets a placeholder key
+  for itself, restored afterwards; it is never sent anywhere on a cache hit).
+
+Cases:
+- T1. **Waiver.** `docs/VALIDATION.md`: Chicago summary GHI cell reads `PASS with 1 waived month`; the
+  Feb GHI cell is `**-26.3** (waived)`; the paragraph "Waived month: February 2011 GHI -26.3 % ...
+  **FAIL (waived by owner)**" is present. In `results.json`, `stations.chicago.ac2.months[1].ghi_ok` is
+  false, `ghi_waived` true, `failed_months.ghi == [2]`, `verdict == "PASS with 1 waived month"`. Frankfurt
+  and Singapore: `verdict == "PASS"`, `waived == []`. Tolerances in `TOL` unchanged.
+- T2. **Waiver is narrow.** Edit a copy of the data (or call `ac2_same_year` yourself): the same -26 %
+  month at another station, with source year 2012, or for DB, is not waived and the station FAILs.
+- T3. **Minimum coverage.** A station with 5 comparable months: `evaluable False`, `pass None`,
+  `verdict "not evaluable"`, rendered `**NOT EVALUABLE**`; 6 comparable months are evaluated.
+- T4. **Feb 29.** A history February of 29 days with a 40 C leap day: February delta is computed over 28
+  days only.
+- T5. **Boundaries.** DB month 1.5 K, DP 2.0 K, DB mean 0.8, DP mean 1.0, annual GHI 8 %, GHI month 15 %
+  (>= 20 kWh/m2) and 3 kWh/m2 (< 20), centroid 10 min, 20 clear days. Nudge a limit in `TOL` or the AC7
+  constants locally (do not commit): the matching test must fail.
+- T6. **`check` without a key** (`env -u CDSAPI_KEY uv run python scripts/validate_reference.py check
+  --out <run>`): prints `BLOCKED (capability)` with a CDSAPI_KEY message, exit 3, no traceback. Choice:
+  `check` still needs the key, because the ERA5 adapter in `src/` reads it even on cache hits; changing
+  that needs a `src/` edit, out of scope.
+- T7. **Stored run.** `check` and `doc` re-run offline give a `VALIDATION.md` equal to the committed
+  one; `results.json` has no top-level `meteoman_commit`; the test uses `sys.executable`.
+
+Full suite: `uv run ruff check . && uv run ruff format --check . && uv run python scripts/check_licenses.py && uv run pytest -n auto --dist loadfile -q`. Expected: `2875 passed, 11 skipped` (measured here with `-n 4`; the 53 external tests are deselected).
+CI time: the new unit tests take well under 1 s; no CI time added (external tests are deselected).
