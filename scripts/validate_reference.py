@@ -673,6 +673,7 @@ def ac7_centroid(hist: pd.DataFrame) -> dict[str, Any]:
         "limit_min": AC7_CENTROID_MIN,
         "evaluable": bool(n >= AC7_MIN_CLEAR_DAYS),
     }
+    raw_mean: float | None = float(delta_min.mean()) if n else None
     if n:
         res.update(
             {
@@ -683,7 +684,9 @@ def ac7_centroid(hist: pd.DataFrame) -> dict[str, Any]:
         )
     else:
         res.update({"centroid_offset_min": None})
-    res["pass"] = _centroid_ok(res["centroid_offset_min"]) if res["evaluable"] else None
+    # Gate on the unrounded mean (limits included); the 2-decimal value is for display only, so
+    # a raw +-10.004 min does not pass by displaying as +-10.0.
+    res["pass"] = _centroid_ok(raw_mean) if res["evaluable"] and raw_mean is not None else None
     return res
 
 

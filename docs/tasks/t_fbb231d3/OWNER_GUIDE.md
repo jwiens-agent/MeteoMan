@@ -36,9 +36,12 @@ export METEOMAN_EXTERNAL_DIR="/Volumes/Samsung USB/hermes/data/MeteoMan"
 # run: downloads ERA5; needs your real CDSAPI_KEY exported (or in .env). Resumable; slow (ERA5 queue).
 uv run python scripts/validate_reference.py run   --out "$METEOMAN_EXTERNAL_DIR/validation/<date>"
 
-# check: reads cached data only (no download), but the ERA5 adapter still demands a key to be set.
-# Either export your real key, or a placeholder is enough because nothing is sent:
+# check: reads cached data only when the ERA5 cache on the drive is COMPLETE, but the ERA5 adapter
+# still demands a key to be set. With a complete cache a placeholder is enough and nothing is sent:
 #   export CDSAPI_KEY=cache-only-placeholder
+# If any ERA5 year is missing from the cache, check goes on to contact the Copernicus (CDS) server
+# to download it, and the server rejects a placeholder key (authentication fails). In that case
+# export your real key instead, or fill the cache first with `run`.
 # Without any key it stops with "BLOCKED (capability)". Set ENERGYPLUS_DIR to include EnergyPlus.
 uv run python scripts/validate_reference.py check --out "$METEOMAN_EXTERNAL_DIR/validation/<date>"
 
