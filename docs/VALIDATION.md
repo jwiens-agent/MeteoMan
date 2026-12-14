@@ -85,7 +85,7 @@ tolerances themselves are the PLAN values, unchanged.
 ## Results
 
 <!-- BEGIN GENERATED (scripts/validate_reference.py doc) -->
-Run folder `validation/2026-12-11/` on the external drive. AMY year 2022; TMY and DDY from 2008-2022; independent TMY: TMYx 2011-2025. The commit that made the products was not recorded: this run predates the field in `DONE.json`. Their `DONE.json` files give the finish times 2026-12-11T23:49:18+00:00 to 2026-12-12T00:26:22+00:00 UTC. The checks below ran at commit `f1bd494` (working tree not clean).
+Run folder `validation/2026-12-11/` on the external drive. AMY year 2022; TMY and DDY from 2008-2022; independent TMY: TMYx 2011-2025. The commit that made the products was not recorded: this run predates the field in `DONE.json`. Their `DONE.json` files give the finish times 2026-12-11T23:49:18+00:00 to 2026-12-12T00:26:22+00:00 UTC. The checks below ran at commit `554bd54`.
 
 ### Summary
 
