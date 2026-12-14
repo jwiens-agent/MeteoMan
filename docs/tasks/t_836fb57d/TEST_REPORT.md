@@ -11,3 +11,48 @@ Docker is not available in the tester sandbox (no `docker`, no socket, no podman
 
 ## Exact-head CI
 See the card completion for the `ci` job conclusion on the final head.
+
+## Round 1
+
+Items 1-6 checked by reading Dockerfile, .dockerignore, README Run section and OWNER_GUIDE against the architect's CHANGES comment: PASS.
+
+### Owner host run (item 7)
+Run by the owner on the Mac host (OrbStack, arm64), head bd44de9, 2026-12-12. Verbatim except build-progress lines trimmed to first and last:
+
+```
+bd44de9 (HEAD -> wt/t_836fb57d, origin/feat/t34-container) T34 round 1: no uv cache, bytecode, split dep layer, dockerignore, security wording, owner Docker check
+[+] Building 21.9s (21/21) FINISHED                                    docker:orbstack
+ => [runtime 6/9] RUN uv sync --locked --no-dev --no-install-project   6.5s
+ => [runtime 8/9] RUN uv sync --locked --no-dev                        1.0s
+ => => naming to docker.io/library/meteoman:latest
+IMAGE             ID             DISK USAGE   CONTENT SIZE   EXTRA
+meteoman:latest   0e30234f124a        848MB          215MB
+.
+..
+.venv
+README.md
+frontend
+pyproject.toml
+src
+uv.lock
+uid=10001
+find done
+f5a50bd6a2778a9e26b858f5b4d40e2e28dcc592f9f214a40b29b53dae33ed1f
+health 200
+root 200
+0
+meteoman-check
+Untagged: meteoman:latest
+Deleted: sha256:0e30234f124a1bc96e52c9d1a8e25db507e690bc4c4508f0faae8e50d9833583
+```
+
+| Condition | Result |
+|---|---|
+| /app/.cache absent | PASS |
+| uid 10001 | PASS |
+| no .env / external | PASS |
+| /api/health 200 and / 200 | PASS |
+| CDSAPI_KEY= history grep count 0 | PASS |
+
+### Exact-head CI
+Code head bd44de9: `ci` run 48887031037 success. This report is a docs-only commit on top; its own `ci` result is checked before the verdict.
