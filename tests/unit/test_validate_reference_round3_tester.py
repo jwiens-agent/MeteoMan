@@ -89,7 +89,7 @@ def test_external_skip_helper_fails_on_invalid_cache_key(monkeypatch):
         SourceUnavailable,
     )
     from meteoman.pipeline import history
-    from meteoman.sources.era5 import CredentialsMissing
+    from meteoman.sources.era5 import CdsRequestError, CredentialsMissing, Era5FormatError
 
     path = ROOT / "tests" / "external" / "test_validation_round1_tester.py"
     spec = importlib.util.spec_from_file_location("ext_round1_probe", path)
@@ -109,7 +109,11 @@ def test_external_skip_helper_fails_on_invalid_cache_key(monkeypatch):
     monkeypatch.setattr(history, "build_history", raiser(MeteoManError("other")))
     with pytest.raises(MeteoManError):
         mod._build_history()
-    for exc in (CredentialsMissing("k"), DataDirMissing("/x"), SourceUnavailable("n")):
+    for exc in (SourceUnavailable("n"), Era5FormatError("malformed cached CSV")):
+        monkeypatch.setattr(history, "build_history", raiser(exc))
+        with pytest.raises(type(exc)):
+            mod._build_history()
+    for exc in (CredentialsMissing("k"), DataDirMissing("/x"), CdsRequestError("miss")):
         monkeypatch.setattr(history, "build_history", raiser(exc))
         with pytest.raises(pytest.skip.Exception):
             mod._build_history()

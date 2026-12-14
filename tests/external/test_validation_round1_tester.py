@@ -67,13 +67,16 @@ def _cache_only_key():
 
 def _is_missing_prerequisite(exc: BaseException) -> bool:
     """True only when the cached data cannot be read for lack of a prerequisite: no CDS key, no
-    data directory (drive unplugged), or a source that is unavailable because a cache miss would
-    need a download. Every other ``MeteoManError`` (for example ``InvalidCacheKey``) is a real
-    failure and must fail the test."""
-    from meteoman.core.errors import DataDirMissing, SourceUnavailable
-    from meteoman.sources.era5 import CredentialsMissing
+    data directory (drive unplugged), or a confirmed cache miss, meaning the adapter went on to
+    a download (``CdsRequestError`` for ERA5, ``GhcnhError`` for GHCNh) that did not succeed.
+    The format errors (``Era5FormatError``, ``GhcnhFormatError``) are sibling ``SourceUnavailable``
+    subclasses and are deliberately NOT matched: a malformed cached file is a real failure. So is
+    every other ``MeteoManError`` (for example ``InvalidCacheKey``)."""
+    from meteoman.core.errors import DataDirMissing
+    from meteoman.sources.era5 import CdsRequestError, CredentialsMissing
+    from meteoman.sources.ghcnh import GhcnhError
 
-    return isinstance(exc, (CredentialsMissing, DataDirMissing, SourceUnavailable))
+    return isinstance(exc, (CredentialsMissing, DataDirMissing, CdsRequestError, GhcnhError))
 
 
 def _build_history(*args, **kwargs):
@@ -88,8 +91,22 @@ def _build_history(*args, **kwargs):
         raise
 
 
+def test_malformed_cached_era5_csv_fails_not_skips(monkeypatch):
+    """A malformed cached ERA5 CSV makes the real parser raise Era5FormatError; the history
+    helper must re-raise it (the test FAILS), not skip."""
+    from meteoman.pipeline import history
+    from meteoman.sources.era5 import Era5FormatError, parse_csv
+
+    def build(*a, **k):
+        parse_csv(b"not,a,cds,csv\n1,2,3,4\n")
+
+    monkeypatch.setattr(history, "build_history", build)
+    with pytest.raises(Era5FormatError):
+        _build_history()
+
+
 def test_only_missing_prerequisites_skip_the_history_build(monkeypatch):
-    """Any other MeteoManError (InvalidCacheKey style) fails; prerequisites skip."""
+    """Format errors and any other MeteoManError fail; prerequisites and cache misses skip."""
     from meteoman.core.errors import (
         CacheError,
         DataDirMissing,
@@ -98,7 +115,8 @@ def test_only_missing_prerequisites_skip_the_history_build(monkeypatch):
         SourceUnavailable,
     )
     from meteoman.pipeline import history
-    from meteoman.sources.era5 import CredentialsMissing
+    from meteoman.sources.era5 import CdsRequestError, CredentialsMissing, Era5FormatError
+    from meteoman.sources.ghcnh import GhcnhError, GhcnhFormatError
 
     def boom(exc):
         def _raise(*a, **k):
@@ -106,12 +124,26 @@ def test_only_missing_prerequisites_skip_the_history_build(monkeypatch):
 
         return _raise
 
-    for exc in (InvalidCacheKey("bad"), CacheError("x"), MeteoManError("y")):
+    fails = (
+        InvalidCacheKey("bad"),
+        CacheError("x"),
+        MeteoManError("y"),
+        Era5FormatError("bad csv"),
+        GhcnhFormatError("bad psv"),
+        SourceUnavailable("unspecified"),
+    )
+    for exc in fails:
         monkeypatch.setattr(history, "build_history", boom(exc))
         with pytest.raises(MeteoManError) as info:
             _build_history()
         assert info.value is exc
-    for exc in (CredentialsMissing("k"), DataDirMissing("/nope"), SourceUnavailable("net")):
+    skips = (
+        CredentialsMissing("k"),
+        DataDirMissing("/nope"),
+        CdsRequestError("cache miss, request failed"),
+        GhcnhError("cache miss, download failed"),
+    )
+    for exc in skips:
         monkeypatch.setattr(history, "build_history", boom(exc))
         with pytest.raises(pytest.skip.Exception):
             _build_history()
