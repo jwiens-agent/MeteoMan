@@ -97,6 +97,27 @@ TOL = {
     "ghi_month_abs_kwh": 3.0,
     "ghi_annual_rel": 0.08,
 }
+#: Owner decision Q-D (2026-12-12): same-year AC2 needs at least this many comparable months (of 12)
+#: per station; with fewer the station is reported "not evaluable" (never a pass).
+AC2_MIN_COMPARABLE = 6
+#: Owner waivers of single AC2 same-year station-months (owner decision C1, 2026-12-12). A waived
+#: month stays a failed month in the tables ("FAIL (waived by owner)"); only the station verdict
+#: skips it. A waiver applies only while the TMYx source year is the one named here. The tolerance
+#: is not changed.
+AC2_WAIVERS: tuple[dict[str, Any], ...] = (
+    {
+        "station": "chicago",
+        "month": 2,
+        "source_year": 2011,
+        "variable": "ghi",
+        "reason": (
+            "TMYx reports clear-sky-like irradiance on overcast days over snow (kt 0.57-0.68 under "
+            "10/10 sky cover on 23-25 Feb 2011); on clear days both files agree within 5 %. See "
+            "Findings."
+        ),
+        "owner": "owner 2026-12-12",
+    },
+)
 #: AC7 (PLAN T33). The peak-hour rule is a diagnostic since the owner decision of 2026-12-11.
 AC7_CLEAR = 0.65
 AC7_SHARE = 0.90
@@ -472,7 +493,21 @@ def _ghi_month_ok(mine_kwh: float, ref_kwh: float) -> tuple[str, bool, float]:
     return "abs", bool(abs(d) <= TOL["ghi_month_abs_kwh"]), float(rel)
 
 
-def ac2_same_year(hist: pd.DataFrame, ref: pd.DataFrame) -> dict[str, Any]:
+def _waiver(station: str | None, month: int, source_year: int, variable: str):
+    for w in AC2_WAIVERS:
+        if (
+            w["station"] == station
+            and w["month"] == month
+            and w["source_year"] == source_year
+            and w["variable"] == variable
+        ):
+            return w
+    return None
+
+
+def ac2_same_year(
+    hist: pd.DataFrame, ref: pd.DataFrame, station: str | None = None
+) -> dict[str, Any]:
     """AC2 pass criterion (owner decision A2, 2026-12-11): each TMYx month against MeteoMan's own
     history for the same station and month **in the year TMYx took that month from**.
 
@@ -482,7 +517,14 @@ def ac2_same_year(hist: pd.DataFrame, ref: pd.DataFrame) -> dict[str, Any]:
     neither a pass nor a fail. The PLAN tolerances apply unchanged to the comparable months:
     per-month DB, dew point and GHI limits; the DB and dew-point mean |d| limits over the
     comparable months; the annual GHI limit on the sum of the comparable months. Delta =
-    MeteoMan - TMYx."""
+    MeteoMan - TMYx.
+
+    Feb 29 is dropped from the history first (TMYx months are 672 h; a leap-year source February
+    would otherwise carry an extra day). Owner decision Q-D: fewer than ``AC2_MIN_COMPARABLE``
+    comparable months is *not evaluable*. Owner decision C1: months in ``AC2_WAIVERS`` stay failed
+    months but do not fail the station (verdict "PASS with N waived month(s)").
+    """
+    hist = hist[~((hist["month"] == 2) & (hist["day"] == 29))]
     h_years = set(int(y) for y in hist["year"].unique())
     per = (
         hist.groupby(["year", "month"])
@@ -527,6 +569,7 @@ def ac2_same_year(hist: pd.DataFrame, ref: pd.DataFrame) -> dict[str, Any]:
                     "db_ok": bool(abs(ddb) <= TOL["db_month"]),
                     "dp_ok": bool(abs(ddp) <= TOL["dp_month"]),
                     "ghi_ok": ghi_ok,
+                    "ghi_waived": bool(not ghi_ok and _waiver(station, month, src, "ghi")),
                 }
             )
         months.append(entry)
@@ -536,10 +579,11 @@ def ac2_same_year(hist: pd.DataFrame, ref: pd.DataFrame) -> dict[str, Any]:
         "history_years": [min(h_years), max(h_years)],
         "months": months,
         "n_comparable": len(comp),
+        "min_comparable": AC2_MIN_COMPARABLE,
         "not_comparable_months": [e["month"] for e in months if not e["comparable"]],
     }
-    if not comp:
-        res.update({"evaluable": False, "pass": None})
+    if len(comp) < AC2_MIN_COMPARABLE:
+        res.update({"evaluable": False, "pass": None, "verdict": "not evaluable"})
         return res
     for name, ta in (("db", "db_mean"), ("dp", "dp_mean")):
         d = np.array([e[f"{name}_delta"] for e in comp])
@@ -558,7 +602,7 @@ def ac2_same_year(hist: pd.DataFrame, ref: pd.DataFrame) -> dict[str, Any]:
         "annual_mine_kwh": round(mine, 1),
         "annual_ref_kwh": round(refk, 1),
         "annual_rel": round(ann, 4),
-        "pass_months": bool(all(e["ghi_ok"] for e in comp)),
+        "pass_months": bool(all(e["ghi_ok"] or e["ghi_waived"] for e in comp)),
         "pass_annual": bool(abs(ann) <= TOL["ghi_annual_rel"]),
     }
     res["ghi"]["pass"] = res["ghi"]["pass_months"] and res["ghi"]["pass_annual"]
@@ -567,8 +611,28 @@ def ac2_same_year(hist: pd.DataFrame, ref: pd.DataFrame) -> dict[str, Any]:
         "dp": [e["month"] for e in comp if not e["dp_ok"]],
         "ghi": [e["month"] for e in comp if not e["ghi_ok"]],
     }
+    res["waived"] = [
+        {
+            "month": e["month"],
+            "source_year": e["source_year"],
+            "variable": "ghi",
+            "delta_rel": e["ghi_delta_rel"],
+            "reason": w["reason"],
+            "owner": w["owner"],
+        }
+        for e in comp
+        if e["ghi_waived"]
+        for w in [_waiver(station, e["month"], e["source_year"], "ghi")]
+        if w
+    ]
     res["evaluable"] = True
     res["pass"] = bool(res["db"]["pass"] and res["dp"]["pass"] and res["ghi"]["pass"])
+    nw = len(res["waived"])
+    res["verdict"] = (
+        ("PASS" + (f" with {nw} waived month{'s' if nw != 1 else ''}" if nw else ""))
+        if res["pass"]
+        else "FAIL"
+    )
     return res
 
 
@@ -852,6 +916,14 @@ def stage_check(out: Path, stations: list[str]) -> dict[str, Any]:
 
     ext = external_dir()
     load_env_file()
+    if not os.environ.get("CDSAPI_KEY"):
+        # The history build asks the registry for the reanalysis source, which needs the key even
+        # when every request is a cache hit (no download happens). No src/ edit can change that.
+        raise Blocked(
+            "capability",
+            "CDSAPI_KEY is not set in the environment or .env. `check` needs it even though it "
+            "only reads the cached source data (no download happens).",
+        )
     settings = make_settings(ext)
     registry = SourceRegistry.from_settings(settings)
     comparison = ext / "comparison"
@@ -859,6 +931,7 @@ def stage_check(out: Path, stations: list[str]) -> dict[str, Any]:
     results: dict[str, Any] = {"stations": {}}
     if rpath.is_file():
         results = json.loads(rpath.read_text(encoding="utf-8"))
+    results.pop("meteoman_commit", None)  # stale top-level key of older runs; see check_commit
     results.update(
         {
             "run_date": out.name,
@@ -926,7 +999,7 @@ def stage_check(out: Path, stations: list[str]) -> dict[str, Any]:
         tmy = read_epw_file(tmy_path).data
         ref = read_epw_file(ref_path, check_rows=False).data
         hist, _ = history_frame(key, res["mode"], registry)
-        res["ac2"] = ac2_same_year(hist, ref)
+        res["ac2"] = ac2_same_year(hist, ref, key)
         res["ac2"]["reference_file"] = ref_path.name
         typical = ac2_compare(tmy, ref)
         typical["reference_file"] = ref_path.name
@@ -969,7 +1042,9 @@ def stage_check(out: Path, stations: list[str]) -> dict[str, Any]:
             )
         results["stations"][key] = res
         write_json(rpath, results)
-        log(f"{key}: AC1 {res['ac1']['pass']}  AC2 {res['ac2']['pass']}  AC7 {res['ac7']['pass']}")
+        log(
+            f"{key}: AC1 {res['ac1']['pass']}  AC2 {res['ac2']['verdict']}  AC7 {res['ac7']['pass']}"
+        )
     return results
 
 
@@ -982,6 +1057,20 @@ def _pf(ok: bool | None) -> str:
     if ok is None:
         return "**NOT EVALUABLE**"
     return "PASS" if ok else "**FAIL**"
+
+
+def _ac2_verdict(a2: Mapping[str, Any], part: str | None = None) -> str:
+    """Verdict text of the same-year AC2 (whole station, or one of db / dp / ghi). A waived month
+    never turns into a plain PASS: the station reads "PASS with N waived month(s)"."""
+    if not a2.get("evaluable"):
+        return _pf(None)
+    if part is None:
+        return a2["verdict"] if a2["pass"] else _pf(False)
+    ok = a2[part]["pass"]
+    n = len(a2.get("waived", [])) if part == "ghi" else 0
+    if ok and n:
+        return f"PASS with {n} waived month{'s' if n != 1 else ''}"
+    return _pf(ok)
 
 
 def _pct(x: float | None) -> str:
@@ -1051,8 +1140,7 @@ def render_generated(results: Mapping[str, Any]) -> str:
         a2 = s["ac2"]
         n_not += len(a2["not_comparable_months"])
         n_all += 12
-        ev = a2.get("evaluable")
-        cells = [_pf(a2[k]["pass"]) if ev else _pf(None) for k in ("db", "dp", "ghi")]
+        cells = [_ac2_verdict(a2, k) for k in ("db", "dp", "ghi")]
         a7 = s["ac7"]
         c7 = _pf(a7["pass"])
         if a7["centroid_offset_min"] is not None:
@@ -1120,7 +1208,7 @@ def render_generated(results: Mapping[str, Any]) -> str:
         L.append("")
         hy = a2["history_years"]
         L.append(
-            f"**AC2 (same-year criterion)** {_pf(a2['pass'])} against `{a2['reference_file']}`: each "
+            f"**AC2 (same-year criterion)** {_ac2_verdict(a2)} against `{a2['reference_file']}`: each "
             f"TMYx month against MeteoMan's {hy[0]}-{hy[1]} history for the same month in the year "
             f"TMYx took it from; {a2['n_comparable']} of 12 months comparable"
             + (
@@ -1169,7 +1257,11 @@ def render_generated(results: Mapping[str, Any]) -> str:
                     ghi_cells.append("n/c")
                 else:
                     t = f"{e['ghi_delta_rel'] * 100:+.1f}"
-                    ghi_cells.append(t if e["ghi_ok"] else f"**{t}**")
+                    if e["ghi_waived"]:
+                        t = f"**{t}** (waived)"
+                    elif not e["ghi_ok"]:
+                        t = f"**{t}**"
+                    ghi_cells.append(t)
             L.append(
                 "| GHI delta (%) | "
                 + " | ".join(ghi_cells)
@@ -1193,7 +1285,8 @@ def render_generated(results: Mapping[str, Any]) -> str:
                 f"comparable months {_pf(a2['db']['pass_mean'])} (limit {TOL['db_mean']} K). Dew point: "
                 f"months {_pf(a2['dp']['pass_months'])} (limit {TOL['dp_month']} K), mean "
                 f"{_pf(a2['dp']['pass_mean'])} (limit {TOL['dp_mean']} K). GHI: months "
-                f"{_pf(a2['ghi']['pass_months'])} (15 % or 3 kWh/m2), annual over the comparable months "
+                f"{_pf(a2['ghi']['pass_months'])} (15 % or 3 kWh/m2; waived months count as passed "
+                "here and are listed below), annual over the comparable months "
                 f"{_pf(a2['ghi']['pass_annual'])} (limit 8 %). Bold = outside tolerance; n/c = not comparable."
             )
             fm = a2["failed_months"]
@@ -1209,6 +1302,20 @@ def render_generated(results: Mapping[str, Any]) -> str:
                     + "; ".join(f"{n}: {', '.join(ms)}" for n, ms in bad.items())
                     + "."
                 )
+            for w in a2.get("waived", []):
+                L.append("")
+                L.append(
+                    f"**Waived month:** {calendar.month_name[w['month']]} {w['source_year']} GHI "
+                    f"{w['delta_rel'] * 100:+.1f} % (limit 15 %): **FAIL (waived by owner)**, "
+                    f"{w['owner']}. It is a failed month, not a pass; the tolerance is unchanged. "
+                    f"{w['reason']}"
+                )
+        else:
+            L.append("")
+            L.append(
+                f"Not evaluable: {a2['n_comparable']} comparable months, fewer than the "
+                f"{a2['min_comparable']} of 12 needed (owner decision 2026-12-12). Not a pass."
+            )
         # ---- AC2 typical-year diagnostic
         ty = s["ac2_typical"]
         L.append("")

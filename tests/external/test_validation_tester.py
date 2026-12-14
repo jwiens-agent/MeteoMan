@@ -11,6 +11,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -158,7 +159,7 @@ def test_skips_without_drive(tmp_path):
     env = {**os.environ, "METEOMAN_EXTERNAL_DIR": "/nonexistent"}
     r = subprocess.run(
         [
-            "python",
+            sys.executable,
             "-m",
             "pytest",
             "-m",

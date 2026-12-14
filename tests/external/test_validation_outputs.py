@@ -215,3 +215,21 @@ def test_no_secret_in_stored_outputs(run):
     for p in run.rglob("*"):
         if p.is_file() and p.suffix in {".json", ".md", ".csv", ".log", ".txt", ".ddy", ".epw"}:
             assert secret not in p.read_text(encoding="utf-8", errors="ignore"), p
+
+
+@pytest.mark.parametrize("key", ["chicago", "frankfurt", "singapore"])
+def test_ac2_same_year_verdict_waivers_and_minimum_coverage(results, vr, key):
+    """Owner decisions of 2026-12-12: >= 6 comparable months or 'not evaluable'; the Chicago
+    February 2011 GHI month is waived, stays a failed month and is never a plain PASS."""
+    a2 = results["stations"][key]["ac2"]
+    assert a2["min_comparable"] == vr.AC2_MIN_COMPARABLE == 6
+    assert a2["evaluable"] == (a2["n_comparable"] >= 6)
+    waived = a2.get("waived", [])
+    for w in waived:
+        e = a2["months"][w["month"] - 1]
+        assert e["ghi_ok"] is False and e["ghi_waived"] is True and w["owner"] == "owner 2026-12-12"
+    assert [(w["month"], w["source_year"]) for w in waived] == (
+        [(2, 2011)] if key == "chicago" else []
+    )
+    assert a2["verdict"] == ("PASS with 1 waived month" if key == "chicago" else "PASS")
+    assert "meteoman_commit" not in results
