@@ -108,7 +108,7 @@ def test_ci_yaml_wiring():
     assert re.search(r"key:\s*energyplus-\$\{\{ env\.ENERGYPLUS_VERSION \}\}", ci)
     assert "steps.eplus-cache.outputs.cache-hit != 'true'" in ci
     assert "ENERGYPLUS_DIR" in ci and "pytest -m eplus" in ci
-    assert re.search(r"timeout-minutes:\s*10\b", ci)
+    assert re.search(r"timeout-minutes:\s*15\b", ci)
 
 
 def test_readme_documents_local_check():

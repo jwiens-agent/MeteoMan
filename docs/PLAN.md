@@ -419,7 +419,7 @@ Notation: **Deps** = tasks that must be merged first. **Owner approval before me
 - `.github/workflows/ci.yml` triggers on `pull_request` and `workflow_dispatch` only (no `push`, no `schedule`).
 - `paths-ignore: ['**/*.md', 'docs/**']` on the `pull_request` trigger.
 - `concurrency: {group: "ci-${{ github.event.pull_request.number || github.ref }}", cancel-in-progress: true}`.
-- Exactly one job, named `ci`, `runs-on: ubuntu-latest`, `timeout-minutes: 10`, no matrix; steps: checkout, setup-python 3.12, setup-uv with `enable-cache: true` (cache keyed on `uv.lock`), `uv sync --locked`, lint, `uv run python scripts/check_licenses.py`, `uv run pytest`.
+- Exactly one job, named `ci`, `runs-on: ubuntu-latest`, `timeout-minutes: 15`, no matrix; steps: checkout, setup-python 3.12, setup-uv with `enable-cache: true` (cache keyed on `uv.lock`), `uv sync --locked`, lint, `uv run python scripts/check_licenses.py`, `uv run pytest`.
 - The PR's own CI run is green; a probe adding a fake GPL-3.0 package metadata in a test fixture makes `check_licenses.py` exit non-zero (unit test of the checker against a fake metadata list).
 - `uv run pytest` passes offline; `uv run pytest -m live` collects 0 tests without error.
 - No dependency outside §5 is added; `check_licenses.py` prints a table of every installed package and licence.
@@ -467,7 +467,7 @@ Notation: **Deps** = tasks that must be merged first. **Owner approval before me
 
 ### T8 — EnergyPlus check (AC4)
 **Build:** `tests/eplus/minimal.idf` (one zone, ideal loads, zone and system sizing on, `RunPeriod` Jan 1–Dec 31, Version 26.2), `tests/eplus/test_energyplus.py` (synthetic history → EPW via T5 and DDY via T7 → sizing run and annual run), `scripts/eplus_check.py <epw> <ddy>` (same check on any files; prints errors summary), CI step: cache + download `EnergyPlus-26.2.0-4bd7a1f26f-Linux-Ubuntu24.04-x86_64.tar.gz`, set `ENERGYPLUS_DIR`, run `uv run pytest -m eplus`.
-**Acceptance:** CI log shows the eplus tests ran (not skipped) and passed; a second CI run hits the cache (no download); the job stays under 10 min; locally, without `ENERGYPLUS_DIR` the tests skip with a message naming the variable; `scripts/eplus_check.py` exits non-zero when `eplusout.err` contains a severe error (test with a deliberately broken DDY); README documents the local check (arm64 tarball for the sandbox).
+**Acceptance:** CI log shows the eplus tests ran (not skipped) and passed; a second CI run hits the cache (no download); the job stays under 15 min; locally, without `ENERGYPLUS_DIR` the tests skip with a message naming the variable; `scripts/eplus_check.py` exits non-zero when `eplusout.err` contains a severe error (test with a deliberately broken DDY); README documents the local check (arm64 tarball for the sandbox).
 **Files:** `tests/eplus/*`, `scripts/eplus_check.py`, `.github/workflows/ci.yml`, `README.md`.
 **Deps:** T5, T7. Touches `ci.yml`: do not run in parallel with T27.
 
@@ -608,7 +608,7 @@ Notation: **Deps** = tasks that must be merged first. **Owner approval before me
 
 ### T27 — Front-end scaffold and CI update
 **Build:** `frontend/` (Vite + React + TS, strict mode), `package.json` with every front-end dependency from §5 (D2), `package-lock.json`, `.nvmrc` (24), ESLint config, vitest + jsdom setup, `src/api/types.ts` generated from `schemas/openapi.json` with `openapi-typescript` (`npm run gen:types`) and a CI check that it is up to date, `src/api/client.ts`, app shell with the step layout (W1), Vite dev proxy. CI: add setup-node (cache npm, `cache-dependency-path: frontend/package-lock.json`), `npm ci`, lint, typecheck, vitest, build, `license-checker-rseidelsohn --production --onlyAllow …` (§5) to the existing `ci` job.
-**Acceptance:** still exactly one job `ci` with ≤ 10 min; `npm run build` output served by `python -m meteoman serve` at `/`; a vitest test renders the shell; type generation is deterministic and CI fails if `types.ts` is stale; licence check passes and fails on a fake `GPL-3.0` entry (unit test of the wrapper script or documented probe in the PR); (rev. 1, T19 report contract item 5) types come from `schemas/openapi.json` only, and nothing relies on the shape of `request` in `schemas/report.schema.json`.
+**Acceptance:** still exactly one job `ci` with ≤ 15 min; `npm run build` output served by `python -m meteoman serve` at `/`; a vitest test renders the shell; type generation is deterministic and CI fails if `types.ts` is stale; licence check passes and fails on a fake `GPL-3.0` entry (unit test of the wrapper script or documented probe in the PR); (rev. 1, T19 report contract item 5) types come from `schemas/openapi.json` only, and nothing relies on the shape of `request` in `schemas/report.schema.json`.
 **Files:** `frontend/**`, `.github/workflows/ci.yml`, `README.md`.
 **Deps:** T26. Touches `ci.yml`: not in parallel with T8.
 
@@ -722,3 +722,4 @@ Revision 1 changes only the plan text. Each entry gives the source of the note.
 | 18 | T25, T26 | Runner rules (`start()` once in the lifespan, no retry; shut the runner down only after the server drains; one process per jobs DB; queued replay accepted); follow-ups (a)–(c); public `error` message policy belongs to T26. | T25/PR #20 |
 | 19 | §2.2, T13, §8 schedule | `CDSAPI_KEY` is set in the developer and tester sandboxes, so the T13 live test runs there. | owner note 2026-12-09 |
 | 20 | §8 schedule | Merged tasks marked; remaining cards rescheduled with at most 2 at a time. | plan-revision card |
+| 21 | T1 (CI), T20, T33 | CI timeout raised to 15 min (owner, 2026-12-12). The last T33 run took 9m44s of 10. | owner decision, card t_31f21eb0 |
