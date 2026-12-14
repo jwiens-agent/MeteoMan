@@ -82,3 +82,53 @@ Criteria: AC1 (R5), AC2 (R2, R3), AC5 (round 0), AC7 (R4) covered. Handoff notes
 mean ... of that source year" without saying hour-24 rows or the month in LST; the calendar from
 `timegrid.epw_fields` reproduced every expected number, so it was enough. The handoff states the
 stored CSV is under `chicago/`, but the TMYx files are in `<external>/comparison`, not the run folder.
+
+## Round 2 (tester, head 0832669)
+
+Shell state: `CDSAPI_KEY` was exported in my shell at the start; I ran `unset CDSAPI_KEY` before every
+test command below (no `.env` in the worktree). `METEOMAN_EXTERNAL_DIR="/Volumes/Samsung USB/hermes/data/MeteoMan"`.
+
+| Case | Result | Command / note |
+|---|---|---|
+| External tests, drive present, key UNSET | PASS: 51 passed, 2 skipped, no CredentialsMissing | `uv run pytest -m external tests/external -q -rs`. Skips: key-leak test needing a key; test needing a `.env`. Matches OWNER_GUIDE (51/2). |
+| Developer unit file | PASS: 32 passed | `uv run pytest -q tests/unit/test_validate_reference_criteria.py` |
+| `check` without key (T6) | PASS: `BLOCKED (capability): CDSAPI_KEY is not set ...`, exit 3, no traceback | `env -u CDSAPI_KEY uv run python scripts/validate_reference.py check --out ~/scratch/...` |
+| R2-1 Waiver is FAIL but station passes | PASS | `tests/unit/test_validate_reference_round2_tester.py::test_waiver_is_fail_but_station_passes` (`ghi_ok` False, `ghi_waived` True, `failed_months.ghi == [2]`, verdict "PASS with 1 waived month") |
+| R2-2 Rendered as "FAIL (waived by owner)", not PASS | PASS | `test_waiver_rendered_as_fail_waived_not_pass` (renders the stored run; skips without the drive) |
+| R2-3 Waiver narrow (other station, source year 2012, no station, DB, another GHI month) | PASS | `test_waiver_is_narrow`, `test_waiver_does_not_cover_dry_bulb_or_other_months` |
+| R2-4 5 comparable months not evaluable; 6 and 12 evaluable | PASS | `test_min_comparable_months` |
+| R2-5 Feb 29 dropped (40 C leap day, 48 h kept, delta 0) | PASS | `test_feb29_dropped` |
+| R2-6 Boundaries: DB 1.5 and DP 2.0 month, DB mean, DP mean, annual GHI 8 %, GHI rel/abs basis | PASS | `test_month_limits_boundary`, `test_db_mean_limit_boundary`, `test_dp_mean_limit_boundary`, `test_annual_ghi_boundary`, `test_ghi_month_basis` |
+
+My new file: 16 passed (synthetic data, runs in under 1 s; one test skips without the drive).
+
+Mutation check (local, not committed; script restored with `git checkout`): each nudge made the unit files fail.
+
+| Nudge | Failures (developer + my files, 48 tests) |
+|---|---|
+| db_month 1.5 to 1.6 | 2 |
+| db_mean 0.8 to 0.9 | 2 |
+| dp_month 2.0 to 2.1 | 2 |
+| dp_mean 1.0 to 1.1 | 1 |
+| ghi_annual_rel 0.08 to 0.09 | 2 |
+| ghi_month_rel 0.15 to 0.16 | 2 |
+| ghi_month_min_kwh 20 to 10 (basis) | 2 |
+| ghi_month_abs_kwh 3.0 to 3.1 | 1 |
+| AC7_CENTROID_MIN 10 to 11 | 1 |
+| AC7_MIN_CLEAR_DAYS 20 to 19 | 1 |
+| AC2_MIN_COMPARABLE 6 to 5 | 2 |
+
+Pitfall seen: the mutation `6` to `5` has the same file size and fell in the same second as the restore,
+so Python reused a stale `.pyc` and two tests failed in the next run; deleting
+`scripts/__pycache__/validate_reference*.pyc` fixed it. Not a code defect.
+
+Full suite and checks: ruff check, ruff format --check and licences clean. Full suite result and the
+exact-head CI run are recorded in the final lines below.
+
+Handoff notes: Round 2 setup is accurate; the counts (51/2, 3/50, 32) match what I measured. Criteria
+covered: C1 waiver (R2-1..3), Q-D (R2-4), m2 Feb 29 (R2-5), m3 boundaries (R2-6), m1 `check` without key,
+M1 external tests without key. Uncovered: none.
+
+Full suite (local, `-n 4 --dist loadfile`, sandbox): first run 2889 passed, 11 skipped, 2 failed; both
+failures were the stale `.pyc` described above (no code defect). A re-run hit the known sandbox xdist
+INTERNALERROR/hang and was killed, so the clean full-suite evidence is the CI run on the final head (below).
