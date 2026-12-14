@@ -58,7 +58,13 @@ tolerances themselves are the PLAN values, unchanged.
   months); over the comparable months: mean |d| of DB <= 0.8 K, of dew point <= 1.0 K, and the
   annual GHI (the sum of the comparable months) within 8 %. A month whose TMYx source year is
   outside 2008-2022 (for example Chicago March 2024) is **not comparable**: it is neither a pass nor
-  a fail, it is counted and reported, and the criterion is judged on the remaining months.
+  a fail, it is counted and reported, and the criterion is judged on the remaining months. Owner
+  decision Q-D (2026-12-12): at least 6 of the 12 months must be comparable at a station; with
+  fewer the station is **not evaluable** (not a pass). Owner decision C1 (2026-12-12): a named
+  waiver list in the script excludes single station-months from the station verdict; a waived
+  month stays a failed month in the tables ("FAIL (waived by owner)") and the station reads
+  "PASS with N waived month(s)". Today's only waiver is Chicago GHI February 2011. February 29
+  is dropped from the history before it is aggregated (TMYx months have 28 days).
 - **AC2 diagnostic, typical-year table**: the MeteoMan TMY (selected from 2008-2022) against the
   TMYx typical year with the same tolerances. The two use different selection methods and windows,
   so this is reported and explained but is not a pass criterion.
@@ -79,13 +85,13 @@ tolerances themselves are the PLAN values, unchanged.
 ## Results
 
 <!-- BEGIN GENERATED (scripts/validate_reference.py doc) -->
-Run folder `validation/2026-12-11/` on the external drive. AMY year 2022; TMY and DDY from 2008-2022; independent TMY: TMYx 2011-2025. The commit that made the products was not recorded: this run predates the field in `DONE.json`. Their `DONE.json` files give the finish times 2026-12-11T23:49:18+00:00 to 2026-12-12T00:26:22+00:00 UTC. The checks below ran at commit `2917156` (working tree not clean).
+Run folder `validation/2026-12-11/` on the external drive. AMY year 2022; TMY and DDY from 2008-2022; independent TMY: TMYx 2011-2025. The commit that made the products was not recorded: this run predates the field in `DONE.json`. Their `DONE.json` files give the finish times 2026-12-11T23:49:18+00:00 to 2026-12-12T00:26:22+00:00 UTC. The checks below ran at commit `1dc099b`.
 
 ### Summary
 
 | Station | Mode run | AC1 | AC2 same-year (DB) | AC2 same-year (dew point) | AC2 same-year (GHI) | Months compared | AC7 (centroid) | EnergyPlus |
 |---|---|---|---|---|---|---|---|---|
-| Chicago O'Hare | station | PASS | PASS | PASS | **FAIL** | 10 of 12 | PASS (-2.0 min) | pass |
+| Chicago O'Hare | station | PASS | PASS | PASS | PASS with 1 waived month | 10 of 12 | PASS (-2.0 min) | pass |
 | Frankfurt Main | reanalysis | PASS | PASS | PASS | PASS | 9 of 12 | PASS (+1.6 min) | pass |
 | Singapore Changi | reanalysis | PASS | PASS | PASS | PASS | 9 of 12 | PASS (+3.5 min) | pass |
 
@@ -113,20 +119,22 @@ Equality with the regularised observations at observed hours (EPW value vs a sec
 | wind_dir_deg | 8672 | 8672 | 0 | 0 | 0.000 | 0.5 |
 | wind_speed_ms | 8760 | 8760 | 0 | 0 | 0.000 | 0.05 |
 
-**AC2 (same-year criterion)** **FAIL** against `USA_IL_Chicago.OHare.Intl.AP.725300_TMYx.2011-2025.epw`: each TMYx month against MeteoMan's 2008-2022 history for the same month in the year TMYx took it from; 10 of 12 months comparable, not comparable (TMYx source year outside the history): Mar, Aug. Delta = MeteoMan - TMYx.
+**AC2 (same-year criterion)** PASS with 1 waived month against `USA_IL_Chicago.OHare.Intl.AP.725300_TMYx.2011-2025.epw`: each TMYx month against MeteoMan's 2008-2022 history for the same month in the year TMYx took it from; 10 of 12 months comparable, not comparable (TMYx source year outside the history): Mar, Aug. Delta = MeteoMan - TMYx.
 
 | Month | Jan | Feb | Mar | Apr | May | Jun | Jul | Aug | Sep | Oct | Nov | Dec | Max/mean \|d\| |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | TMYx source year | 2016 | 2011 | 2024 (n/c) | 2019 | 2020 | 2016 | 2018 | 2023 (n/c) | 2015 | 2015 | 2022 | 2020 | |
 | DB mean delta (K) | -0.01 | -0.00 | n/c | +0.09 | +0.38 | -0.01 | +0.00 | n/c | +0.00 | +0.09 | +0.12 | -0.01 | 0.38 / 0.07 |
 | DP mean delta (K) | +0.02 | +0.02 | n/c | -0.36 | -0.33 | -0.60 | -1.26 | n/c | -0.18 | +0.05 | -0.13 | -0.09 | 1.26 / 0.30 |
-| GHI delta (%) | -11.7 | **-26.3** | n/c | -5.2 | -0.9 | -3.3 | -5.3 | n/c | -2.8 | +2.5 | -4.9 | -3.3 | annual -5.1 |
+| GHI delta (%) | -11.7 | **-26.3** (waived) | n/c | -5.2 | -0.9 | -3.3 | -5.3 | n/c | -2.8 | +2.5 | -4.9 | -3.3 | annual -5.1 |
 | GHI MeteoMan (kWh/m2) | 52 | 62 | n/c | 136 | 172 | 196 | 197 | n/c | 132 | 93 | 64 | 48 | 1153 |
 | GHI TMYx (kWh/m2) | 59 | 84 | 129 | 143 | 174 | 203 | 208 | 177 | 136 | 90 | 67 | 50 | 1215 |
 
-DB: months PASS (limit 1.5 K), mean over the comparable months PASS (limit 0.8 K). Dew point: months PASS (limit 2.0 K), mean PASS (limit 1.0 K). GHI: months **FAIL** (15 % or 3 kWh/m2), annual over the comparable months PASS (limit 8 %). Bold = outside tolerance; n/c = not comparable.
+DB: months PASS (limit 1.5 K), mean over the comparable months PASS (limit 0.8 K). Dew point: months PASS (limit 2.0 K), mean PASS (limit 1.0 K). GHI: months PASS (15 % or 3 kWh/m2; waived months count as passed here and are listed below), annual over the comparable months PASS (limit 8 %). Bold = outside tolerance; n/c = not comparable.
 
 Months outside tolerance: GHI: Feb.
+
+**Waived month:** February 2011 GHI -26.3 % (limit 15 %): **FAIL (waived by owner)**, owner 2026-12-12. It is a failed month, not a pass; the tolerance is unchanged. TMYx reports clear-sky-like irradiance on overcast days over snow (kt 0.57-0.68 under 10/10 sky cover on 23-25 Feb 2011); on clear days both files agree within 5 %. See Findings.
 
 AC2 diagnostic, typical-year table (MeteoMan TMY, 2008-2022 selection, against the TMYx typical year; different selection method and window, so it is reported, not a pass criterion; it would be **FAIL** against the tolerances):
 
@@ -170,7 +178,7 @@ Equality with observations: not applicable (reanalysis mode: no station observat
 | GHI MeteoMan (kWh/m2) | 25 | n/c | 99 | 130 | 154 | 171 | 163 | 143 | 100 | n/c | n/c | 21 | 1005 |
 | GHI TMYx (kWh/m2) | 25 | 49 | 93 | 140 | 166 | 171 | 166 | 153 | 103 | 57 | 28 | 20 | 1038 |
 
-DB: months PASS (limit 1.5 K), mean over the comparable months PASS (limit 0.8 K). Dew point: months PASS (limit 2.0 K), mean PASS (limit 1.0 K). GHI: months PASS (15 % or 3 kWh/m2), annual over the comparable months PASS (limit 8 %). Bold = outside tolerance; n/c = not comparable.
+DB: months PASS (limit 1.5 K), mean over the comparable months PASS (limit 0.8 K). Dew point: months PASS (limit 2.0 K), mean PASS (limit 1.0 K). GHI: months PASS (15 % or 3 kWh/m2; waived months count as passed here and are listed below), annual over the comparable months PASS (limit 8 %). Bold = outside tolerance; n/c = not comparable.
 
 AC2 diagnostic, typical-year table (MeteoMan TMY, 2008-2022 selection, against the TMYx typical year; different selection method and window, so it is reported, not a pass criterion; it would be **FAIL** against the tolerances):
 
@@ -220,7 +228,7 @@ Equality with observations: not applicable (reanalysis mode: no station observat
 | GHI MeteoMan (kWh/m2) | 156 | n/c | 165 | n/c | 144 | n/c | 143 | 140 | 145 | 150 | 129 | 126 | 1297 |
 | GHI TMYx (kWh/m2) | 154 | 150 | 173 | 154 | 146 | 134 | 151 | 151 | 146 | 153 | 130 | 126 | 1331 |
 
-DB: months PASS (limit 1.5 K), mean over the comparable months PASS (limit 0.8 K). Dew point: months PASS (limit 2.0 K), mean PASS (limit 1.0 K). GHI: months PASS (15 % or 3 kWh/m2), annual over the comparable months PASS (limit 8 %). Bold = outside tolerance; n/c = not comparable.
+DB: months PASS (limit 1.5 K), mean over the comparable months PASS (limit 0.8 K). Dew point: months PASS (limit 2.0 K), mean PASS (limit 1.0 K). GHI: months PASS (15 % or 3 kWh/m2; waived months count as passed here and are listed below), annual over the comparable months PASS (limit 8 %). Bold = outside tolerance; n/c = not comparable.
 
 AC2 diagnostic, typical-year table (MeteoMan TMY, 2008-2022 selection, against the TMYx typical year; different selection method and window, so it is reported, not a pass criterion; it would be PASS against the tolerances):
 
@@ -252,15 +260,27 @@ Passed: AC1 at all three stations, now on all 11 observed variables at Chicago a
 attribution present everywhere; AC2 (same-year) at Frankfurt and Singapore on all three variables
 and at Chicago for DB and dew point; AC7 (centroid) at all three stations (Chicago -2.0 min,
 Frankfurt +1.6 min, Singapore +3.5 min against a +-10 min limit); `eplus_check.py` on all 6 EPW and
-3 DDY files (0 severe, 0 fatal; EnergyPlus 26.2.0, aarch64 Linux). Failed or open:
+3 DDY files (0 severe, 0 fatal; EnergyPlus 26.2.0, aarch64 Linux). Chicago AC2 GHI passes only with
+the one waived month in item 1. Failed or open:
 
-1. **Chicago AC2 (same-year) GHI, February 2011: -26.3 % (62 against 84 kWh/m2; limit 15 %).**
-   This is the only month outside a tolerance in the same-year comparison. In that month DB
-   and dew point equal TMYx to 0.0 K and 0.02 K, so both files see the same weather but not the
-   same irradiance. MeteoMan's GHI (NASA POWER) is lower than TMYx in 9 of the 10 comparable
-   months (-0.9 to -11.7 %, October +2.5 %), annual -5.1 % (inside 8 %). The cause of the
-   February gap was not isolated here (a different solar source or model is the likely reason; this
-   needs a look at the POWER and TMYx values for that month).
+1. **Chicago AC2 (same-year) GHI, February 2011: -26.3 % (62 against 84 kWh/m2; limit 15 %).
+   Waived by the owner on 2026-12-12 (decision C1) as one explained station-month: shown as
+   "FAIL (waived by owner)", never as a pass; Chicago's AC2 verdict reads "PASS with 1 waived
+   month". The tolerance is unchanged and the waiver is the named entry `AC2_WAIVERS` in the
+   script.** This is the only month outside a tolerance in the same-year comparison. In that
+   month DB and dew point equal TMYx to 0.0 K and 0.02 K, so both files see the same weather but
+   not the same irradiance. Daily diagnosis (architect, daily sums from the 2008-2022 history
+   against the TMYx file's own sky and snow columns): on clear days the two files agree within
+   5 % (Feb 4 -1.5 %, Feb 10 -5.2 %, Feb 18 +4.3 %, Feb 19 -1.3 %), with DB equal to 0.1 K on every
+   day. The whole gap comes from overcast days with snow on the ground (the month after the
+   1-2 Feb 2011 blizzard; TMYx snow depth 14-53 cm until Feb 17): on Feb 23-25 the TMYx file itself
+   reports 10/10 total sky cover with a daily clearness index kt of 0.57-0.68, which is implausibly
+   high for a fully overcast day, while MeteoMan (NASA POWER) gives 0.28-0.35; on Feb 1, 5, 6 and 11
+   MeteoMan is 42-49 % lower. Both are satellite-model products, so the comparison cannot say
+   which is right, but the evidence points at the reference file's cloudy days over snow, not at a
+   MeteoMan defect. MeteoMan's GHI (NASA POWER) is lower than TMYx in 9 of the 10 comparable
+   months (-0.9 to -26.3 %; -0.9 to -11.7 % without February, October +2.5 %), annual -5.1 %
+   (inside 8 %).
 2. **Not comparable months: 8 of 36** (Chicago March 2024 and August 2023; Frankfurt February 2023,
    October and November 2024; Singapore February 2025, April 2023, June 2024). TMYx drew them from
    years after 2022, so MeteoMan's 2008-2022 history has nothing to compare them with. They are not
@@ -277,8 +297,8 @@ Frankfurt +1.6 min, Singapore +3.5 min against a +-10 min limit); `eplus_check.p
    selection and window differences: it would fail the tolerances, and it is not the criterion.
 4. **AC7 peak-hour rule (diagnostic): Chicago 84.7 % over the 15 years (487 of 575 tested days;
    86.7 % on the AMY year), Frankfurt 91.1 %, Singapore 70 % on 10 days.** The centroid shows no
-   timing offset at any station, so a time shift is not the cause. The misses are one hour early
-   or late (Chicago 21 and 62 of 575). The rule looks at a single peak hour, so where solar noon
+   timing offset at any station, so a time shift is not the cause. The misses are mostly one hour early
+   or late (Chicago 21 and 62 of 575; 5 are two hours off, 1 early and 4 late). The rule looks at a single peak hour, so where solar noon
    is not near the middle of an hour a small difference between neighbouring hours flips it, and
    NASA POWER hourly values come from a 3-hourly satellite product. At Chicago 757 of 1332 clear
    days are excluded because solar noon lies within 10 min of an hour boundary. Singapore has 27
