@@ -159,6 +159,14 @@ Then open <http://127.0.0.1:8000> (`/api/health` and `/docs` also work).
 - One container is one server process and owns its jobs database: do not run two containers on the
   same `/data`.
 
+### ERA5 requests and timing
+
+A job sends **one CDS request per run of consecutive years that are not yet in the cache**
+(before: one per year, each waiting in the CDS queue on its own). The reply is split into the
+usual per-year cache entries, so a later job for other years reuses them. If the CDS refuses a
+request as too large, it is split in half and retried (logged as `splitting`). The progress
+text reads `fetch: waiting for the CDS to deliver ERA5 2011-2025` while a request is open.
+
 ### Environment variables
 
 | Variable | Default (image) | Meaning |

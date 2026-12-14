@@ -1,0 +1,62 @@
+"""One live 3-year batched ERA5 request (Frankfurt) and comparison with the per-year cache."""
+
+import json
+import logging
+import sys
+import time
+from pathlib import Path
+
+import pandas as pd
+
+from meteoman.core.cache import RawCache
+from meteoman.core.model import Site
+from meteoman.sources import era5
+
+logging.basicConfig(level=logging.INFO, stream=sys.stdout, format="%(levelname)s %(message)s")
+DATA = Path("/Volumes/Samsung USB/hermes/data/MeteoMan")
+SITE = Site(lat=50.03, lon=8.54, elevation_m=110.0, tz_offset_h=1.0, name="Frankfurt")
+ALL = frozenset(era5.PROVIDED)
+YEARS = [2019, 2020, 2021]
+KEY = era5.location_key(SITE.lat, SITE.lon)
+
+target = DATA / "cache-batchcheck"
+target.mkdir(exist_ok=True)
+
+
+class Timed:
+    def __init__(self):
+        self.inner = era5.CdsApiClient()
+        self.calls = []
+
+    @property
+    def url(self):
+        return self.inner.url
+
+    def retrieve(self, dataset, request):
+        t0 = time.monotonic()
+        try:
+            return self.inner.retrieve(dataset, request)
+        finally:
+            self.calls.append((request["date"], round(time.monotonic() - t0, 1)))
+
+
+client = Timed()
+batch = era5.Era5Adapter(client, cache=RawCache(target))
+t0 = time.monotonic()
+got = batch.fetch_years(SITE, YEARS, ALL)
+wall = time.monotonic() - t0
+print("retrieve calls:", client.calls, "wall s:", round(wall, 1))
+
+ref = era5.Era5Adapter(None, cache=RawCache(DATA / "cache"))
+for y in YEARS:
+    try:
+        r = ref.fetch_year(SITE, y, ALL)
+    except Exception as exc:  # no cached per-year entry would mean a live call: stop
+        print(y, "no per-year reference:", type(exc).__name__)
+        continue
+    assert r.meta["cache_hit"], y
+    pd.testing.assert_frame_equal(r.frame, got[y].frame, check_exact=True)
+    print(y, "frame identical to per-year entry:", r.frame.shape,
+          "elev", r.meta["elevation_estimate_m"], got[y].meta["elevation_estimate_m"])
+    same = (target / "era5" / KEY / f"{y}.gz").exists()
+    print(y, "sidecar keys:", sorted(json.loads((target / "era5" / KEY / f"{y}.json").read_text())), same)

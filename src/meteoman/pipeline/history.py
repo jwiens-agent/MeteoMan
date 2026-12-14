@@ -180,7 +180,7 @@ class _Progress:
         if self._fn is not None:
             self._fn(stage, fraction)
 
-    def span(self, stage: str, lo: float, hi: float, done: int, total: int) -> None:
+    def span(self, stage: str, lo: float, hi: float, done: float, total: int) -> None:
         self(stage, lo + (hi - lo) * (done / total if total else 1.0))
 
 
@@ -285,6 +285,32 @@ class _Run:
         use = self._use(adapter, role)
         out: list[SourceData] = []
         failed: list[int] = []
+        batch = getattr(adapter, "fetch_years", None)  # ERA5 only: one CDS request per run
+        if batch is not None:
+            ok = [y for y in wanted if avail is not None and y in avail]
+            failed.extend(y for y in wanted if y not in ok)
+
+            def on_batch(done: float, total: int, note: str | None) -> None:
+                # coarse: a request in flight counts half its years and names itself in the
+                # stage text; the bar moves when the request is sent and when it returns
+                stage = f"fetch: {note}" if note else "fetch"
+                self.prog.span(stage, span[0], span[1], done, total)
+
+            try:
+                got = batch(self.site, ok, variables, on_batch)
+            except SourceUnavailable as exc:
+                if not tolerate:
+                    raise
+                log.warning("%s: years %s unavailable: %s", adapter.name, ok, exc)
+                failed.extend(ok)
+            else:
+                for year in ok:
+                    out.append(got[year])
+                    use.years.append(year)
+                    use.meta.append(dict(got[year].meta))
+            self.prog.span("fetch", span[0], span[1], 1, 1)
+            use.failed_years.extend(failed)
+            return out, failed
         for i, year in enumerate(wanted):
             if avail is None or year not in avail:
                 failed.append(year)
