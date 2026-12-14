@@ -159,4 +159,4 @@ Full suite: `uv run ruff check .`, `ruff format --check .`, `scripts/check_licen
 Acceptance criteria: items 1-5 each have a test; item 6 checked by reading; item 7 (`gh pr ready 48`) done after PASS. Uncovered: none.
 Handoff: accurate. Minor: the `check` note says a key placeholder is needed (confirmed in round 2).
 
-Exact-head CI run: see the line appended below after the final head's check finished.
+Exact-head CI: tester head 104049c (developer 5747a4b plus my tests and report): job `ci` passed (5m33s), run 49358565008 (https://github.com/jwiens-agent/MeteoMan/actions/runs/49358565008); it was the only check. A final report-only commit that adds this line has its own `ci` run on the PR.
