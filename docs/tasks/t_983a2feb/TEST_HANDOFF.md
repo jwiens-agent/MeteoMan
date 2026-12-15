@@ -87,9 +87,24 @@ Missing `;` rules (tokenizer, every object incl. ignored): (a) a field with non-
 32. Day with `;` deleted, and day with `;` typed as `,`, before the next day (or a `Site:Location`): error at the first day's line 1.
 33. Extra-fields error is unchanged when the last `,` runs into an unknown object type (`Foo;`).
 34. `Month = 1e999` / `-1e999`, `Daily Dry-Bulb Temperature Range = 1e999`, `Latitude = 1e999`: `DdyParseError` with line and IDD field name, message contains "finite"; no `OverflowError`, no `inf`.
-35. `Month = 7.0000000000000001`: `DdyParseError` ("whole number") at the Month line. `7`, `7.0`, `0.7e1`, `70e-1`, `+7` are accepted as Month 7.
+35. `Month = 7.0000000000000001` now reads as Month 7 (round 2: integer fields use the finite float; the old "whole number" rejection is gone). `7`, `7.0`, `0.7e1`, `70e-1`, `+7` also give 7; `7.5` is still rejected ("whole number").
 
 Known limit: a day whose name is exactly `SizingPeriod:DesignDay` or `Site:Location` alone on its own line is read as a typed-`,` boundary (architect rule b).
 
 Full suite: `TMPDIR=~/scratch/x uv run pytest -n auto --dist loadfile`.
 Note: in the developer's sandbox the full suite is killed for memory (exit 137 in tests/eplus and tests/unit/products); `tests/unit/ddy` (359 passed) and the other ddy-importing unit files pass. CI is the full-suite check.
+
+## Round 2
+
+Change: integer fields in `_convert` use the finite float (`num.is_integer()`, then `int(num)`); the `Decimal` import is gone, so `decimal.InvalidOperation` can no longer escape.
+
+Check each through `read_ddy` on a valid file with only Month changed (e.g. `golden_four_days.ddy`). Every error must be `DdyParseError` (exactly that type) with the Month line and the field name `Month`:
+- R2-1. Month `1e-9999999999999999999` -> `DdyParseError` (reads as 0, below minimum 1).
+- R2-2. Month `0e9999999999999999999` -> `DdyParseError` (below minimum 1).
+- R2-3. Month `1e300`, `1e999`, `-1e999`, `inf`, `nan` -> `DdyParseError`.
+- R2-4. Month `9` repeated 400 times -> `DdyParseError` (above maximum or not finite), no `OverflowError`.
+- R2-5. Month `7.0000000000000001` -> 7. Month `7.5` -> `DdyParseError` "whole number".
+- R2-6. Try the same extreme values in Day of Month; same result expected.
+- R2-7. OWNER_GUIDE.md line 39 states rule (a), rule (b) and the two known limits.
+
+Full suite: `TMPDIR=~/scratch/x uv run pytest -n auto --dist loadfile`; ddy tests only: `uv run pytest tests/unit/ddy -q`.

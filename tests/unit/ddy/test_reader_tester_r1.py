@@ -106,14 +106,13 @@ def test_latitude_nonfinite():
     assert e.line == 3 and "Latitude" in e.message
 
 
-def test_month_lossy_rejected_with_line_and_field():
-    e = err(LOC + day({1: "7.0000000000000001"}))
-    assert e.line == LOC.count("\n") + 3 and "Month" in e.message
+def test_month_float_rounded_reads_as_seven():
+    assert read_ddy(LOC + day({1: "7.0000000000000001"})).days[0].fields["month"].value == 7
 
 
-def test_day_of_month_lossy_rejected():
-    e = err(LOC + day({2: "21.0000000000000001"}))
-    assert e.line == LOC.count("\n") + 4
+def test_day_of_month_float_rounded_reads_as_21():
+    p = read_ddy(LOC + day({2: "21.0000000000000001"}))
+    assert p.days[0].fields["day_of_month"].value == 21
 
 
 @pytest.mark.parametrize("val", ["7", "7.0", "0.7e1", "70e-1", "+7"])

@@ -998,10 +998,23 @@ def test_nonfinite_real_field_in_site_location():
     assert (e.line, "Latitude" in e.message) == (3, True)
 
 
-def test_lossy_integer_month_is_rejected():
-    e = err(day_text(month="7.0000000000000001"))
+def test_float_rounded_integer_month_reads_as_seven():
+    # Round 2: integer fields use the finite float (T6 precedent), no Decimal.
+    assert read_ddy(day_text(month="7.0000000000000001")).days[0].fields["month"].value == 7
+
+
+@pytest.mark.parametrize("month", ["1e-9999999999999999999", "0e9999999999999999999"])
+def test_extreme_exponent_month_is_a_line_aware_parse_error(month):
+    e = err(day_text(month=month))
+    assert type(e) is DdyParseError
     assert e.line == line_of("month")
-    assert "Month" in e.message and "whole number" in e.message
+    assert "Month" in e.message and "minimum" in e.message
+
+
+def test_huge_integer_month_is_a_line_aware_parse_error():
+    e = err(day_text(month="9" * 400))
+    assert type(e) is DdyParseError
+    assert e.line == line_of("month") and "Month" in e.message
 
 
 @pytest.mark.parametrize("month", ["7.0", "0.7e1", "7", "70e-1", "+7"])

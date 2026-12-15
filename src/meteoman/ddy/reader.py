@@ -14,7 +14,6 @@ import re
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from decimal import Decimal
 
 from meteoman.core.errors import MeteoManError
 from meteoman.ddy.fields import (
@@ -206,10 +205,9 @@ def _convert(spec: FieldSpec, raw: _RawField) -> float | int | str:
         raise DdyParseError(line, f"{name} {text} is not a finite number{_with_units(spec)}")
     value: float | int = num
     if spec.kind == "integer":
-        exact = Decimal(text)  # exact: 7.0000000000000001 is not 7
-        if exact != exact.to_integral_value():
+        if not num.is_integer():
             raise DdyParseError(line, f"{name} {text} must be a whole number")
-        value = int(exact)
+        value = int(num)
     unit = _with_units(spec)
     if spec.minimum is not None and num < spec.minimum:
         raise DdyParseError(

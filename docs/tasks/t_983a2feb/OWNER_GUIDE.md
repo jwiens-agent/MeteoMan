@@ -36,7 +36,7 @@ for d in p.days[:3]: print(d.line, d.name, d.fields['max_dry_bulb'].value)
 ## Known limits
 - Only `Site:Location` and `SizingPeriod:DesignDay` are read; other objects are listed and skipped. Schedule contents are not read, so a day that uses a schedule is read but cannot be charted later.
 - No real ASHRAE or TMYx file was tested, by licence rule; the fixture is synthetic. Real files on the owner's drive arrive with T39's external test.
-- A missing `;` is reported on the object's first line. If the next object's type follows directly in the same field the reader says so; other kinds of mistakes may be reported as "more fields" or at the end of the file.
+- A missing `;` is reported on the object's first line, for every object including ignored ones. Two rules find it: (a) a field with text on both sides of a line break means a `;` was deleted; (b) a field that starts a new line and is exactly `Site:Location` or `SizingPeriod:DesignDay` means the `;` was typed as `,`. Known limits: a deleted `;` after an ignored object (for example `Version,26.2`) followed by a day on the same line can swallow that day; and a day named exactly `Site:Location` on its own line is rejected. Other kinds of mistakes may be reported as "more fields" or at the end of the file.
 - The day-of-month check uses a non-leap year (Feb 29 is rejected), the same rule as the writer.
 - An extra blank field after the last IDD field counts as "more fields" (EnergyPlus does too).
 - Not tested: files over 10 MB (the size limit belongs to T39's upload route).
