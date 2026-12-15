@@ -168,11 +168,15 @@ request as too large or over a cost or limit, it is split in half and retried (l
 `splitting`); a connection failure is not split and fails as before.
 
 A job without an elevation first sends one separate one-year request (the elevation estimate), so a
-cold job is then two requests; give `elevation_m` and it is one. The `ERA5 request: ...` line is an
-INFO log that `meteoman serve` does not print by default. To see it:
+cold job is then two requests; give `elevation_m` and it is one (the counts hold for an empty cache and
+no too-large rejection). The `ERA5 request: ...` line is an INFO log that `meteoman serve` does not print,
+and `python -c` logging does not reach the spawned job workers. Start the server through the launcher
+file, which sets up logging at the top level so the workers get it too:
 
 ```bash
-uv run python -c "import logging, sys; logging.basicConfig(level=logging.INFO); from meteoman.__main__ import main; sys.exit(main(['serve']))"
+uv run python docs/tasks/t_0aa5ed75/serve_with_era5_log.py     # ERA5_OFFLINE_FAKE=1 answers from a fake, no key
+curl -s -X POST localhost:8000/api/jobs -H 'Content-Type: application/json' \
+  -d '{"product":"tmy","mode":"reanalysis","location":{"lat":50.03,"lon":8.54,"elevation_m":112},"period":{"start_year":2019,"end_year":2021}}'
 ```
 
 The job's progress text reads `fetch: waiting for the CDS to deliver ERA5 2011-2025` while a

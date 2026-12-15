@@ -19,23 +19,40 @@ I tested it live once: 3 years for Frankfurt (2019–2021) went out as **one** r
   separate one-year request for the first requested year to estimate the elevation (the "preflight"). That year is then cached,
   so a cold job without elevation is **two** requests (first year, then the rest in one). **Give an elevation in the
   job** (for Frankfurt: 112 m) and a cold job is exactly **one** request.
-- The `ERA5 request: ...` line is an INFO log, and `meteoman serve` does not show INFO lines of MeteoMan
-  by default (only uvicorn's own). Start the server like this instead; it prints them:
+- The `ERA5 request: ...` line is an INFO log, and `meteoman serve` does not print it. Jobs run in
+  *spawned* worker processes, so a `logging.basicConfig` typed into `python -c` only reaches the parent
+  and the workers stay silent. Use the launcher file `docs/tasks/t_0aa5ed75/serve_with_era5_log.py`: it sets
+  up logging at the top of the file, so every worker that re-imports it gets the same set-up.
+
+**Start the server** (from the repository root; it keeps running, so use a second shell for the `curl` commands):
 ```bash
-export METEOMAN_DATA_DIR=~/scratch/owner-era5-new     # a cold, empty folder for the branch run
+unset METEOMAN_CACHE_DIR METEOMAN_JOBS_DIR            # no overrides: the cache lives under the data dir
+mkdir -p "/Volumes/Samsung USB/hermes/data/MeteoMan/owner-era5-new"   # a cold, empty folder for the branch run
+export METEOMAN_DATA_DIR="/Volumes/Samsung USB/hermes/data/MeteoMan/owner-era5-new"
 export CDSAPI_KEY=...                                 # your key, not written anywhere
-uv run python -c "import logging, sys; logging.basicConfig(level=logging.INFO); from meteoman.__main__ import main; sys.exit(main(['serve']))"
+uv run python docs/tasks/t_0aa5ed75/serve_with_era5_log.py
 ```
-Use a **different** empty folder for the same job on `main` (for example `~/scratch/owner-era5-main`), otherwise the second
-run finds the first run's cache. Or skip the log and count files (step 4).
+Use a **different** empty folder for the same job on `main` (for example `owner-era5-main`), otherwise the second
+run finds the first run's cache. Without a key, add `export ERA5_OFFLINE_FAKE=1` before the last line: every ERA5
+request is then answered by a built-in fake and logged as `FAKE CDS retrieve: <dates>` (no CDS key and no CDS request; this is how it was tested). The job still fetches solar data from NASA POWER over the
+internet, so the demo needs a network connection either way, and the server log then also shows `POWER request` lines.
+
+**Send a job.** The web page cannot send `elevation_m`, so use `curl` (the server is on port 8000):
+```bash
+curl -s -X POST localhost:8000/api/jobs -H 'Content-Type: application/json' \
+  -d '{"product":"tmy","mode":"reanalysis","location":{"lat":50.03,"lon":8.54,"elevation_m":112},"period":{"start_year":2019,"end_year":2021}}'
+```
+It answers `{"job_id":"..."}`. Poll `curl -s localhost:8000/api/jobs/<job_id>` until `"state":"succeeded"`.
+The counts below (1 request with elevation, 2 without) hold for a **cold, unsplit** run: an empty cache and no
+too-large rejection from the CDS.
 
 1. **First run, branch.** Start a reanalysis job for Frankfurt (lat 50.03, lon 8.54, **elevation 112**), years 2019-2021.
-   In the log you see one line `ERA5 request: dataset=... dates=2019-01-01/2021-12-31 (3 year(s))`. The job page shows
+   In the server's output you see one line `ERA5 request: dataset=... dates=2019-01-01/2021-12-31 (3 year(s))` (with the fake also `FAKE CDS retrieve: 2019-01-01/2021-12-31`). The job page shows
    `fetch: waiting for the CDS to deliver ERA5 2019-2021`; the bar moves to about half of the fetch step when the request goes out and to the end when it returns.
-   Without the elevation you would see first a one-year line (`dates=2019-01-01/2019-12-31`), then `2020-01-01/2021-12-31`.
-   On `main` the same job logs three lines, one per year, each with its own wait.
-2. **Cached run.** Start the same job again. No `ERA5 request` line, and the fetch step finishes at once.
-3. **Partly cached.** Ask for one more year at the front, 2018-2021. One request, for `2018-01-01/2018-12-31`.
+   Without `elevation_m` (and a new point, e.g. lat 48.14, lon 11.58) you see first a one-year line (`dates=2019-01-01/2019-12-31`), then `2020-01-01/2021-12-31`.
+   Before this change the same job sent three requests, one per year, each with its own wait (not re-run here).
+2. **Cached run.** Send the same `curl` again. No `ERA5 request` line, and the fetch step finishes at once.
+3. **Partly cached.** Send the same `curl` with `"start_year":2018`. One request, for `2018-01-01/2018-12-31`.
 4. **Count without any log.** `ls $METEOMAN_DATA_DIR/cache/era5/*/` after the first run shows one `<year>.gz` and `<year>.json` per year
    (2019, 2020, 2021). The number of requests is not in the files; the log line or the progress text is the evidence.
    For a cold 15-year job with elevation: old = 15 requests, new = 1 (2 if a gap of cached years splits the range).
@@ -66,3 +83,11 @@ run finds the first run's cache. Or skip the log and count files (step 4).
   extra requests. I did not test that against the real CDS.
 - `products/common.py` still calls `fetch_year` for single years (pressure check); unchanged.
 - One unrelated EPW reader test crashed a worker once on the developer sandbox and passed when rerun; CI is the check.
+
+## Round 2 changes (after the second review)
+- Only a *rejection by the CDS* splits a request. Every connection, timeout, chunked-transfer, decoding or local file error
+  (`OSError` except an HTTP error status) is a transport error: one request, no split, however its text reads.
+- A damaged CDS reply is never cached and always raises `Era5FormatError`: a row with the wrong number of fields (for
+  example a truncated last row), an empty or non-numeric value, a non-finite coordinate, a date that does not exist
+  (`2021-02-30`), bad UTF-8 or a broken zip. Times with and without `Z` may be mixed in one year.
+- The demo above now works as written: it was run against a local server with the offline fake (output in `TEST_HANDOFF.md`).

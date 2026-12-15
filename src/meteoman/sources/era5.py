@@ -37,6 +37,7 @@ import re
 import tempfile
 import threading
 import zipfile
+import zlib
 from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol, runtime_checkable
@@ -169,9 +170,17 @@ def _redact(text: str, key: str, raw_key: str) -> str:
 
 
 def _is_transport_failure(exc: BaseException) -> bool:
-    """True for connection failures and timeouts (no CDS answer), builtin or Requests."""
-    return isinstance(exc, ConnectionError | TimeoutError) or any(
-        c.__module__.startswith("requests.") and c.__name__ in {"ConnectionError", "Timeout"}
+    """True for everything that is not a provider rejection.
+
+    Every ``OSError`` except ``requests.HTTPError`` counts: all Requests exceptions
+    (connection, timeout, chunked or content decoding), the builtin connection and timeout
+    errors and local file errors. Only an HTTP error status or a CDS processing failure is a
+    rejection a smaller request can fix; :func:`is_size_error` judges those by message.
+    """
+    if not isinstance(exc, OSError):
+        return False
+    return not any(
+        c.__module__.startswith("requests.") and c.__name__ == "HTTPError"
         for c in type(exc).__mro__
     )
 
@@ -319,14 +328,14 @@ def split_csv_by_year(text: str) -> dict[int, bytes]:
     idx = cols.index("valid_time")
     head = header if header.endswith("\n") else header + "\n"
     rows: dict[int, list[str]] = {}
-    for line in lines[1:]:
+    for row_no, line in enumerate(lines[1:], start=2):
         if not line.strip():
             continue
         fields = _csv_fields(line)
-        if len(fields) <= idx:
+        if len(fields) != len(cols):
             raise Era5FormatError(
-                f"CDS CSV row has {len(fields)} field(s), valid_time is column {idx + 1}: "
-                f"{line.strip()[:80]!r}"
+                f"CDS CSV row {row_no} has {len(fields)} field(s), the header has "
+                f"{len(cols)}: {line.strip()[:80]!r}"
             )
         year = _utc_year(fields[idx])
         rows.setdefault(year, []).append(line if line.endswith("\n") else line + "\n")
@@ -369,13 +378,18 @@ def _span_label(run: list[int]) -> str:
 
 
 def _unzip_csv(payload: bytes) -> str:
-    if payload[:2] == b"PK":
-        with zipfile.ZipFile(io.BytesIO(payload)) as zf:
-            names = [n for n in zf.namelist() if n.lower().endswith(".csv")]
-            if len(names) != 1:
-                raise Era5FormatError(f"expected one CSV in the CDS archive, found {names}")
-            return zf.read(names[0]).decode("utf-8")
-    return payload.decode("utf-8")
+    try:
+        if payload[:2] == b"PK":
+            with zipfile.ZipFile(io.BytesIO(payload)) as zf:
+                names = [n for n in zf.namelist() if n.lower().endswith(".csv")]
+                if len(names) != 1:
+                    raise Era5FormatError(f"expected one CSV in the CDS archive, found {names}")
+                return zf.read(names[0]).decode("utf-8")
+        return payload.decode("utf-8")
+    except zipfile.BadZipFile as exc:
+        raise Era5FormatError(f"the CDS reply is a corrupt zip archive: {exc}") from None
+    except (UnicodeDecodeError, EOFError, zlib.error) as exc:
+        raise Era5FormatError(f"cannot decode the CDS reply: {exc}") from None
 
 
 def parse_csv(payload: bytes) -> tuple[pd.DataFrame, dict]:
@@ -396,9 +410,25 @@ def parse_csv(payload: bytes) -> tuple[pd.DataFrame, dict]:
     if raw.empty:
         raise Era5FormatError("CDS CSV has no rows")
 
-    index = pd.DatetimeIndex(pd.to_datetime(raw["valid_time"], utc=True), name="valid_time")
-    u = raw["u10"].to_numpy(float)
-    v = raw["v10"].to_numpy(float)
+    try:
+        index = pd.DatetimeIndex(
+            pd.to_datetime(raw["valid_time"], utc=True, format="ISO8601"), name="valid_time"
+        )
+    except (ValueError, TypeError, OverflowError) as exc:
+        raise Era5FormatError(f"CDS CSV has an unreadable valid_time: {exc}") from None
+    if index.isna().any():
+        raise Era5FormatError("CDS CSV has an empty valid_time")
+    numbers: dict[str, np.ndarray] = {}
+    for col in (*_CSV_COLUMNS, "latitude", "longitude"):
+        try:
+            values = raw[col].to_numpy(float)
+        except (ValueError, TypeError) as exc:
+            raise Era5FormatError(f"CDS CSV column {col} is not numeric: {exc}") from None
+        if not np.isfinite(values).all():
+            raise Era5FormatError(f"CDS CSV column {col} has an empty or non-finite value")
+        numbers[col] = values
+    u = numbers["u10"]
+    v = numbers["v10"]
     speed = np.hypot(u, v)
     # Meteorological direction: where the wind comes FROM, clockwise from north.
     direction = np.mod(270.0 - np.degrees(np.arctan2(v, u)), 360.0)
@@ -406,23 +436,23 @@ def parse_csv(payload: bytes) -> tuple[pd.DataFrame, dict]:
     # Rounding noise can leave a tiny negative accumulation.
     frame = pd.DataFrame(
         {
-            V.DRY_BULB: raw["t2m"].to_numpy(float) - 273.15,
-            V.DEW_POINT: raw["d2m"].to_numpy(float) - 273.15,
-            V.PRESSURE: raw["sp"].to_numpy(float),
+            V.DRY_BULB: numbers["t2m"] - 273.15,
+            V.DEW_POINT: numbers["d2m"] - 273.15,
+            V.PRESSURE: numbers["sp"],
             V.WIND_SPEED: speed,
             V.WIND_DIR: direction,
-            V.TOTAL_SKY: np.clip(raw["tcc"].to_numpy(float), 0.0, 1.0) * 10.0,
-            V.PRECIP: np.maximum(raw["tp"].to_numpy(float), 0.0) * 1000.0,
-            V.GHI: np.maximum(raw["ssrd"].to_numpy(float), 0.0) / 3600.0,
-            V.HORIZ_IR: np.maximum(raw["strd"].to_numpy(float), 0.0) / 3600.0,
+            V.TOTAL_SKY: np.clip(numbers["tcc"], 0.0, 1.0) * 10.0,
+            V.PRECIP: np.maximum(numbers["tp"], 0.0) * 1000.0,
+            V.GHI: np.maximum(numbers["ssrd"], 0.0) / 3600.0,
+            V.HORIZ_IR: np.maximum(numbers["strd"], 0.0) / 3600.0,
         },
         index=index,
     )
     frame = frame[~frame.index.duplicated(keep="first")].sort_index()
     raw_by_time = raw.assign(_t=index).drop_duplicates("_t").set_index("_t").sort_index()
     info = {
-        "grid_lat": float(raw["latitude"].iloc[0]),
-        "grid_lon": float(raw["longitude"].iloc[0]),
+        "grid_lat": float(numbers["latitude"][0]),
+        "grid_lon": float(numbers["longitude"][0]),
         "sp_pa": raw_by_time["sp"].to_numpy(float),
         "msl_pa": raw_by_time["msl"].to_numpy(float),
         "t2m_c": raw_by_time["t2m"].to_numpy(float) - 273.15,

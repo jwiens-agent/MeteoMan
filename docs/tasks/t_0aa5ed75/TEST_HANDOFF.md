@@ -91,3 +91,50 @@ All new tests are in `tests/unit/sources/test_era5_batch.py`; run `uv run pytest
 
 `CdsTransportError` and `is_size_error` are in `meteoman.sources.era5`. Docs to read: `OWNER_GUIDE.md` ("How to see the difference") and `README.md` ("ERA5 requests and timing"). They must say that a job without elevation sends one extra preflight request, and how to make the INFO lines show (start the server through `logging.basicConfig(level=logging.INFO)`).
 Full suite: `uv run pytest -n auto --dist loadfile` (CI is the gate; the pass count is in the card summary).
+
+## Round 2 (fix round, card t_4c4057c1)
+Setup: `git fetch origin && git checkout perf/era5-batch && git pull --ff-only origin perf/era5-batch`; `export TMPDIR=~/scratch/<your-card>/tmp` (create it).
+New tests: `tests/unit/sources/test_era5_round2.py`. Run `uv run pytest -q -n 0 tests/unit/sources/test_era5_round2.py` (expect 24 passed, 0 failed); the older tests in `tests/unit/sources` are unchanged and pass.
+
+| # | Test | Input | Expected | Criterion |
+|---|------|-------|----------|-----------|
+| T1 | `test_any_non_http_oserror_is_one_retrieve_no_split` (6 cases) | real `CdsApiClient`, fake `cdsapi` raising `ChunkedEncodingError("... too large, cost limit")`, `ContentDecodingError`, `ConnectionError`, `Timeout`, `FileNotFoundError("cost ...")`, `OSError("request too large")`; years 2019-2021 | `CdsTransportError`; exactly 1 retrieve (`2019-01-01/2021-12-31`); no `splitting` log | change 1 |
+| T2 | `test_chunked_encoding_error_with_too_large_text_makes_one_retrieve` | `ChunkedEncodingError("Connection broken: too large")`, years 2019-2020 | 1 retrieve, no split | change 1 (reviewer repro) |
+| T3 | `test_http_error_with_size_text_still_splits`, `test_http_429_control_does_not_split`, `test_non_oserror_cds_failure_is_not_transport` | `requests.HTTPError("403: request too large")`; `HTTPError("429 ... rate limit")`; plain `Exception("too large")` | first splits (calls `2019-2021`, `2019`); 429: 1 call; plain Exception is `CdsRequestError` but not `CdsTransportError` | change 1 (positive and control) |
+| T4 | `test_malformed_reply_raises_format_error_and_caches_nothing_for_the_year` (7 cases), through `fetch_years` with the full header and a real `RawCache`, years 2020-2021 | 2021-01-01 row missing its last field; same row with an empty longitude; `2021-02-30T00:00:00`; non-numeric `t2m`; invalid UTF-8; corrupt ZIP; `inf` latitude | `Era5FormatError` each; year 2021 not in the cache; whatever is cached parses | change 2 (reviewer repros: truncated row, calendar-invalid) |
+| T5 | `test_malformed_reply_through_fetch_year_is_a_format_error` (3) | same damage through `fetch_year(2021)` | `Era5FormatError`, nothing cached | change 2 |
+| T6 | `test_row_missing_its_last_field_names_the_row`, `test_row_with_extra_field_is_refused` | short or long row | `Era5FormatError` naming `row 3` / `row 2` | change 2a |
+| T7 | `test_mixed_naive_and_z_times_parse_and_are_cached` | every second row of the reply has `T...Z` | parses, years 2020 and 2021 cached, 8760 rows in 2021 | change 2c/2d(iii) |
+| T8 | `test_leap_day_is_valid_and_feb_30_is_not` | `2020-02-29` accepted by the splitter; `2021-02-30` refused by `parse_csv` | as stated | change 2 |
+
+### Item 3: the documented demo, run exactly as written (offline CDS fake)
+Commands (from the repository root; the fake needs no CDS key; the TMY job still calls NASA POWER, so this needs internet):
+```bash
+unset METEOMAN_CACHE_DIR METEOMAN_JOBS_DIR
+mkdir -p "/Volumes/Samsung USB/hermes/data/MeteoMan/owner-era5-new"
+export METEOMAN_DATA_DIR="/Volumes/Samsung USB/hermes/data/MeteoMan/owner-era5-new"
+export ERA5_OFFLINE_FAKE=1
+uv run python docs/tasks/t_0aa5ed75/serve_with_era5_log.py        # shell 1 (stays running)
+# shell 2, one job at a time, waiting ~15 s between them (poll /api/jobs/<id> for "state":"succeeded"):
+curl -s -X POST localhost:8000/api/jobs -H 'Content-Type: application/json' -d '{"product":"tmy","mode":"reanalysis","location":{"lat":50.03,"lon":8.54,"elevation_m":112},"period":{"start_year":2019,"end_year":2021}}'
+```
+Real server output (developer run, 2026-12-14; `dataset=reanalysis-era5-single-levels-timeseries` cut from the lines for width):
+```
+step 1 (cold, elevation 112, 2019-2021):
+INFO meteoman.sources.era5: ERA5 request: point=+50.03,+8.54 dates=2019-01-01/2021-12-31 (3 year(s))
+INFO fake-cds: FAKE CDS retrieve: 2019-01-01/2021-12-31
+step 2 (same curl again):               -> no ERA5 request line
+step 3 ("start_year":2018):
+INFO meteoman.sources.era5: ERA5 request: point=+50.03,+8.54 dates=2018-01-01/2018-12-31 (1 year(s))
+INFO fake-cds: FAKE CDS retrieve: 2018-01-01/2018-12-31
+no elevation (lat 48.14, lon 11.58, 2019-2021, cold):
+INFO meteoman.sources.era5: ERA5 request: point=+48.14,+11.58 dates=2019-01-01/2019-12-31
+INFO fake-cds: FAKE CDS retrieve: 2019-01-01/2019-12-31
+INFO meteoman.sources.era5: ERA5 request: point=+48.14,+11.58 dates=2020-01-01/2021-12-31 (2 year(s))
+INFO fake-cds: FAKE CDS retrieve: 2020-01-01/2021-12-31
+ls $METEOMAN_DATA_DIR/cache/era5/*/ -> +48.14,+11.58/: 2019 2020 2021 (.gz and .json each);  +50.03,+8.54/: 2018 2019 2020 2021
+```
+The spawned job workers printed the `ERA5 request` lines, which the old `python -c` recipe could not do. Stop the server with Ctrl-C afterwards.
+
+Full suite: `uv run pytest -n auto --dist loadfile`; CI is the gate. Developer sandbox note: it has a 3 GB memory limit and a full pytest run is OOM-killed there
+(workers die with "node down"; same on the unchanged base), so the developer ran every test file one by one (result in the card summary).
