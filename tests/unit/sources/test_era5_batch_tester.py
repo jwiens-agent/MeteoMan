@@ -106,3 +106,114 @@ def test_t7_no_credentials_in_sidecars(tmp_path, monkeypatch):
     for p in side:
         assert "SECRET-TESTER-KEY-123" not in p.read_text()
         json.loads(p.read_text())
+
+
+# ---- Round 1 (card t_3cca75f3): transport errors, malformed CSV ----
+import logging  # noqa: E402
+import sys  # noqa: E402
+import types  # noqa: E402
+
+from meteoman.sources.era5 import Era5FormatError, split_csv_by_year  # noqa: E402
+
+
+def _wrapper_calls(monkeypatch, exc):
+    calls = []
+
+    class Client:
+        def __init__(self, **kw):
+            pass
+
+        def retrieve(self, dataset, request, target):
+            calls.append(request["date"])
+            raise exc
+
+    monkeypatch.setitem(sys.modules, "cdsapi", types.SimpleNamespace(Client=Client))
+    monkeypatch.setenv(era5.KEY_VAR, "dummy-tester-key")
+    return calls
+
+
+def _transport_excs():
+    import requests
+
+    url = "Max retries exceeded with url: /api/retrieve/v1"
+    return [
+        requests.exceptions.ConnectionError(url),
+        requests.exceptions.ConnectTimeout(url),
+        requests.exceptions.ReadTimeout("timed out"),
+        ConnectionResetError("reset"),
+        # transport failure whose text looks like a size error must still not split
+        requests.exceptions.ConnectionError("too large cost limit exceeded " + url),
+    ]
+
+
+@pytest.mark.parametrize("idx", range(5))
+def test_r1_transport_failure_through_wrapper_one_retrieve_no_split(
+    tmp_path, monkeypatch, caplog, idx
+):
+    calls = _wrapper_calls(monkeypatch, _transport_excs()[idx])
+    adapter = ad(era5.CdsApiClient(), RawCache(tmp_path))
+    with caplog.at_level(logging.DEBUG), pytest.raises(CdsRequestError):
+        adapter.fetch_years(SITE, [2019, 2020, 2021], ALL)
+    assert calls == ["2019-01-01/2021-12-31"]
+    assert not [r for r in caplog.records if "rejected the request" in r.getMessage()]
+    assert not [r for r in caplog.records if "splitting" in r.getMessage()]
+
+
+def test_r1_real_size_rejection_through_wrapper_still_splits(tmp_path, monkeypatch, caplog):
+    calls = _wrapper_calls(monkeypatch, Exception("cost limits exceeded for this request"))
+    adapter = ad(era5.CdsApiClient(), RawCache(tmp_path))
+    with caplog.at_level(logging.INFO), pytest.raises(CdsRequestError):
+        adapter.fetch_years(SITE, [2019, 2020, 2021], ALL)
+    assert len(calls) > 1
+    assert calls[0] == "2019-01-01/2021-12-31"
+    assert any("splitting" in r.getMessage() for r in caplog.records)
+
+
+HDR = "valid_time,latitude,longitude,t2m\n"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        HDR + "\n,\n",  # too-short non-blank row
+        "time,latitude,longitude,t2m\n2021-01-01T00:00:00,1,2,3\n",  # no valid_time
+        "latitude,valid_time,t2m\n1,2021-01-01T00:00:00,3\n1\n",  # short row, later column
+        HDR + "garbage,1,2,3\n",  # unreadable time
+        HDR + "2021-01-01T00:00:00+02:00,1,2,3\n",  # non-UTC offset
+        HDR + "2021-01-01T00:00:00-05:00,1,2,3\n",
+        "",  # empty
+    ],
+)
+def test_r2_malformed_csv_raises_era5_format_error(text):
+    with pytest.raises(Era5FormatError):
+        split_csv_by_year(text)
+
+
+def test_r2_bom_header_accepted():
+    text = "\ufeff" + HDR + "2021-06-01T00:00:00,1,2,3\n2022-01-01T00:00:00,1,2,3\n"
+    got = split_csv_by_year(text)
+    assert sorted(got) == [2021, 2022]
+    assert got[2021].decode().startswith("valid_time")
+
+
+def test_r2_utc_offset_spellings_assigned_by_utc_year():
+    text = (
+        HDR
+        + "2021-12-31T23:00:00Z,1,2,3\n"
+        + "2022-01-01T00:00:00+00:00,1,2,3\n"
+        + "2022-01-01T01:00:00,1,2,3\n"
+    )
+    got = split_csv_by_year(text)
+    assert sorted(got) == [2021, 2022]
+    assert got[2022].decode().count("\n") == 3
+
+
+def test_r2_malformed_reply_through_fetch_years_is_format_error_and_caches_nothing(tmp_path):
+    class Bad:
+        def retrieve(self, dataset, request):
+            return (HDR + "2021-01-01T00:00:00,1\n").encode()
+
+    cache = RawCache(tmp_path)
+    with pytest.raises(Era5FormatError):
+        ad(Bad(), cache).fetch_years(SITE, [2021, 2022], ALL)
+    assert cache.years("era5", era5.location_key(SITE.lat, SITE.lon)) == []
