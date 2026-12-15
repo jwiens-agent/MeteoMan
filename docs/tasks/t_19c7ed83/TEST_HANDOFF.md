@@ -14,7 +14,7 @@ Note: the full suite needs RAM; if workers die with exit 137 or `INTERNALERROR .
 ## Offline cases
 | # | Test | Command | Expected | Covers |
 |---|------|---------|----------|--------|
-| 1 | Manifest sha256 equals case files | `uv run pytest -q tests/unit/ddy/test_ac11_manifest.py` | all pass (14 tests) | manifest + sha256 unit test |
+| 1 | Manifest sha256 equals case files | `uv run pytest -q tests/unit/ddy/test_ac11_manifest.py` | all pass (13 tests) | manifest + sha256 unit test |
 | 2 | Change a case file, rerun 1 (append a space to `north.ddy`, then `git checkout` it) | same | `test_manifest_sha256_matches_the_case_files` FAILS naming north.ddy | hashes catch edits |
 | 3 | References are complete | in 1: `test_committed_references_exist_with_24_hours_per_case_day` | passes: 4 CSVs, 7 north days and 4 south days, 24 rows each (168/96 data rows + header) | 24 hourly values |
 | 4 | Eplus tests skip without install | `uv run pytest -q tests/eplus/test_ddy_profiles_eplus.py` | all skipped, message names ENERGYPLUS_DIR | |
@@ -30,4 +30,4 @@ Note: the full suite needs RAM; if workers die with exit 137 or `INTERNALERROR .
 
 ## Edge cases
 - N5 (WB near DB, large range), N6 (range 0, pressure blank, DST Yes), N7 (pressure 20 % off, EnergyPlus replaced it with 83011 Pa), S2 (WB = DB) all run with 0 severe.
-- Full suite: `uv run pytest -n auto --dist loadfile`; expected 3059+14 passed, 28 skipped on CI (3059 passed on the first run, before the added tests).
+- Full suite: `uv run pytest -n auto --dist loadfile`; expected on CI (final head): 3061 passed, 28 skipped; eplus step: 22 passed.
