@@ -33,3 +33,22 @@ Uncovered: none. The PR description contents were not re-read by me beyond the c
 - `README.md` changed (a 7-line paragraph) although it is not in T36's Files list; harmless docs, but scope drift.
 - The handoff test count for the manifest file (13) and the commands were correct.
 - Local full-suite runs need `-n 2` because of memory.
+
+## Round 1 (tester)
+Developer head under test: ebada04. New file: `tests/unit/ddy/test_ac11_tester_r1.py` (8 cases, all PASS).
+
+| # | Case | Result |
+|---|------|--------|
+| R1 | Committed references load through `read_reference_csv` (24 values per variable) | PASS |
+| R2 | Swapped `hour` cells of two rows in a copy of `north_ts1.csv` -> `ValueError` naming file and row | PASS |
+| R3 | Whole rows swapped in `south_ts4.csv` -> `ValueError` | PASS |
+| R4 | `+0.00005` Pa on one pressure hour -> `compare_days` returns exactly 1 problem | PASS |
+| R5 | `+5e-10` and identical data -> no problems | PASS |
+| R6 | Gate is absolute: `INTEGRITY_TOLERANCE == 1e-9`, `+8e-5` Pa on ~83400 Pa (would pass a relative 1e-9) still fails | PASS |
+| R7 | ci.yml: `Tests` has `id: tests`; Cache/Download/EnergyPlus-check use `!cancelled() && steps.tests.outcome != 'skipped'` (no `success()`); upload still `failure()`; one `ci` job; timeout 15 | PASS |
+| R8 | `git diff origin/main...HEAD -- README.md` is empty | PASS |
+| R9 | Refresh route proven in CI: run 49484463057 (head 9b67ad8, temporary north.ddy edit): Tests failure; Cache EnergyPlus success; Download skipped (cache hit); EnergyPlus check success; Upload fresh EnergyPlus references success; artifact `eplus-references` 27422 bytes (not expired). Run 49486724048 (head 1b21ef8, edit reverted): success | PASS (checked with `gh run view`, `gh api .../artifacts`) |
+
+Commands: `uv run pytest -q tests/unit/ddy tests/eplus tests/unit/test_ci_skeleton_tester.py tests/unit/test_ci_timeout_15_tester.py` -> 503 passed, 22 skipped (EnergyPlus not available, aarch64); `uv run ruff check . && uv run ruff format --check . && uv run python scripts/check_licenses.py` clean (48 packages). Full suite not run locally (memory-killed in the sandbox); it runs in CI.
+
+Criteria: items 1-4 covered above; item 5 (docs) read-only checked in the handoff, no automated test. Handoff: clear and correct.
