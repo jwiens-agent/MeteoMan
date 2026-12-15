@@ -52,3 +52,32 @@ Two of my first-draft assertions were wrong (not product bugs): a row `valid_tim
 
 Commands: `uv run pytest -q -n 0 tests/unit/sources` -> 441 passed; `ruff check .`, `ruff format --check .`, `scripts/check_licenses.py` clean. Full suite not run locally (xdist/memory crashes in the sandbox as before); CI is the gate.
 Uncovered: optional `live_check.py.txt` hardening was skipped by the developer (optional). No live CDS requests made.
+
+---
+## Round 2 (card t_4c4057c1), developer head 9f409df
+
+New tests: `tests/unit/sources/test_era5_tester_r2.py` (16 cases; own fake `cdsapi` module through the real `CdsApiClient`).
+
+| Case | Result |
+|---|---|
+| ChunkedEncodingError ("too large cost limit"), ContentDecodingError, SSLError, FileNotFoundError("cost limit"), OSError("request too large"), BrokenPipeError: 3 years -> `CdsTransportError`, exactly 1 retrieve (`2019-01-01/2021-12-31`), no "splitting" log | PASS x6 |
+| `requests.HTTPError("403 ... too large")` still splits (>1 retrieve); `HTTPError("429 ... rate limit")` control makes 1 retrieve | PASS |
+| Malformed reply via `fetch_years` + real `RawCache` (full header): row missing its last field, empty longitude, `2021-02-30`, non-numeric t2m, `inf` latitude, `nan` longitude, extra field -> `Era5FormatError`, year 2021 not cached | PASS x7 |
+| Row missing its last field written by the fake cdsapi through the real `CdsApiClient` -> `Era5FormatError`, nothing cached | PASS |
+| Valid reply still caches 2020 and 2021 (control) | PASS |
+
+Commands: `uv run pytest -q -n 0 tests/unit/sources/test_era5_tester_r2.py` -> 16 passed; `uv run pytest -q -n 0 tests/unit/sources` -> 481 passed; `ruff check .` and `ruff format --check .` clean. Full suite not run locally (sandbox memory); CI is the gate.
+
+### Documented demo, run as written
+Setup: ERA5_OFFLINE_FAKE=1, fresh data dir on the external drive, launcher `serve_with_era5_log.py`, job payloads from the guide posted to `/api/jobs`, internet available for NASA POWER.
+
+| Step | `ERA5 request` lines | Matches guide |
+|---|---|---|
+| 1 cold, elevation 112, 2019-2021 | 1: `dates=2019-01-01/2021-12-31 (3 year(s))` plus `FAKE CDS retrieve` | yes |
+| 2 same job again | 0 new | yes |
+| 3 `start_year` 2018 | 1: `2018-01-01/2018-12-31 (1 year(s))` | yes |
+| no elevation (48.14, 11.58), cold | 2: `2019-01-01/2019-12-31`, then `2020-01-01/2021-12-31 (2 year(s))` | yes |
+
+All four jobs reached `"state":"succeeded"`. Cache listing: `+48.14,+11.58/` 2019-2021, `+50.03,+8.54/` 2018-2021 (.gz and .json each), as the guide says. The launcher's top-level logging reaches the spawned workers (the lines came from the job workers).
+
+Uncovered criteria: none found. Unclear/wrong in the handoff: nothing.
