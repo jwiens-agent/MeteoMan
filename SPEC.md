@@ -1,6 +1,6 @@
 # MeteoMan — Specification
 
-Status: approved by the owner (2026-12-08).
+Status: approved by the owner (2026-12-08). §10 (v1.1 addendum: DDY viewer) proposed 2026-12-12.
 
 Decided: cooling-day solar is plain clear sky (§4.5 D4); heating days use the month's typical daily range (§4.5 D3).
 
@@ -176,3 +176,47 @@ Commercial public use is required.
 
 1. **Data licensing for commercial use:** confirm NASA POWER's terms, and confirm whether any GHCNh station data (non-US sources) is restricted for commercial redistribution. If it is, those stations fall back to reanalysis mode or are excluded. This must be resolved before public release, not before development.
 2. **Hosting target** (later): where the public service will run, and any limits on job size or retention.
+
+---
+
+## 10. v1.1 addendum: DDY viewer
+
+Owner request and choices (2026-12-12, Discord: "1. a 2. a 3. b").
+
+### 10.1 Problem
+A DDY file is a list of EnergyPlus `SizingPeriod:DesignDay` objects. Its numbers (peak dry bulb, daily range, coincident wet bulb or enthalpy, wind, pressure, sky model) are hard to judge by reading the text, and the 24-hour weather that EnergyPlus builds from them is not visible at all. Users want to check design days before they use them for sizing.
+
+### 10.2 Users
+The same users as §2: HVAC and energy-modelling engineers, who look at MeteoMan's own DDY output and at third-party DDY files (for example the ASHRAE-derived DDYs published with TMYx files).
+
+### 10.3 Requirements
+- V1. **Where (owner choice 1a):**
+  - on the result page of every DDY job (from history or from an uploaded EPW), for that job's DDY;
+  - and an "Open a .ddy file" option in the web UI that shows any DDY file the user picks.
+  The viewer is part of the existing web tool (§4.6), not a separate application.
+- V2. **What, per design day (owner choice 2a):**
+  - a **parameter table** with every field of the `SizingPeriod:DesignDay` that the file sets: name, month and day, day type, maximum dry bulb, daily dry-bulb range and range modifier type, humidity condition type and value (wet bulb, dew point, enthalpy or humidity ratio), barometric pressure, wind speed and direction, solar model and its parameters (clearness, or tau-b/tau-d), rain/snow flags and daylight saving flag. Units are shown. Fields the file leaves blank show the EnergyPlus default, marked as a default;
+  - a **24-hour chart** of the hourly profile EnergyPlus builds from the object: dry bulb, a humidity measure (wet bulb or dew point, plus humidity ratio) and solar (global horizontal, beam normal, diffuse horizontal). The profile follows EnergyPlus's own rules for the supported options (default ASHRAE daily range multipliers; constant humidity condition across the day as EnergyPlus applies it; ASHRAEClearSky and ASHRAETau/ASHRAETau2017 solar). The hourly values are also shown as a table under the chart.
+- V3. **Which days, and in what order (owner choice 3b):** annual design days first, then monthly design days behind an expander, grouped by month, and within a month by type (cooling DB, cooling enthalpy, heating DB, heating enthalpy) and percentile. MeteoMan's own v1 DDYs contain only monthly days (annual conditions are out of scope, §8), so for them the annual group is empty and is not shown. A day is "annual" when its name or its pairing does not tie it to one month (the plan defines the rule; for example ASHRAE's "Ann Htg 99.6% Condns DB").
+- V4. **Reading third-party files:** the DDY reader is written in-house (§5: no ladybug-tools). It reads `Site:Location` and every `SizingPeriod:DesignDay`, and ignores other objects with a note. Comments and IDF formatting variations that EnergyPlus accepts are accepted. A malformed file gives a clear error naming the line, as for EPW uploads (W3). Days whose options are not supported for the chart (for example a schedule-based profile, or a solar model other than those in V2) still show their parameter table, with the chart replaced by a short note that says why.
+- V5. **No data leaves the machine** beyond today's behaviour: an opened DDY file is processed by the local MeteoMan server like an EPW upload, is not sent to any third party, and follows the same retention rules (W2).
+- V6. **No new runtime dependency** (Python or npm) without the owner's approval; the chart is drawn in-house (for example plain SVG in React).
+
+### 10.4 Acceptance criteria
+- AC10. For a MeteoMan DDY (from history) and a third-party ASHRAE-style DDY (with annual and monthly days, ASHRAETau solar and at least two humidity condition types), the viewer lists every design day in the V3 order, and each parameter table matches the file field by field.
+- AC11. The 24-hour profiles agree with EnergyPlus: for a set of design days covering each supported humidity type and solar model, the viewer's hourly dry bulb, humidity ratio and solar values match the hourly values EnergyPlus reports for those days in a sizing run, within tolerances set in the plan. This runs in CI's EnergyPlus job or as a documented scripted check (as AC4).
+- AC12. A malformed DDY gives a clear error with the line; a DDY with an unsupported option shows the table and the "not charted" note instead of failing.
+- AC13. From a finished DDY job, a user reaches the viewer in one click, and can open a local .ddy file from the UI, without using the API directly.
+
+### 10.5 Out of scope (v1.1)
+- Editing design days or writing a changed DDY.
+- Comparing two DDY files side by side (owner did not choose 2c; a later option).
+- Annual design-day generation (still §8).
+- Showing building loads; that is the sister project `solid`.
+
+### 10.6 Related change (no spec change)
+- ERA5 downloads are batched into one CDS request per job, still cached per year (owner request, 2026-12-12; card t_0aa5ed75). This changes speed only, not outputs.
+
+### 10.7 Open questions
+1. Should the viewer also offer a CSV download of the 24-hour profiles? (Recommended: yes, it is cheap and helps checking against other tools.)
+
