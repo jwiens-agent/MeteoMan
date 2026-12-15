@@ -22,7 +22,9 @@ The DDY chart must match EnergyPlus hour by hour (AC11). EnergyPlus cannot run o
 1. Change a case DDY (or the EnergyPlus version) and push. CI fails: the offline manifest check in `Tests` complains, but the EnergyPlus steps still run (they are skipped only when Lint, licence or front-end checks failed first).
 2. In the failed run, download the artifact `eplus-references` (3 days retention): four CSVs and a `manifest.json` with the new sha256.
 3. Copy them into `tests/fixtures/ddy/eplus_reference/`, commit, push. CI is green.
-CI runs that prove this: see the PR acceptance record and TEST_HANDOFF "Round 1".
+CI runs that proved this: 49484463057 (red on purpose after a comment-only edit of `north.ddy`, artifact produced), 49485487136 (green with the artifact's manifest), 49486724048 (green after reverting the demonstration). Details in TEST_HANDOFF "Round 1".
+
+Final reviewed run (49486724048): EnergyPlus step 22 s, `AC11 capture: 4 EnergyPlus runs in 1.1 s`, 22 eplus tests passed. The 1.4 s / 34 s above are first-run figures (historical).
 
 ## Round 1 changes (architect's CHANGES)
 - `ci.yml`: refresh route fixed as above. Triggers, `paths-ignore`, concurrency, 15-min timeout and the single job `ci` are unchanged.
