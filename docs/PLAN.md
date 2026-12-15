@@ -18,6 +18,19 @@ Contents:
 9. Release gate
 10. Revision 1 change log
 
+Part II, v1.1 DDY viewer (SPEC §10), added 2026-12-14 for owner approval. It leaves the text of Part I unchanged.
+
+11. Scope and owner choices
+12. Architecture (components, data flow, interfaces, decisions)
+13. Profile rules (the EnergyPlus design-day model, with citations)
+14. Parameter table, V3 order and the "annual" rule
+15. API
+16. Front end
+17. AC11 verification against EnergyPlus
+18. Fixtures and licences
+19. Risks and open questions
+20. Task list (T35–T42) and schedule
+
 ---
 
 ## 1. Architecture
@@ -726,3 +739,633 @@ Revision 1 changes only the plan text. Each entry gives the source of the note.
 | 20 | §8 schedule | Merged tasks marked; remaining cards rescheduled with at most 2 at a time. | plan-revision card |
 | 21 | T1 (CI), T20, T33 | CI timeout raised to 15 min (owner, 2026-12-12). The last T33 run took 9m44s of 10. | owner decision, card t_31f21eb0 |
 | 22 | T33, §9.3 | Owner decisions A2/B2 (2026-12-11), Q-D and C1 (2026-12-12), and the T33 follow-ups of Cleanup 9 (owner, 2026-12-12: "plan updates are approved"): AC2 is the same-year criterion with at least 6 comparable months and a named waiver list; AC7 is the clear-day centroid within ±10 min (peak-hour kept as a diagnostic); non-US stations run in reanalysis mode; a placeholder CDS key works only with a complete ERA5 cache; §9.3 wording. | T33 architect accept, card t_5b7233e7 (PR #48) |
+| 23 | header, Part II (§11–§20) | Part II added: the v1.1 DDY viewer plan (SPEC §10, V1–V7, AC10–AC13), tasks T35–T42. Part I text unchanged. | plan card t_51d10ec9 (PR "Plan: DDY viewer (v1.1)") |
+
+---
+---
+
+# Part II — v1.1: DDY viewer (SPEC §10)
+
+Status: draft for owner approval (2026-12-14). Spec base: SPEC.md §10 on main 1cc0c3a (PR #51 owner choices 1a, 2a, 3b; PR #53 V7 CSV download). Part I rules carry over unchanged: if this part and SPEC.md disagree, SPEC.md wins; §8 notation (Deps, ⚠, Lint, tests); at most two cards at once; dependencies only from §5 (V6: **no new Python or npm package**; the npm set is frozen since T27); CI is the single `ci` job of T1 with a 15-minute limit.
+
+## 11. Scope and owner choices
+
+| Spec item | What it means for the build |
+|---|---|
+| V1 (1a) | The viewer lives in the existing web tool. It has two entry points: a "View design days" button on the result of every finished `ddy` or `ddy_upload` job, and an "Open a .ddy file" button in the header. |
+| V2 (2a) | Each design day gets a parameter table with every IDD field (§14.2). If the day's options are supported (§13.5), it also gets a 24-hour chart and an hourly table. |
+| V3 (3b) | Annual days come first. Monthly days follow inside an expander, grouped by month and then by type and percentile. The annual rule is in §14.3. |
+| V4 | An in-house reader, `ddy/reader.py`, sits beside the writer. It is strict about values, lenient about formatting, and every error names a line (§12.3). |
+| V5 | Opened files are stored and purged exactly like EPW uploads, on the local server only (§15). |
+| V6 | The chart is in-house React SVG. No new packages. |
+| V7 | CSV of the profiles, for one day or for all days (§15.3). |
+| Out of scope (§10.5) | Editing days, writing DDYs from the viewer, comparing two DDYs, annual design conditions in MeteoMan's own output, building loads. |
+
+The ERA5 batching change (§10.6, card t_0aa5ed75) is independent of this part and shares no files with it.
+
+## 12. Architecture
+
+```
+React ──► "Open a .ddy file" ── POST /api/ddy-files ──────┐
+      └─► job result "View design days" ─ GET /api/jobs/{id}/ddy ─┤
+                                                            ▼
+                              api/ddyview.py (APIRouter, T39)
+                                 │ bytes (≤10 MB, as W3)
+                                 ▼
+             ddy/reader.py  read_ddy() ──► ParsedDdy        (T35)
+                                 │
+          ┌──────────────────────┼───────────────────────┐
+          ▼                      ▼                       ▼
+ ddy/order.py classify()  ddy/table.py rows()   ddy/profile.py compute_profile()  (T38, T38, T37)
+          └──────────────────────┼───────────────────────┘
+                                 ▼
+                ddy/view.py build_view() ─► DdyView JSON;  profiles_csv() ─► CSV   (T39)
+                                 ▼
+ frontend/src/features/ddyview: DdyViewer (T41) ─ ProfileChart (SVG, T40) ─ CSV links
+```
+
+Nothing is cached: a view is rebuilt from the stored file on each request. Parsing plus 100 profiles takes milliseconds, and recomputing means a code fix shows up on reload.
+
+### 12.1 Components (new modules; no existing module changes meaning)
+
+| Module | Task | Role |
+|---|---|---|
+| `ddy/fields.py` | T35 | The IDD field tables for `Site:Location` (5 fields) and `SizingPeriod:DesignDay` (28 fields, A1–A13 and N1–N15 in IDD order): key, IDD name, units, type, default, min/max (with the exclusive flag), choice keys, required flag. Checked against the vendored `tests/fixtures/ddy/designday_idd_26_2.txt`. |
+| `ddy/reader.py` | T35 | `read_ddy(bytes | str) -> ParsedDdy`. IDF tokenizer, field validation, line numbers, notes for ignored objects. |
+| `ddy/profile.py`, `ddy/eplus_solar.py` | T37 | The 24-hour profile engine (§13). |
+| `ddy/order.py` | T38 | Day classification and the V3 order (§14.3–§14.4). |
+| `ddy/table.py` | T38 | Parameter-table rows (§14.2). |
+| `ddy/view.py` | T39 | Assembles `DdyView`; CSV export (§15.3). |
+| `api/ddyview.py` | T39 | An `APIRouter` built by `ddy_router(settings, store, maybe_purge)` and included by `create_app`. This keeps the 492-line `app.py` from growing. |
+| `scripts/ddy_profile_check.py` | T36 (capture), T37 (compare) | The AC11 harness (§17). Its CLI works like `eplus_check.py`. |
+| `frontend/src/features/ddyview/` | T40–T42 | `ProfileChart.tsx`, `DdyViewer.tsx`, `DdyOpenPanel.tsx`, `api.ts`. |
+
+The existing writer (`ddy/model.py`, `ddy/writer.py`) is not touched. Its `DesignDay` is MeteoMan's constrained output model; the reader needs a general model of any IDD-valid day, so it gets its own types.
+
+### 12.2 Key interfaces (fixed by the task that introduces them; later tasks consume them and change them only with an architect note on the card)
+
+```python
+# ddy/fields.py (T35)
+@dataclass(frozen=True)
+class FieldSpec:
+    key: str                 # snake_case, e.g. "max_dry_bulb", "humidity_condition_type", "taub"
+    idd_name: str            # "Maximum Dry-Bulb Temperature"
+    units: str | None        # IDD SI units: "C", "deltaC", "Pa", "m/s", "deg", "J/kg", "kgWater/kgDryAir", ...
+    kind: Literal["alpha", "choice", "integer", "real", "object-list"]
+    default: str | float | None
+    minimum: float | None; maximum: float | None; maximum_exclusive: bool
+    choices: tuple[str, ...]  # IDD spelling
+    required: bool
+SITE_LOCATION_FIELDS: tuple[FieldSpec, ...]   # 5
+DESIGN_DAY_FIELDS: tuple[FieldSpec, ...]      # 28
+
+# ddy/reader.py (T35); exported from meteoman.ddy (only T35 edits ddy/__init__.py)
+class DdyParseError(MeteoManError):           # str(e) == f"line {e.line}: {e.message}"
+    line: int; message: str
+@dataclass(frozen=True)
+class FieldValue:
+    text: str | None          # exactly as written, whitespace-trimmed; None = blank or omitted
+    value: float | int | str | None   # parsed; choices canonicalised to IDD spelling; the default when blank
+    is_default: bool          # True when blank/omitted and the IDD default was applied
+    line: int | None          # line of the field text; None when omitted
+@dataclass(frozen=True)
+class ParsedLocation:  line: int; fields: Mapping[str, FieldValue]   # + properties name, latitude, longitude, time_zone, elevation
+@dataclass(frozen=True)
+class ParsedDesignDay: index: int; line: int; fields: Mapping[str, FieldValue]   # index = 0-based file order; + property name
+@dataclass(frozen=True)
+class ParsedDdy:
+    location: ParsedLocation | None
+    days: tuple[ParsedDesignDay, ...]         # file order
+    ignored: tuple[tuple[str, int], ...]      # (object type as written, line) of other objects
+    notes: tuple[str, ...]                    # human messages: ignored objects, duplicate names, encoding fallback
+def read_ddy(data: bytes | str) -> ParsedDdy
+
+# ddy/profile.py (T37)
+DEFAULT_RANGE_MULTIPLIERS: tuple[float, ...]  # 24 values, hour 1..24 (§13.1)
+@dataclass(frozen=True)
+class DayProfile:                             # every series has 24 values, hour-ending 1..24
+    dry_bulb_c, wet_bulb_c, dew_point_c, humidity_ratio, ghi_w_m2, dni_w_m2, dhi_w_m2: tuple[float, ...]
+    pressure_pa: float                        # the pressure EnergyPlus uses (§13.2)
+    pressure_replaced: bool
+    humidity_measure: Literal["wet_bulb", "dew_point"]   # dew_point for DewPoint days, else wet_bulb
+    notes: tuple[str, ...]
+@dataclass(frozen=True)
+class NotCharted: reason: str                 # one sentence, shown in place of the chart
+def compute_profile(day: ParsedDesignDay, location: ParsedLocation | None) -> DayProfile | NotCharted
+
+# ddy/order.py (T38)
+@dataclass(frozen=True)
+class DayClass:
+    group: Literal["annual", "monthly"]; month: int    # month = the object's Month field
+    kind: Literal["cooling", "heating", "other"]
+    metric: Literal["db", "enthalpy", "wb", "dp", "wind", "other"]
+    percentile: float | None; note: str | None
+def classify(day: ParsedDesignDay, location_name: str | None) -> DayClass
+def ordered(ddy: ParsedDdy) -> list[tuple[ParsedDesignDay, DayClass]]
+
+# ddy/table.py (T38)
+@dataclass(frozen=True)
+class TableRow: key: str; label: str; units: str | None; text: str | None; display: str; is_default: bool; line: int | None; note: str | None
+def design_day_rows(day: ParsedDesignDay) -> list[TableRow]     # 28 rows, IDD order
+def location_rows(loc: ParsedLocation) -> list[TableRow]        # 5 rows
+
+# ddy/view.py (T39)
+def build_view(ddy: ParsedDdy, *, filename: str | None) -> dict   # validates as api.schemas.DdyView
+def profiles_csv(ddy: ParsedDdy, day_index: int | None) -> str     # None = all days
+```
+
+### 12.3 Reader rules (V4, AC12)
+- **Syntax that EnergyPlus accepts.** `!` starts a comment that runs to the end of the line; this covers `!-` field comments and full-line comments. Fields are separated by `,` and an object ends at `;`. Spaces, tabs and line breaks (LF, CRLF, CR) may appear around any field. Several fields or objects may share a line, and one field may sit alone on its own line. Object types and choice keys are case-insensitive. Numbers may be written `.4`, `-1.5` or `1.5E+02`. Trailing fields may be left out, and blank fields take the IDD default.
+- **Encoding.** `utf-8-sig` is tried first, then `cp1252`, then `latin-1`. A fallback adds a note.
+- **Errors (`DdyParseError`, the whole file is rejected, as W3 does for EPW).** Each message names a line:
+  - an object without a closing `;` (the message names the object's first line);
+  - a non-numeric value in a numeric field;
+  - a choice key that the IDD does not list;
+  - a value outside the IDD minimum or maximum;
+  - an integer field holding a fraction;
+  - a day of month that is not valid for its month (non-leap year, the writer's rule);
+  - a missing required field (name, month, day, day type, wind speed or wind direction), reported at the object's line;
+  - more fields than the IDD defines;
+  - more than one `Site:Location`;
+  - a file with no `SizingPeriod:DesignDay`, reported at line 1.
+
+  Messages use the IDD field name and units, for example `line 41: Maximum Dry-Bulb Temperature 95 is above the EnergyPlus maximum of 70 C`.
+- **Accepted with a note.** Other object types are ignored and listed with their counts. Duplicate day names are allowed. A missing `Site:Location` is allowed, and the days then show "not charted: the file has no Site:Location, which the solar and pressure calculations need".
+
+### 12.4 Decisions (one-line reasons)
+
+| # | Decision | Reason |
+|---|---|---|
+| V-D1 | The profiles are computed in Python on the server, by porting EnergyPlus 26.2 `WeatherManager.cc` (`SetUpDesignDay` and the daily solar coefficients it uses). | AC11 needs EnergyPlus's own rules, and the server already holds `psychro`. Doing it in one place means the chart, the table and the CSV cannot disagree. |
+| V-D2 | The design-day sun position is a port of EnergyPlus's own algorithm. It does **not** use `meteoman.solar.position` or pvlib. | Those use a different solar-position algorithm and a different time convention. AC11 compares hour by hour. |
+| V-D3 | Psychrometrics reuse `meteoman.psychro`. There is no second implementation. | The equations are the same ASHRAE ones that EnergyPlus uses. The small differences are covered by the §17 tolerances. |
+| V-D4 | The viewer shows the profile at **one timestep per hour**. Hour h (1–24) is the hour ending at h:00 local standard time, as EnergyPlus counts it. | Only this profile depends on the DDY alone. A model with N timesteps per hour reports hourly means of sub-hourly values, which makes that profile a property of the building model. The viewer says so in one line (§16). |
+| V-D5 | Only `DefaultMultipliers` is charted for the DB range modifier. Schedule-based range or humidity types, `ZhangHuang` and `Schedule` solar are "not charted", and the note gives the reason. | SPEC V2 lists the supported options. Schedule types need `Schedule:Day` objects, which V4 ignores. |
+| V-D6 | DDY uploads use the existing upload directory under `<id>.ddy`, with the same 10 MB cap, the same purge and the same retention setting. | V5 asks for "like an EPW upload". One purge path means one set of rules. |
+| V-D7 | The CSV is written on the server (`profiles_csv`). | Formatting and numbers come from the same engine as the JSON, and pytest can test it. The front end only links to it. |
+| V-D8 | The V3 order is computed on the server. `DdyView.days` arrives already ordered and grouped. | There is one implementation of the annual rule, and the front end stays a renderer. |
+| V-D9 | AC11 runs in the existing CI EnergyPlus step (`pytest -m eplus`). Reference captures are committed so developers can work offline. | It costs about 30–60 s of CI. Developer sandboxes are aarch64 and cannot run the x86-64 EnergyPlus build (R-V2). |
+| V-D10 | The fixtures are synthetic files in ASHRAE and MeteoMan style. Real ASHRAE or TMYx DDYs are never committed. | The design values in those files are ASHRAE-derived and are not ours to redistribute (§18). |
+
+## 13. Profile rules (the EnergyPlus design-day model)
+
+Sources:
+- EnergyPlus Engineering Reference, chapter "Climate, Sky and Solar/Shading Calculations", section "Climate Calculations". Its subsections "EnergyPlus Design Day Temperature Calculations", "EnergyPlus Design Day Solar Radiation Calculations → ASHRAE Clear Sky Solar Model" and "→ ASHRAE Revised Clear Sky Model ('Tau Model')" were checked in the 24.2 edition.
+- The 26.2 IDD notes for `SizingPeriod:DesignDay`, vendored in `tests/fixtures/ddy/designday_idd_26_2.txt`.
+- Where the documents are silent, EnergyPlus v26.2.0 `src/EnergyPlus/WeatherManager.cc`. That file is the authority, and T37 cites the function for each rule in its docstrings. The port keeps EnergyPlus's BSD-style licence notice in the module header (§18).
+
+### 13.1 Dry bulb
+- The rule is `T(h) = Tmax − range · m(h)`, where `m` is `DEFAULT_RANGE_MULTIPLIERS`, the ASHRAE 2009 HOF ch. 14 Table 6 values that EnergyPlus uses. EnergyPlus does not shift the profile to solar noon (Engineering Reference), so neither does the engine. The minimum is at hour 5 (m = 1.0); m = 0 at hours 14 and 15. A blank range takes the IDD default of 0.
+- **Range modifier types.** `DefaultMultipliers` (also the blank default) is charted. `MultiplierSchedule`, `DifferenceSchedule` and `TemperatureProfileSchedule` are not charted, with the reason "the dry-bulb profile comes from day schedule '<name>', which a DDY file does not contain".
+
+### 13.2 Pressure
+The file's barometric pressure is used unless it is blank or more than 10 % away from the standard pressure for the site elevation. In those cases EnergyPlus uses the standard value (the IDD note on N9), which is `psychro.standard_pressure` (ASHRAE eq. 3). `DayProfile.pressure_replaced` records the replacement, and the parameter table shows a note.
+
+### 13.3 Humidity
+EnergyPlus computes one humidity ratio from the condition at maximum dry bulb and holds it for the whole day (SPEC V2: "constant humidity condition across the day as EnergyPlus applies it"):
+
+| Humidity Condition Type | W for the day |
+|---|---|
+| `WetBulb` | W(Tmax, WB, p) |
+| `DewPoint` | W(Tdp, p) |
+| `HumidityRatio` | the field value |
+| `Enthalpy` | W(Tmax, h) |
+| `RelativeHumiditySchedule`, `WetBulbProfileMultiplierSchedule`, `WetBulbProfileDifferenceSchedule`, `WetBulbProfileDefaultMultipliers` | not charted ("the humidity profile varies over the day (type …); v1.1 charts only constant-humidity days") |
+
+Each hour's wet bulb and dew point come from W, T(h) and p. Hours where T(h) falls below the dew point (a high wet bulb with a large range) are treated exactly as `SetUpDesignDay` treats them. T37 ports that branch, and AC11 case N5 (§17.3) pins it. A missing required humidity value is an error that EnergyPlus would also reject; the reader already enforces the IDD types, and the engine returns NotCharted with EnergyPlus's reason.
+
+### 13.4 Solar
+- **Sun position.** The sun position for the design day's date (non-leap day of year from Month and Day of Month) uses EnergyPlus's daily solar coefficients (declination, equation of time) and its hour-angle convention for the site's longitude and time zone, evaluated at the instants that `SetUpDesignDay` uses for one timestep per hour. Daylight saving does not shift the weather profile; it only affects schedules (to be confirmed by AC11 case N6).
+- **`ASHRAEClearSky`.** Beam normal irradiance is `clearness · A · exp(−B / cos Z)`, and diffuse horizontal irradiance comes from C. A, B and C are the ASHRAE coefficients as EnergyPlus evaluates them for the day. Clearness 0 (the IDD default, and MeteoMan's heating days) gives zero solar.
+- **`ASHRAETau` and `ASHRAETau2017`.** These are `Eb = Eo · exp(−τb · m^ab)` and `Ed = Eo · exp(−τd · m^ad)`, with the air mass m from the Kasten–Young form in the Engineering Reference. The exponents ab and ad use the 2009 HOF coefficients for `ASHRAETau` and the 2017 coefficients for `ASHRAETau2017`, as listed in the Engineering Reference.
+- **GHI.** Global horizontal irradiance is `DNI · cos Z + DHI`. Every value is 0 when the sun is down.
+- **Not charted.** `ZhangHuang` is not charted ("needs cloud cover and other inputs a design day does not define for this model"). Neither is `Schedule` ("solar comes from day schedules '<beam>'/'<diffuse>'").
+
+### 13.5 Charted means
+A day is charted when all of these hold: a `Site:Location` exists, the range modifier is `DefaultMultipliers`, the humidity type has a constant W, and the solar model is `ASHRAEClearSky`, `ASHRAETau` or `ASHRAETau2017`. In addition, the values must not hit an EnergyPlus severe error (for example a wet bulb above maximum dry bulb, or tau values missing for a Tau model). Each failed condition has its own reason sentence, and the first one that fails is reported.
+
+## 14. Parameter table, V3 order and the "annual" rule
+
+### 14.1 Location block
+The view starts with the `Site:Location` rows (name, latitude, longitude, time zone, elevation; units; default flags) and the file notes.
+
+### 14.2 Parameter table (V2, AC10)
+- The table has one row per IDD field, all 28, in IDD order. Showing every row is what lets a reader compare the table with the file field by field.
+- **label** is the IDD field name. **units** are the IDD SI units. **text** is the file's text, unchanged.
+- **display** has three forms:
+  - a value set in the file shows exactly as written, with no reformatting;
+  - a blank field with an IDD default shows the default plus a "default" marker;
+  - a blank field with no IDD default shows "not set".
+- Choice values show as written. Their canonical spelling is used only for logic.
+- **Notes on rows.** The pressure row shows the replacement note from §13.2. The humidity fields that do not apply to the day's humidity type are marked "not used for <type>".
+
+### 14.3 The "annual" rule (V3)
+For each day, with N the day's name and L the `Site:Location` name:
+1. **Strip the site name.** If N starts with L (case-insensitive, whitespace collapsed), remove it. Call the rest R, or R = N if there was nothing to remove. This keeps a site called "Ann Arbor …" or "May …" from deciding the group.
+2. **Tokenise.** Split R into tokens on whitespace and the characters `_ , ( ) / = > < : -`.
+3. If a token is `Ann` or `Annual` (case-insensitive), the day is **annual**.
+4. Otherwise, if the tokens name exactly one month (English abbreviation `Jan`…`Dec`, `Sept`, or the full name, case-insensitive), the day is **monthly**. It is grouped under its **Month field**. If the name's month differs from that field, the day gets the note "name says <Mon>, Month field is <Mon>".
+5. Otherwise the day is **annual**: no month token, or tokens for several months, means the name does not tie the day to one month.
+
+Results:
+- ASHRAE's "… Ann Htg 99.6% Condns DB" is annual.
+- "… Jul .4% Condns DB=>MCWB" is monthly (July).
+- MeteoMan's "MeteoMan Jul Cooling DB 0.4% MCWB" is monthly, so a MeteoMan v1 DDY has no annual group and the viewer shows none (SPEC V3).
+
+### 14.4 Order within a group
+- **kind.** `SummerDesignDay` means cooling and `WinterDesignDay` means heating. For any other Day Type, the first token `Clg`/`Cooling` or `Htg`/`Heating`/`Hum_n` decides, and failing that the kind is other.
+- **metric.** The first token in R that is `DB`, `Enth`/`Enthalpy`, `WB`, `DP` or `WS`/`Wind` decides. `Hum_n` counts as `dp`. With no such token, an `Enthalpy` humidity type gives enthalpy; anything else gives other. This sends MeteoMan's re-encoded `HumidityRatio` enthalpy days, which keep "Enthalpy" in the name, to enthalpy.
+- **percentile.** The first number followed directly by `%` in R (`.4%` → 0.4, `99.6%` → 99.6). None if there is no such number.
+- **Sort keys:**
+  1. Group: annual, then monthly.
+  2. Month: monthly days only.
+  3. Class, in this order: cooling db, cooling enthalpy, heating db, heating enthalpy (SPEC V3), then cooling wb, cooling dp, heating dp, heating wind, all others.
+  4. Percentile, most extreme first: ascending for cooling (0.4, 1, 2), descending for heating (99.6, 99). Days without a percentile come last.
+  5. File order.
+- No day is ever dropped. The view lists `len(ddy.days)` days.
+
+## 15. API (T39)
+
+All routes are under `/api` and follow the T26 error policy, Host and Origin rules.
+
+| Route | Answer |
+|---|---|
+| `POST /api/ddy-files` (multipart `file`) | `200 DdyFileOut {ddy_id, view: DdyView}`. Errors: `413` above 10 MB; `422` for an empty file; `422 "line N: …"` for a `DdyParseError`. The bytes are stored as `<uploads>/<ddy_id>.ddy` (atomic `.part` → rename), and `maybe_purge()` runs, as `POST /api/uploads` does. |
+| `GET /api/ddy-files/{ddy_id}` | `200 DdyView`. `404 "unknown or expired ddy_id; open the file again"`. The id must be 32 hex characters; anything else gets `404`, so no path is ever built from free text. |
+| `GET /api/ddy-files/{ddy_id}/profiles.csv?day=<index>` | `text/csv` attachment for one day (`day` = file index) or for all days (no `day`). `404` for an unknown id or index. |
+| `GET /api/jobs/{job_id}/ddy` | `200 DdyView` of the job's single `.ddy` file. `404` for an unknown job, a job without exactly one `.ddy`, or a job that has not succeeded; `410` for an expired job. These are the same rules as `_download`. |
+| `GET /api/jobs/{job_id}/ddy/profiles.csv?day=<index>` | As above, for the job's DDY. |
+
+- **Shared validation.** The chunked 10 MB read in `upload()` moves into a helper that both upload routes use.
+- **Retention.** `purge_stale_uploads` purges `*.epw` and `*.ddy` with the same `upload_retention_hours`. Live-job protection applies only to `.epw`, because no job names a `.ddy`.
+- **No outside calls.** Nothing is sent to third parties (V5).
+
+### 15.1 `DdyView` schema (`api/schemas.py`, also in `schemas/openapi.json` and the generated `frontend/src/api/types.ts`)
+
+```
+DdyView        { filename: str|null, source: "job"|"file", job_id: str|null, ddy_id: str|null,
+                 location: { rows: [FieldRow] } | null, notes: [str], timesteps_per_hour: 1,
+                 days: [DayOut] }                       # V3 order (§14.4)
+DayOut         { index: int, name: str, group: "annual"|"monthly", month: int,
+                 kind: str, metric: str, percentile: float|null, class_note: str|null,
+                 rows: [FieldRow],                       # 28, IDD order
+                 profile: Profile|null, not_charted: str|null }   # exactly one is null
+FieldRow       { key, label, units: str|null, text: str|null, display: str, is_default: bool,
+                 line: int|null, note: str|null }
+Profile        { hour: [1..24], dry_bulb_c, wet_bulb_c, dew_point_c, humidity_ratio,
+                 ghi_w_m2, dni_w_m2, dhi_w_m2: [24 floats], pressure_pa: float,
+                 pressure_replaced: bool, humidity_measure: "wet_bulb"|"dew_point", notes: [str] }
+DdyFileOut     { ddy_id: str, view: DdyView }
+```
+All floats are finite. Day names are rendered as text (React escapes them).
+
+### 15.2 Front-end fixture
+T39 commits `frontend/src/features/ddyview/fixtures/synthetic_view.json`, which is the `build_view` output for the AC10 fixture (§18). A pytest test fails when the committed copy differs from current output, the same pattern as `schemas/openapi.json`. T40 and T41 test against real data with no running server.
+
+### 15.3 CSV (V7)
+- **Columns:** `design_day,group,month,hour,dry_bulb_c,wet_bulb_c,dew_point_c,humidity_ratio_kg_kg,ghi_w_m2,dni_w_m2,dhi_w_m2,note`.
+- **Rows.** A charted day has 24 rows, with `hour` 1–24 (hour ending). A day that is not charted has one row: empty values, with the reason in `note`. For all days, the rows follow the view order.
+- **Numbers.** Temperatures have 2 decimals, the humidity ratio 6, irradiance 1.
+- **Format.** UTF-8 without BOM, `csv` module defaults, so lines end in CRLF.
+- **Text cells.** Text cells that start with `= + - @` or a tab get a leading `'`, which neutralises spreadsheet formula injection from third-party names.
+- **Filenames.** `<stem>_design_day_profiles.csv` for all days and `<stem>_<index>_profile.csv` for one day. The stem is the uploaded filename or the job's DDY name, sanitised.
+
+## 16. Front end (T40–T42)
+
+- **No router.** The npm set is frozen. `App` keeps one more piece of state, `view: {kind: "steps"} | {kind: "ddy-job", jobId} | {kind: "ddy-open"}`.
+  - The header gets an **"Open a .ddy file"** button.
+  - In `JobFlow`, the Download section shows a **"View design days"** button when the job's `files` include a `.ddy`. It calls a new `onViewDdy(jobId)` prop (AC13: one click).
+  - A **"Back to MeteoMan"** button returns to the step the user left.
+- **`DdyOpenPanel`.** A file input (`accept=".ddy"`) sends the file with `POST /api/ddy-files`. A `422` message is shown as an alert, keeping the line number from the server. Success renders `DdyViewer` with the returned view.
+- **`DdyViewer`.** It shows, in order:
+  1. the location block and the file notes;
+  2. "Download all days (CSV)";
+  3. "Annual design days" (absent when there are none), with each day card open;
+  4. a `<details>` expander "Monthly design days (n)", holding `<h4>` month groups in order, with each day card collapsed.
+
+  A day card is a `<details>` with the day name as `<summary>`. It holds the parameter table (default values marked "default" in text, not only by style), then either the chart or the not-charted note, then an "Hourly values" table and a "Download this day (CSV)" link. The chart and the hourly table render only when the card is open, because ASHRAE files can carry 80 or more days. One line under each chart reads: "Hourly values as EnergyPlus builds them at one timestep per hour; models with more timesteps per hour report hourly means that can differ slightly near sunrise and sunset."
+- **`ProfileChart`** (SVG, no dependency):
+  - **Panels.** Three stacked panels share the hour axis (1–24, ticks every 3 h):
+    - temperature (°C): dry bulb, plus wet bulb or dew point following `humidity_measure`;
+    - humidity ratio (g/kg; the JSON is kg/kg);
+    - irradiance (W/m²): GHI, DNI, DHI.
+  - **Axes.** "Nice" y ticks come from an in-house helper.
+  - **Lines.** Each series has its own dash pattern as well as its own colour, so it can be told apart without colour.
+  - **Accessibility.** `role="img"` with a `<title>` and `<desc>`; the hourly table is the accessible data.
+  - **Layout.** A fixed `viewBox` that scales with the width; no tooltips.
+  - **Props:** `{ title: string; panels: { id: "temperature"|"humidity"|"solar"; title: string; unit: string; series: { id: string; label: string; values: number[] }[] }[] }`.
+
+## 17. AC11 verification against EnergyPlus
+
+### 17.1 Method
+- **Model.** `scripts/ddy_profile_check.py` reuses `tests/eplus/minimal.idf` unchanged on disk. Its working copy:
+  - replaces `Timestep, 4;` with `Timestep, 1;` (V-D4);
+  - appends `Output:SQLite, Simple;` and the Output:Variable lines below at `Hourly` frequency for key `Environment`;
+  - appends the DDY text, as `eplus_check.run_check` does.
+- **Run.** `energyplus -D` (design days only). `SimulationControl` already has "Run Simulation for Sizing Periods = Yes", so each design day is reported as its own environment.
+- **Results.** The script reads `eplusout.sql` with the standard library `sqlite3`: `ReportDataDictionary`, `ReportData`, `Time` and `EnvironmentPeriods`. That gives full double precision, with no ESO text parsing and no ReadVarsESO. Environments are matched to days by name, case-insensitively.
+- **Variable names.** T36 confirms each name against `eplusout.rdd` on the first CI run, and records any difference on the card.
+
+### 17.2 Variables and tolerances (each hour, engine vs EnergyPlus; relative terms use the EnergyPlus value)
+
+| Quantity | EnergyPlus output variable | Tolerance |
+|---|---|---|
+| Dry bulb | Site Outdoor Air Drybulb Temperature | ±0.05 K |
+| Humidity ratio | Site Outdoor Air Humidity Ratio | ±max(2×10⁻⁵ kg/kg, 1 %) |
+| Wet bulb | Site Outdoor Air Wetbulb Temperature | ±0.1 K |
+| Dew point | Site Outdoor Air Dewpoint Temperature | ±0.1 K |
+| Pressure | Site Outdoor Air Barometric Pressure | ±1 Pa (checks the §13.2 rule) |
+| DNI | Site Direct Solar Radiation Rate per Area | ±max(2 W/m², 1 %) |
+| DHI | Site Diffuse Solar Radiation Rate per Area | ±max(2 W/m², 1 %) |
+| GHI | DNI · sin(Site Solar Altitude Angle) + DHI, from EnergyPlus outputs | ±max(3 W/m², 1.5 %) |
+| Daily GHI total | sum of the above | ±0.5 % |
+| Sun up/down | — | an hour that is 0 in one source is < 2 W/m² in the other |
+
+- **Why these values.** An hour shift or a wrong humidity rule shows up as errors of 1–3 K or more than 10 % in W. These bounds catch both, while leaving room for the small psychrometric differences of V-D3.
+- **Changing them.** A tolerance changes only with an architect note on the card that cites the measured deviation. Loosening any bound by more than 2× goes to the owner.
+- **GHI fallback.** If EnergyPlus's altitude output is not evaluated at the same instant as its solar values, the GHI row becomes informational. T37 then records the measured deviation, and DNI and DHI stay binding. The engine's own `GHI = DNI · cos Z + DHI` is unit-tested.
+- **Informational run.** The minimal model's own `Timestep, 4` is also run once. The engine-vs-EnergyPlus maximum deviations at 4 timesteps per hour are printed in the test output and in the README; they are not asserted.
+
+### 17.3 Case matrix (committed synthetic files, `tests/fixtures/ddy/ac11/`)
+`north.ddy` uses a high-elevation inland site: latitude about 39.8, longitude about −104.7, time zone −7, elevation about 1650 m. `south.ddy` uses a southern-hemisphere site with a half-hour zone: latitude about −34.9, longitude about 138.5, time zone +9.5. The values are invented but plausible, and the names are clearly synthetic.
+
+| Case | Site | Month | Humidity type | Solar model | Also covers |
+|---|---|---|---|---|---|
+| N1 | north | Jul | WetBulb | ASHRAETau | the typical ASHRAE cooling day |
+| N2 | north | Jul | DewPoint | ASHRAETau2017 | |
+| N3 | north | Aug | Enthalpy | ASHRAEClearSky 1.0 | |
+| N4 | north | Jan | HumidityRatio | ASHRAEClearSky 0 | heating day, zero solar |
+| N5 | north | Jun | WetBulb (WB close to Tmax, large range) | ASHRAEClearSky 0.9 | hours below the dew point (§13.3) |
+| N6 | north | Apr | WetBulb | ASHRAETau | range 0, pressure blank (standard pressure), DST Yes |
+| N7 | north | Oct | DewPoint | ASHRAETau2017 | pressure 20 % off standard (replaced) |
+| S1 | south | Jan | WetBulb | ASHRAETau | southern summer |
+| S2 | south | Jul | WetBulb (WB = DB) | ASHRAEClearSky 0 | heating as ASHRAE writes it |
+| S3 | south | Dec | Enthalpy | ASHRAETau2017 | |
+| S4 | south | Mar | DewPoint | ASHRAEClearSky 1.0 | half-hour time zone |
+
+Live in CI only, with no committed reference:
+- the MeteoMan history DDY that `tests/eplus/test_ddy_eplus.py` already generates (WetBulb, Enthalpy and re-encoded HumidityRatio days, ASHRAEClearSky);
+- every `*.ddy` in `$ENERGYPLUS_DIR/WeatherData/`, if the install ships any (unverified: T36 records what the 26.2 Linux tarball contains). These are real third-party ASHRAE-derived days, read in place and never copied into the repo.
+
+### 17.4 Where it runs (CI budget)
+- **CI.** Everything runs in the existing EnergyPlus check step through `pytest -m eplus`. There is no new job, matrix or runner. The cost is about 4–8 sizing runs of a one-zone model at 2–5 s each. The CI run of T36 measures it, and the target is under 60 s added to a job that takes about 6 min of its 15. Because the step is Linux-only, none of this affects the macOS/Windows rules.
+- **References** (`tests/fixtures/ddy/eplus_reference/`):
+  - **Contents.** One CSV per case file and timestep setting, plus `manifest.json` with the EnergyPlus version string and the sha256 of each input DDY.
+  - **Who writes them.** Developers cannot run EnergyPlus (R-V2), so the eplus test writes fresh captures to `$METEOMAN_EPLUS_REF_OUT`. In T36, `ci.yml` sets that variable for the EnergyPlus step and adds one `actions/upload-artifact@v4` step with `if: failure()`, `retention-days: 3` and `if-no-files-found: ignore`.
+  - **When they change.** A missing or outdated reference fails the run, and the artifact holds the fresh files to commit. Each new reference set therefore costs one failed CI run.
+  - **Integrity checks.** Offline unit tests compare the engine with the committed references, using the §17.2 tolerances. A CI eplus test checks that the committed references equal fresh EnergyPlus output to within 1e-9, so they cannot drift or be edited by hand. The manifest hashes catch a changed DDY offline.
+- **Local check (AC4-style, optional).** `ENERGYPLUS_DIR=… uv run python scripts/ddy_profile_check.py <file.ddy>` prints the deviation of each charted day against the tolerances, so the owner can check any third-party DDY on his own machine. Exit codes: 0 = within tolerance, 1 = outside, 2 = usage or install error.
+
+## 18. Fixtures and licences
+
+| Fixture | Content | Licence / provenance |
+|---|---|---|
+| `tests/fixtures/ddy/ashrae_style_synthetic.ddy` (T35) | Site "Port Ann Synthetic Ap", to test the site-name strip of §14.3. **Annual days:** Htg 99.6% and 99% Condns DB; Hum_n 99.6% Condns DP=>MCDB; Htg Wind 99.6% Condns WS=>MCDB; Clg .4% and 1% Condns DB=>MWB; Clg .4% Condns WB=>MDB; Clg .4% Condns DP=>MDB; Clg .4% Condns Enth=>MDB. **Monthly days:** Jan .4% and Jul .4%/2% Condns DB=>MCWB; Jul .4% Condns WB=>MCDB. **Humidity types:** WetBulb, DewPoint, Enthalpy and HumidityRatio. **Solar:** ASHRAETau for cooling, ASHRAEClearSky 0 for heating. **Two unsupported days:** a MultiplierSchedule range and a ZhangHuang solar model. **Ignored objects:** `RunPeriodControl:DaylightSavingTime` and a `Schedule:Day:Hourly`. **Formatting variations:** `!-` comments, lowercase keys, several fields on one line, tabs, omitted trailing fields, blank fields that take defaults. | Written by the project, with invented values. It covers AC10 ("third-party ASHRAE-style": annual and monthly days, ASHRAETau, at least two humidity types). |
+| `tests/fixtures/ddy/golden_four_days.ddy` (exists) | MeteoMan v1 output | The project's own. Used for the MeteoMan side of AC10. |
+| `tests/fixtures/ddy/ac11/{north,south}.ddy` (T36) | The §17.3 matrix | Written by the project. |
+| `tests/fixtures/ddy/eplus_reference/*` (T36) | EnergyPlus outputs for the files above | Generated by us with EnergyPlus (BSD-style licence). Outputs carry no restriction. |
+
+**Licence check (decision V-D10):**
+- **TMYx DDYs (climate.onebuilding.org) and ASHRAE design-condition DDYs.** The design values are ASHRAE Handbook data under ASHRAE copyright, and redistribution is not granted to us. They are **never committed** (card rule).
+- **DDYs that EnergyPlus ships** (repository `weather/`, install `WeatherData/`). They come with EnergyPlus under its BSD-style licence, but their design values also derive from ASHRAE data, and we cannot confirm that the grant covers redistributing those values in another project. They are used only in place, from the CI install, if present (§17.3). They are not committed.
+- **Result.** No redistributable real ASHRAE-style file was found, so the AC10 and AC11 fixtures are synthetic.
+- **Real files on the owner's drive.** If the owner places real DDYs under `/Volumes/Samsung USB/hermes/data/MeteoMan/ddy/`, T39's external test reads them from there and is skipped when the folder is missing (Part I §4 rules: `METEOMAN_EXTERNAL_DDY_DIR` overrides; `._*` is ignored).
+- **Ported EnergyPlus code (T37).** `ddy/profile.py` and `ddy/eplus_solar.py` carry the EnergyPlus copyright notice and licence conditions in their module header (BSD clause 1) and name the version and functions they port. No EnergyPlus code is vendored as-is. `scripts/check_licenses.py` is unaffected, since no package is added.
+
+## 19. Risks and open questions
+
+### Risks
+
+| # | Risk | Mitigation |
+|---|---|---|
+| R-V1 | Some EnergyPlus conventions are not in the Engineering Reference: the instant within the hour at which design-day solar is evaluated, the branch for hours below the dew point, EnergyPlus's own psychrometric approximations. | Port them from `WeatherManager.cc` v26.2 (V-D1). The AC11 case matrix pins each one, and tolerance changes need an architect note (§17.2). |
+| R-V2 | Developer and tester sandboxes are aarch64, and EnergyPlus ships x86-64 Linux builds, so nobody on the team can run EnergyPlus locally. Each CI iteration costs about 6 min of Actions budget. | Committed references plus the failure artifact (§17.4). The engine is developed offline against the references, and CI confirms. |
+| R-V3 | Third-party files vary: encodings, odd names, days in non-ASHRAE naming. | Formatting is lenient and values are strict. Unknown names fall back to "annual / other" and are never dropped. Optional external test on the owner's real files. |
+| R-V4 | An EnergyPlus version change shifts the references. | `manifest.json` pins the version. A version bump in `ci.yml` means re-capturing, and the integrity test fails loudly until that is done. |
+| R-V5 | 80 or more charted days on one page. | Collapsed cards; the chart and hourly table render only when a card is opened. |
+| R-V6 | Formula injection through CSV cells holding third-party names. | Cells are neutralised (§15.3). |
+| R-V7 | Licence of the ported code. | The EnergyPlus Open Source License v1.0 is BSD-style: it allows derivative works when the notice is kept, and it forbids using the "EnergyPlus" name for the derivative or to endorse it. The ported modules keep the notice (§18), and MeteoMan names EnergyPlus only as the source of the port. |
+
+### Open questions for the owner
+None blocks the work. These decisions sit inside the spec, and the owner may want to override them:
+1. **V-D4.** The chart shows the profile at one timestep per hour, the profile that depends on the DDY alone. The alternative is the hourly means at 6 timesteps per hour (EnergyPlus's default model timestep), which differ slightly near sunrise and sunset.
+2. **V-D5 / §13.3.** `WetBulbProfileDefaultMultipliers` days are "not charted", following the spec's constant-humidity wording. Supporting them would be a small later addition, since they need no schedule.
+3. **§14.2.** The table shows all 28 IDD fields, marking blanks as "default" or "not set". The alternative is to hide fields that do not apply to the day.
+4. **Optional owner action.** Copy a few real TMYx or ASHRAE DDYs to `/Volumes/Samsung USB/hermes/data/MeteoMan/ddy/` so that T39's external test and the owner's AC10 check run against real files. They are never committed.
+
+## 20. Task list (T35–T42) and schedule
+
+The §8 notation applies: every code task keeps Lint, tests, the licence checks and the front-end checks green, adds unit tests for what it builds, and adds no dependency. None of these tasks needs owner approval before merge: no data migration, no credentials, no live network, no removed feature. T36 edits `ci.yml`, but only by adding one artifact step inside the existing job.
+
+### T35 — DDY field tables and reader (V4, AC12 reader side)
+**Build:**
+- `ddy/fields.py` (§12.2);
+- `ddy/reader.py`, following the §12.3 rules, with `DdyParseError` as a `MeteoManError` subclass;
+- exports in `ddy/__init__.py`;
+- the AC10 fixture `ashrae_style_synthetic.ddy` (§18).
+
+**Acceptance:**
+- A test parses the vendored IDD extract and checks that the field tables equal it: names, order, units, defaults, min/max (with the exclusive elevation maximum), choice keys, required flags.
+- `read_ddy` on `golden_four_days.ddy`, on the writer's output for a generated `DdyFile`, and on the synthetic fixture returns every day in file order. A hand-written expected table checks the `text`, `value`, `is_default` and `line` of every field, for at least one day per humidity type and every unsupported day.
+- These inputs parse to the same values as the plain file:
+  - CRLF, CR and LF line endings;
+  - a BOM;
+  - cp1252 bytes in a name (which also adds a note);
+  - lowercase keys, tabs, several objects on one line, comments between fields.
+- Each error class in §12.3 has a test that checks the exact line number and that the message names the IDD field.
+- Ignored objects appear in `ignored` and in one note with counts.
+- No change to `ddy/model.py` or `ddy/writer.py`.
+
+**Files:** `src/meteoman/ddy/fields.py`, `src/meteoman/ddy/reader.py`, `src/meteoman/ddy/__init__.py`, `tests/unit/ddy/test_fields.py`, `tests/unit/ddy/test_reader.py`, `tests/fixtures/ddy/ashrae_style_synthetic.ddy`.
+**Deps:** none (Part I merged). **Parallel:** with T36.
+
+### T36 — AC11 harness and EnergyPlus reference capture
+**Build:**
+- `scripts/ddy_profile_check.py`, capture part: build the model copy (§17.1), run `energyplus -D`, read `eplusout.sql`, and write one reference CSV per input and timestep setting plus `manifest.json`. It reuses `eplus_check.energyplus_exe`, `run_energyplus` and `parse_err`; it does not copy them.
+- The case files `tests/fixtures/ddy/ac11/north.ddy` and `south.ddy` (§17.3 matrix).
+- `tests/eplus/test_ddy_profiles_eplus.py` (marker `eplus`):
+  - every case file runs with 0 severe and 0 fatal errors;
+  - every case day appears as an environment with 24 hourly values for every §17.2 variable;
+  - the committed references equal the fresh capture to within 1e-9, and the fresh files are written to `$METEOMAN_EPLUS_REF_OUT` when it is set;
+  - the test lists the `WeatherData/*.ddy` files found in the install.
+- An offline unit test checks that the manifest sha256 values match the case files.
+- The §17.4 `ci.yml` change: the env var on the EnergyPlus step and the upload-artifact step with `if: failure()`.
+
+**Acceptance:**
+- CI is green with the committed references.
+- The PR description records:
+  - the CI run, and the time it adds to the EnergyPlus step (target under 60 s);
+  - the variable names confirmed from `eplusout.rdd`;
+  - whether the 26.2 Linux install ships `WeatherData/*.ddy`.
+- `test_eplus_tester.py::test_ci_yaml_wiring` still passes. Update it only to accept the new step.
+- The workflow still meets the T1 rules: one job `ci`, `pull_request` and `workflow_dispatch` only, the same `paths-ignore`, concurrency and timeout.
+
+**Files:** `scripts/ddy_profile_check.py`, `tests/eplus/test_ddy_profiles_eplus.py`, `tests/unit/ddy/test_ac11_manifest.py`, `tests/fixtures/ddy/ac11/*`, `tests/fixtures/ddy/eplus_reference/*`, `.github/workflows/ci.yml`, `tests/eplus/test_eplus_tester.py` (only if the wiring test needs it).
+**Deps:** none. **Parallel:** with T35.
+
+### T37 — Profile engine (V2 chart values, AC11)
+**Build:**
+- `ddy/profile.py` and `ddy/eplus_solar.py`, following §13 with the §12.2 interfaces. Docstrings cite the Engineering Reference section and the `WeatherManager.cc` function for each rule. The module header carries the EnergyPlus licence notice.
+- The `compare` mode of `scripts/ddy_profile_check.py` (§17.4 local check).
+- The comparison assertions in `tests/eplus/test_ddy_profiles_eplus.py`.
+- A README paragraph "Checking DDY profiles against EnergyPlus".
+
+**Acceptance:**
+- **Unit tests:**
+  - the 24 multipliers and the dry-bulb formula (minimum at hour 5, maximum at hours 14 and 15);
+  - constant W for each charted humidity type, and the MeteoMan re-encoded enthalpy day;
+  - the pressure rule: blank, within 10 %, beyond 10 %;
+  - zero solar at night and with clearness 0;
+  - `GHI = DNI·cosZ + DHI`;
+  - each NotCharted reason of §13 (a test per reason).
+- **Offline:** the engine matches the committed references for every N and S case within the §17.2 tolerances. A failure message prints a per-hour table of the deviations.
+- **CI eplus:** the engine matches fresh EnergyPlus output within tolerance for the case files, the generated MeteoMan history DDY and any `WeatherData/*.ddy` (charted days only). The informational 4-timestep deviations are printed.
+- `scripts/ddy_profile_check.py <file>` exits 0, 1 or 2 as §17.4 says.
+- The CI EnergyPlus step stays within the time measured in T36 plus 15 s.
+- Any tolerance change follows §17.2.
+
+**Files:** `src/meteoman/ddy/profile.py`, `src/meteoman/ddy/eplus_solar.py`, `tests/unit/ddy/test_profile.py`, `tests/unit/ddy/test_profile_reference.py`, `tests/eplus/test_ddy_profiles_eplus.py`, `scripts/ddy_profile_check.py`, `README.md`.
+**Deps:** T35, T36. **Parallel:** with T38.
+
+### T38 — Day classification, V3 order and parameter table (V2 table, V3)
+**Build:** `ddy/order.py` (§14.3–§14.4) and `ddy/table.py` (§14.1–§14.2). The pressure-replacement note on the table row is filled in only in T39, from `DayProfile.pressure_replaced`, so T38 does not import the engine.
+
+**Acceptance:**
+- The synthetic fixture gives a hand-written expected order: all 9 annual days in the §14.4 class order, then Jan, then the Jul days with .4% before 2%, and the unsupported days in their place.
+- `golden_four_days.ddy` and a generated MeteoMan DDY give no annual days and monthly order by type and percentile.
+- Table-driven tests cover the name rules:
+  - "Port Ann …" site strip;
+  - "Ann Arbor … Jul …" is monthly;
+  - a name with no month token is annual;
+  - a name with two months is annual;
+  - a month mismatch gives the note;
+  - `Hum_n` gives dp;
+  - `.4%` parses to 0.4;
+  - a name without a percentile sorts last.
+- Every day of every fixture appears exactly once.
+- Rows: 28 per day in IDD order. Set values show their file text unchanged. Blanks with an IDD default show the default and `is_default`; blanks without one show "not set". The "not used for <type>" notes are present.
+
+**Files:** `src/meteoman/ddy/order.py`, `src/meteoman/ddy/table.py`, `tests/unit/ddy/test_order.py`, `tests/unit/ddy/test_table.py`.
+**Deps:** T35. **Parallel:** with T37.
+
+### T39 — View, CSV and API endpoints (V1 server side, V5, V7, AC12 server side)
+**Build:**
+- `ddy/view.py` (`build_view`, `profiles_csv`, §15.3);
+- `api/ddyview.py`, the router for the §15 routes;
+- the `DdyView`/`DdyFileOut` schemas;
+- the shared capped-read helper and the purge extension to `.ddy` in `api/app.py`;
+- a `.ddy` path helper in `api/work.py`;
+- regenerated `schemas/openapi.json` and `frontend/src/api/types.ts`;
+- `frontend/src/features/ddyview/fixtures/synthetic_view.json`, kept current by a pytest test;
+- the external test `tests/external/test_ddy_external.py`, which runs every `*.ddy` in `$METEOMAN_EXTERNAL_DDY_DIR` (default: the drive's `ddy/` folder) through `read_ddy` and `build_view`. It expects no exception, every day listed once, and each day either charted or with a reason. It skips with a clear message when the folder is missing.
+
+**Acceptance:**
+- API tests with `TestClient`:
+  - opening the synthetic fixture returns the view in V3 order, with 28 rows per day, and `profile`/`not_charted` set exactly as §13.5 says;
+  - a malformed file gives `422` with `line N:`;
+  - more than 10 MB gives `413`; an empty file gives `422`;
+  - an unknown or ill-formed `ddy_id` gives `404`;
+  - an upload aged past retention is purged, after which the route gives `404`;
+  - a succeeded `ddy` job (fake sources) gives its view;
+  - an AMY job gives `404`; an expired job gives `410`;
+  - the Origin and Host rules apply to `POST /api/ddy-files`.
+- CSV tests:
+  - the header is exact;
+  - a charted day has 24 rows;
+  - a day that is not charted has one row with its reason;
+  - the all-days file follows the view order;
+  - a name starting with `=` is neutralised;
+  - the values round-trip to the JSON within the rounding.
+- The OpenAPI and types checks pass.
+- `purge_stale_uploads` still keeps `.epw` uploads that a live job names.
+
+**Files:** `src/meteoman/ddy/view.py`, `src/meteoman/api/ddyview.py`, `src/meteoman/api/schemas.py`, `src/meteoman/api/app.py`, `src/meteoman/api/work.py`, `schemas/openapi.json`, `frontend/src/api/types.ts`, `frontend/src/features/ddyview/fixtures/synthetic_view.json`, `tests/unit/ddy/test_view.py`, `tests/unit/api/test_ddyview.py`, `tests/external/test_ddy_external.py`.
+**Deps:** T37, T38. **Parallel:** with T40.
+
+### T40 — ProfileChart (V6)
+**Build:** `frontend/src/features/ddyview/ProfileChart.tsx` with the §16 props, plus an in-house `niceTicks` helper. Plain SVG, no package.
+
+**Acceptance:**
+- Vitest and Testing Library tests check:
+  - three panels;
+  - each series is one `<polyline>`/`<path>` with 24 points, whose x positions match hours 1–24;
+  - y ticks cover the data range, from `niceTicks`, with unit tests for flat, negative and zero-only series;
+  - the legend shows labels and different dash patterns;
+  - `role="img"` with a title;
+  - all-zero solar (a heating day) renders a flat line without NaN in any attribute.
+- `npm run check:licenses` passes, and `package.json` and `package-lock.json` are unchanged.
+
+**Files:** `frontend/src/features/ddyview/ProfileChart.tsx`, `frontend/src/features/ddyview/ticks.ts`, `frontend/src/features/ddyview/ProfileChart.test.tsx`.
+**Deps:** none (T27 merged). **Parallel:** with T39 (no shared files: T39 writes only `fixtures/` and `types.ts` on the front end).
+
+### T41 — DdyViewer page (V2, V3, V7 front end; AC10 front end)
+**Build:**
+- `DdyViewer.tsx`, following §16: location block, notes, annual section, monthly expander with month groups, day cards with the parameter table, chart or note, hourly table and CSV links;
+- `api.ts` (fetch view by job or `ddy_id`; CSV URLs).
+
+**Acceptance:**
+- Tests render `fixtures/synthetic_view.json` and check:
+  - the headings appear in the view's order: annual first, monthly inside a closed `<details>`, month groups in order;
+  - every day name appears once;
+  - for two days, every table row's label, units and display text equal the fixture, and defaults are marked in text;
+  - unsupported days show their reason and no chart;
+  - a charted card renders `ProfileChart` and a 24-row hourly table only when opened;
+  - the CSV links point to the §15 URLs, for one day and for all days.
+- A MeteoMan-only view (a fixture subset) shows no "Annual design days" heading.
+- No change to `package.json`.
+
+**Files:** `frontend/src/features/ddyview/DdyViewer.tsx`, `frontend/src/features/ddyview/api.ts`, `frontend/src/features/ddyview/DdyViewer.test.tsx`, `frontend/src/features/ddyview/fixtures/meteoman_view.json` (a test subset).
+**Deps:** T39, T40.
+
+### T42 — Entry points, end-to-end test and docs (V1, AC13)
+**Build:**
+- **`App.tsx`:** the `view` state, the header "Open a .ddy file" button, and "Back to MeteoMan".
+- **`DdyOpenPanel.tsx`:** upload, the `422` alert with the line, then the viewer.
+- **`JobFlow.tsx`:** the "View design days" button for jobs whose files include a `.ddy`, plus the `onViewDdy` prop. Keep this change small; `JobFlow.tsx` is 657 lines and a hotspot.
+- **e2e:** a scenario in `frontend/e2e/flow.spec.ts` with demo or fake sources:
+  1. finish a DDY job, click "View design days", see the viewer;
+  2. go back, open `tests/fixtures/ddy/ashrae_style_synthetic.ddy` through the file chooser, see the annual section;
+  3. open a malformed file, see the error with "line".
+- **README:** a "DDY viewer" section covering both entry points, the one-timestep note and retention.
+
+**Acceptance:**
+- Vitest:
+  - the button appears only for jobs with a `.ddy` file, and clicking it once shows the viewer for that job (AC13);
+  - the header button opens the panel;
+  - a `422` shows the server message verbatim;
+  - Back restores the previous step.
+- The e2e scenario passes locally. Per Part I, e2e is not in CI; the tester runs it and attaches the result to the test report.
+- The existing JobFlow tests are unchanged and green.
+
+**Files:** `frontend/src/App.tsx`, `frontend/src/features/ddyview/DdyOpenPanel.tsx`, `frontend/src/features/ddyview/DdyOpenPanel.test.tsx`, `frontend/src/features/job/JobFlow.tsx`, `frontend/src/App.test.tsx`, `frontend/e2e/flow.spec.ts`, `README.md`.
+**Deps:** T41.
+
+### Acceptance-criteria map
+
+| AC | Shown by |
+|---|---|
+| AC10 | T35 (fields equal the file), T38 (V3 order), T39 (view and external test), T41 (rendered order and tables). Owner check on a real file (optional, §19 item 4). |
+| AC11 | T36 (references, CI wiring), T37 (comparison within the §17.2 tolerances in CI's EnergyPlus step, plus the local script). |
+| AC12 | T35 (errors with line), T39 (`422` with line; not-charted days in the view), T41 and T42 (note and alert in the UI). |
+| AC13 | T42 (one-click button, open-file panel, e2e). |
+
+### Schedule (at most two cards at once)
+
+| Wave | Cards (parallel pairs share no files) |
+|---|---|
+| 1 | T35 ∥ T36 |
+| 2 | T37 ∥ T38 |
+| 3 | T39 ∥ T40 |
+| 4 | T41 |
+| 5 | T42 |
+
+- **ERA5 card.** The open ERA5 batching card (t_0aa5ed75, PR #52) counts toward the two-card limit while it is open. Wave 1 starts with T35 alone, or after PR #52 merges.
+- **Shared files.**
+  - `tests/eplus/test_ddy_profiles_eplus.py` and `scripts/ddy_profile_check.py`: T36 creates them and T37 extends them, so the two run in sequence.
+  - `README.md`: T37 and T42 each append a section, in different waves.
+  - `frontend/src/features/ddyview/`: T39 writes only `fixtures/`, and T40 writes only `ProfileChart.tsx` and `ticks.ts`.
+- **Hotspots, one task each.**
+  - `.github/workflows/ci.yml`: T36.
+  - `api/app.py` and `api/schemas.py`: T39.
+  - `JobFlow.tsx` and `App.tsx`: T42.
+  - `ddy/__init__.py`: T35.
