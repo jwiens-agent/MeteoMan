@@ -75,3 +75,19 @@ Script: 3 years 2019–2021, Frankfurt airport point (+50.03,+8.54), real key fr
   The CDS key does not appear in the log or any sidecar.
 Re-run (optional): the key must be in your environment, never printed:
 Copy `docs/tasks/t_0aa5ed75/live_check.py.txt` to a `.py` file in your scratch folder, change `YEARS` and the target folder, and run it with `uv run python <file>`. The log of my run is `live_check.log` in the same folder.
+
+## Round 1 (fix round, card t_3cca75f3)
+Setup: `git fetch origin && git checkout perf/era5-batch && git pull --ff-only origin perf/era5-batch`; set `TMPDIR` under your scratch folder.
+All new tests are in `tests/unit/sources/test_era5_batch.py`; run `uv run pytest -q tests/unit/sources/test_era5_batch.py` (expect 43 passed, 0 failed).
+
+| # | Test | Input | Expected | Criterion |
+|---|------|-------|----------|-----------|
+| R1 | `test_connection_failure_through_the_real_wrapper_is_one_retrieve_and_no_split` | real `CdsApiClient`, fake `cdsapi` raising `requests.exceptions.ConnectionError("...Max retries exceeded with url...")`, years 2019-2021 | `CdsTransportError` raised, exactly 1 retrieve (`2019-01-01/2021-12-31`), no `splitting` log | change 1 |
+| R2 | `test_size_rejection_through_the_real_wrapper_still_splits` | same wrapper, fake raises `Exception("the request is too large...")` | splits: calls `2019-2021`, then `2019` only; `splitting` logged | change 1 (positive case) |
+| R3 | `test_loose_wording_is_not_a_size_error` | "Max retries exceeded", "exceeds", "over the limit", and a `CdsTransportError` containing "too large" | `is_size_error` is False | change 1 |
+| R4 | `test_malformed_csv_raises_era5_format_error`, `test_short_row_after_a_header_with_valid_time_in_column_two` | short row, no `valid_time`, bad time text, `+02:00` and `-05:00` offsets | `Era5FormatError`, never `IndexError` | change 2 |
+| R5 | `test_bom_header_is_accepted_and_the_piece_parses` | CSV starting with a BOM | split by year; each piece parses with `parse_csv` | change 2 |
+| R6 | `test_utc_spellings_are_routed_by_year`, `test_offset_timestamp_is_refused_through_fetch_years` | no offset, `Z`, `+00:00`; and a whole reply with `+02:00` | first three go to 2021; the last raises `Era5FormatError` ("non-UTC offset") and caches nothing | change 2 (decision: reject non-UTC offsets, not convert) |
+
+`CdsTransportError` and `is_size_error` are in `meteoman.sources.era5`. Docs to read: `OWNER_GUIDE.md` ("How to see the difference") and `README.md` ("ERA5 requests and timing"). They must say that a job without elevation sends one extra preflight request, and how to make the INFO lines show (start the server through `logging.basicConfig(level=logging.INFO)`).
+Full suite: `uv run pytest -n auto --dist loadfile` (CI is the gate; the pass count is in the card summary).

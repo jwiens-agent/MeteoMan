@@ -161,11 +161,22 @@ Then open <http://127.0.0.1:8000> (`/api/health` and `/docs` also work).
 
 ### ERA5 requests and timing
 
-A job sends **one CDS request per run of consecutive years that are not yet in the cache**
-(before: one per year, each waiting in the CDS queue on its own). The reply is split into the
+The history fetch sends **one CDS request per run of consecutive years that are not yet in the
+cache** (before: one per year, each waiting in the CDS queue on its own). The reply is split into the
 usual per-year cache entries, so a later job for other years reuses them. If the CDS refuses a
-request as too large, it is split in half and retried (logged as `splitting`). The progress
-text reads `fetch: waiting for the CDS to deliver ERA5 2011-2025` while a request is open.
+request as too large or over a cost or limit, it is split in half and retried (logged as
+`splitting`); a connection failure is not split and fails as before.
+
+A job without an elevation first sends one separate one-year request (the elevation estimate), so a
+cold job is then two requests; give `elevation_m` and it is one. The `ERA5 request: ...` line is an
+INFO log that `meteoman serve` does not print by default. To see it:
+
+```bash
+uv run python -c "import logging, sys; logging.basicConfig(level=logging.INFO); from meteoman.__main__ import main; sys.exit(main(['serve']))"
+```
+
+The job's progress text reads `fetch: waiting for the CDS to deliver ERA5 2011-2025` while a
+request is open.
 
 ### Environment variables
 

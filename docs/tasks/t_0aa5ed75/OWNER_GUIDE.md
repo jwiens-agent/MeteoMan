@@ -14,29 +14,44 @@ I tested it live once: 3 years for Frankfurt (2019–2021) went out as **one** r
 83.9 s. The data is byte-for-byte what the three one-year requests had saved earlier.
 
 ## How to see the difference
-Use a scratch cache folder so your real cache stays as it is:
+**Two things to know first.**
+- The batching applies to the *history* fetch. If your job gives no elevation, MeteoMan first sends a
+  separate one-year request for the first requested year to estimate the elevation (the "preflight"). That year is then cached,
+  so a cold job without elevation is **two** requests (first year, then the rest in one). **Give an elevation in the
+  job** (for Frankfurt: 112 m) and a cold job is exactly **one** request.
+- The `ERA5 request: ...` line is an INFO log, and `meteoman serve` does not show INFO lines of MeteoMan
+  by default (only uvicorn's own). Start the server like this instead; it prints them:
 ```bash
-mkdir -p /tmp/owner-era5 && export METEOMAN_DATA_DIR=/tmp/owner-era5
-export CDSAPI_KEY=...            # your key, not written anywhere
-uv run python -m meteoman serve  # http://127.0.0.1:8000
+export METEOMAN_DATA_DIR=~/scratch/owner-era5-new     # a cold, empty folder for the branch run
+export CDSAPI_KEY=...                                 # your key, not written anywhere
+uv run python -c "import logging, sys; logging.basicConfig(level=logging.INFO); from meteoman.__main__ import main; sys.exit(main(['serve']))"
 ```
-1. **First run.** Start a reanalysis job for Frankfurt for about 3 years. In the server log look for
-   `ERA5 request: dataset=... dates=2019-01-01/2021-12-31 (3 year(s))`. There is **one** line. In the
-   job page the status text reads `fetch: waiting for the CDS to deliver ERA5 2019-2021`; the bar moves
-   to about half of the fetch step when the request goes out and to the end when it returns.
-   Old behaviour (main): three `ERA5 request` lines, one per year, each with its own wait.
-2. **Cached run.** Start the same job again. There is **no** `ERA5 request` line and the fetch step
-   finishes at once. The files are in `/tmp/owner-era5/cache/era5/<lat,lon>/<year>.gz` plus `<year>.json`,
-   one pair per year.
-3. **Partly cached.** Ask for one more year at the front, for example 2018–2021. Only one request, for
-   `2018-01-01/2018-12-31`, is sent.
-4. **Count the jobs** (old vs new): `grep -c "ERA5 request" <server log>` after a cold 15-year job:
-   old = 15, new = 1 (2 if a gap of cached years splits the range).
-5. **Too-large split** cannot be provoked on purpose with the real CDS. It is covered by the offline tests
+Use a **different** empty folder for the same job on `main` (for example `~/scratch/owner-era5-main`), otherwise the second
+run finds the first run's cache. Or skip the log and count files (step 4).
+
+1. **First run, branch.** Start a reanalysis job for Frankfurt (lat 50.03, lon 8.54, **elevation 112**), years 2019-2021.
+   In the log you see one line `ERA5 request: dataset=... dates=2019-01-01/2021-12-31 (3 year(s))`. The job page shows
+   `fetch: waiting for the CDS to deliver ERA5 2019-2021`; the bar moves to about half of the fetch step when the request goes out and to the end when it returns.
+   Without the elevation you would see first a one-year line (`dates=2019-01-01/2019-12-31`), then `2020-01-01/2021-12-31`.
+   On `main` the same job logs three lines, one per year, each with its own wait.
+2. **Cached run.** Start the same job again. No `ERA5 request` line, and the fetch step finishes at once.
+3. **Partly cached.** Ask for one more year at the front, 2018-2021. One request, for `2018-01-01/2018-12-31`.
+4. **Count without any log.** `ls $METEOMAN_DATA_DIR/cache/era5/*/` after the first run shows one `<year>.gz` and `<year>.json` per year
+   (2019, 2020, 2021). The number of requests is not in the files; the log line or the progress text is the evidence.
+   For a cold 15-year job with elevation: old = 15 requests, new = 1 (2 if a gap of cached years splits the range).
+5. **Too-large split** cannot be provoked on purpose with the real CDS. The offline tests cover it
    (`test_too_large_error_splits_in_half_down_to_what_fits`); in the log it shows as `splitting into`.
+   A broken connection is **not** a size problem: it fails the way it did before, with no extra requests and no `splitting` line.
+
+## Round 1 changes (after review)
+- A connection failure or timeout is no longer mistaken for "too large": it makes no extra requests and no split. Only wording like
+  "too large", "cost" or "limit(s) exceeded" from the CDS splits the request.
+- A damaged CDS file (a short row, no `valid_time` column, an unreadable time) now gives a clear `Era5FormatError`, not a crash.
+  A file that starts with a BOM is accepted. A time with an offset other than UTC (`+02:00`) is **rejected** with a clear message
+  (the choice: refuse, not convert); `Z` and `+00:00` are fine.
 
 ## Files worth reading, in order
-1. `src/meteoman/sources/era5.py`: `fetch_years`, `_fetch_run` (one request, split on size errors, write the per-year cache), `split_csv_by_year`, `is_size_error`.
+1. `src/meteoman/sources/era5.py`: `fetch_years`, `_fetch_run` (one request, split on size errors, write the per-year cache), `split_csv_by_year`, `is_size_error`, `CdsTransportError`.
 2. `src/meteoman/pipeline/history.py`: `_fetch_years` has a new branch for adapters with `fetch_years` (only ERA5).
 3. `tests/unit/sources/test_era5_batch.py` and `tests/unit/pipeline/test_history_era5_batch.py`: the cases above.
 4. `tests/support/era5_fake.py`: a fake CDS client used by those tests.

@@ -28,6 +28,7 @@ logged, stored in ``meta`` or echoed in an error message.
 
 from __future__ import annotations
 
+import csv
 import datetime as dt
 import io
 import logging
@@ -114,6 +115,13 @@ class CdsRequestError(SourceUnavailable):
     """The CDS request failed. The message never contains the key."""
 
 
+class CdsTransportError(CdsRequestError):
+    """The request never got a CDS answer (connection failure, timeout).
+
+    A smaller request does not help, so :func:`is_size_error` is always ``False`` for it.
+    """
+
+
 class Era5FormatError(SourceUnavailable, ValueError):
     """The CDS reply is not the CSV this adapter expects."""
 
@@ -160,6 +168,14 @@ def _redact(text: str, key: str, raw_key: str) -> str:
     return text
 
 
+def _is_transport_failure(exc: BaseException) -> bool:
+    """True for connection failures and timeouts (no CDS answer), builtin or Requests."""
+    return isinstance(exc, ConnectionError | TimeoutError) or any(
+        c.__module__.startswith("requests.") and c.__name__ in {"ConnectionError", "Timeout"}
+        for c in type(exc).__mro__
+    )
+
+
 class CdsApiClient:
     """:class:`CdsClient` backed by ``cdsapi``; credentials from the environment only.
 
@@ -200,8 +216,11 @@ class CdsApiClient:
                     return Path(target).read_bytes()
             except Exception as exc:
                 msg = _redact(str(exc), key, raw_key)
+                # Classified by exception type, never by message text: a Requests
+                # connection error also says "Max retries exceeded".
+                kind = CdsTransportError if _is_transport_failure(exc) else CdsRequestError
                 # The first lines carry the CDS reason (licence, quota, bad request).
-                raise CdsRequestError(
+                raise kind(
                     f"CDS request for {dataset} failed ({type(exc).__name__}): {msg[:600]}"
                 ) from None
 
@@ -258,9 +277,11 @@ def estimate_elevation_m(sp_pa, msl_pa, t2m_c=15.0) -> float:
     return z
 
 
-_SIZE_ERROR = re.compile(r"too large|cost|limit|exceed", re.IGNORECASE)
+_SIZE_ERROR = re.compile(r"too large|cost|limits? exceeded", re.IGNORECASE)
 _NOT_SIZE_ERROR = re.compile(r"rate.?limit|too many requests", re.IGNORECASE)
-_YEAR_PREFIX = re.compile(r"\s*\"?(\d{4})-")
+_VALID_TIME = re.compile(
+    r"(\d{4})-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?\s*(Z|[+-]\d{2}(?::?\d{2})?)?"
+)
 
 #: Called by :meth:`Era5Adapter.fetch_years` as ``(years_done, years_total, note)``.
 #: ``years_done`` counts half a year for every year of a request in flight; ``note`` is a
@@ -274,7 +295,7 @@ def is_size_error(exc: BaseException) -> bool:
     That is a too-large, cost or limit error. Rate limits (a smaller request does not help)
     and errors that are not :class:`CdsRequestError` do not count.
     """
-    if not isinstance(exc, CdsRequestError):
+    if not isinstance(exc, CdsRequestError) or isinstance(exc, CdsTransportError):
         return False
     msg = str(exc)
     return bool(_SIZE_ERROR.search(msg)) and not _NOT_SIZE_ERROR.search(msg)
@@ -283,14 +304,16 @@ def is_size_error(exc: BaseException) -> bool:
 def split_csv_by_year(text: str) -> dict[int, bytes]:
     """Split a CDS CSV into one CSV (header plus its rows, text unchanged) per UTC year.
 
-    The year is the first four digits of ``valid_time``. Lines are kept verbatim, so each
+    The year is the UTC year of ``valid_time`` (no offset, ``Z`` or ``+00:00``; any other
+    offset raises :class:`Era5FormatError`). Malformed rows raise it too. Lines are kept
+    verbatim, so each
     piece parses to exactly the values the one-year request would have returned.
     """
-    lines = text.splitlines(keepends=True)
+    lines = text.lstrip("\ufeff").splitlines(keepends=True)  # a BOM is accepted, as parse_csv
     if not lines:
         raise Era5FormatError("CDS CSV has no rows")
     header = lines[0]
-    cols = [c.strip().strip('"') for c in header.strip().split(",")]
+    cols = [c.strip() for c in _csv_fields(header)]
     if "valid_time" not in cols:
         raise Era5FormatError(f"CDS CSV lacks columns ['valid_time']; has {cols}")
     idx = cols.index("valid_time")
@@ -299,12 +322,35 @@ def split_csv_by_year(text: str) -> dict[int, bytes]:
     for line in lines[1:]:
         if not line.strip():
             continue
-        field = line.split(",")[idx]
-        m = _YEAR_PREFIX.match(field)
-        if m is None:
-            raise Era5FormatError(f"cannot read a year from valid_time {field.strip()!r}")
-        rows.setdefault(int(m.group(1)), []).append(line if line.endswith("\n") else line + "\n")
+        fields = _csv_fields(line)
+        if len(fields) <= idx:
+            raise Era5FormatError(
+                f"CDS CSV row has {len(fields)} field(s), valid_time is column {idx + 1}: "
+                f"{line.strip()[:80]!r}"
+            )
+        year = _utc_year(fields[idx])
+        rows.setdefault(year, []).append(line if line.endswith("\n") else line + "\n")
     return {year: (head + "".join(body)).encode("utf-8") for year, body in rows.items()}
+
+
+def _csv_fields(line: str) -> list[str]:
+    try:
+        return next(csv.reader([line.rstrip("\r\n")]), [])
+    except csv.Error as exc:
+        raise Era5FormatError(f"cannot read a CDS CSV line: {exc}") from None
+
+
+def _utc_year(value: str) -> int:
+    """UTC year of a ``valid_time``: no offset, ``Z`` or a zero offset; any other is refused."""
+    m = _VALID_TIME.fullmatch(value.strip())
+    if m is None:
+        raise Era5FormatError(f"cannot read a year from valid_time {value.strip()!r}")
+    offset = m.group(2)
+    if offset is not None and offset != "Z" and offset[1:].replace(":", "").strip("0"):
+        raise Era5FormatError(
+            f"valid_time {value.strip()!r} has a non-UTC offset; ERA5 times must be UTC"
+        )
+    return int(m.group(1))
 
 
 def _contiguous_runs(years: list[int]) -> list[list[int]]:

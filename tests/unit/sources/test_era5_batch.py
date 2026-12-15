@@ -15,6 +15,7 @@ from meteoman.core.model import Site
 from meteoman.sources import era5
 from meteoman.sources.era5 import (
     CdsRequestError,
+    CdsTransportError,
     Era5Adapter,
     Era5FormatError,
     is_size_error,
@@ -90,7 +91,7 @@ def test_too_large_error_splits_in_half_down_to_what_fits(tmp_path, caplog):
     assert len(splits) == 2 and "2018-2022" in splits[0]
 
 
-@pytest.mark.parametrize("text", ["cost limits exceeded", "Request too large", "over the limit"])
+@pytest.mark.parametrize("text", ["cost limits exceeded", "Request too large", "limit exceeded"])
 def test_cost_and_limit_wording_counts_as_a_size_error(text):
     assert is_size_error(CdsRequestError(text))
 
@@ -99,6 +100,66 @@ def test_cost_and_limit_wording_counts_as_a_size_error(text):
 def test_other_errors_are_not_size_errors(text):
     assert not is_size_error(CdsRequestError(text))
     assert not is_size_error(ValueError("too large"))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "HTTPSConnectionPool(host='cds'): Max retries exceeded with url: /x",
+        "request exceeds nothing in particular",
+        "over the limit of patience",
+    ],
+)
+def test_loose_wording_is_not_a_size_error(text):
+    assert not is_size_error(CdsRequestError(text))
+    assert not is_size_error(CdsTransportError(f"too large {text}"))
+
+
+def _fake_cdsapi(monkeypatch, exc):
+    """Install a fake ``cdsapi`` whose client raises ``exc``; returns the call list."""
+    import sys
+    import types
+
+    calls: list[str] = []
+
+    class Client:
+        def __init__(self, **kwargs):
+            pass
+
+        def retrieve(self, dataset, request, target):
+            calls.append(request["date"])
+            raise exc
+
+    monkeypatch.setitem(sys.modules, "cdsapi", types.SimpleNamespace(Client=Client))
+    monkeypatch.setenv(era5.KEY_VAR, DUMMY_KEY)
+    return calls
+
+
+def test_connection_failure_through_the_real_wrapper_is_one_retrieve_and_no_split(
+    tmp_path, monkeypatch, caplog
+):
+    import requests
+
+    msg = (
+        "HTTPSConnectionPool(host='cds.climate.copernicus.eu', port=443): "
+        "Max retries exceeded with url: /api/retrieve/v1 (Caused by NewConnectionError)"
+    )
+    calls = _fake_cdsapi(monkeypatch, requests.exceptions.ConnectionError(msg))
+    adapter = _adapter(era5.CdsApiClient(), RawCache(tmp_path))
+    with caplog.at_level(logging.INFO), pytest.raises(CdsTransportError, match="Max retries"):
+        adapter.fetch_years(SITE, [2019, 2020, 2021], ALL)
+    assert calls == ["2019-01-01/2021-12-31"]
+    assert not [r for r in caplog.records if "splitting" in r.getMessage()]
+
+
+def test_size_rejection_through_the_real_wrapper_still_splits(tmp_path, monkeypatch, caplog):
+    calls = _fake_cdsapi(monkeypatch, Exception("the request is too large for the CDS"))
+    adapter = _adapter(era5.CdsApiClient(), RawCache(tmp_path))
+    with caplog.at_level(logging.INFO), pytest.raises(CdsRequestError):
+        adapter.fetch_years(SITE, [2019, 2020, 2021], ALL)
+    # 3 years -> 1 + 2 -> the first single year (2019) fails and is raised: 2 calls
+    assert calls == ["2019-01-01/2021-12-31", "2019-01-01/2019-12-31"]
+    assert [r for r in caplog.records if "splitting" in r.getMessage()]
 
 
 def test_other_error_is_raised_without_splitting(tmp_path):
@@ -269,3 +330,63 @@ def test_year_missing_in_the_reply_raises_but_keeps_the_good_years(tmp_path):
     with pytest.raises(Era5FormatError, match="no rows"):
         _adapter(Short(), cache).fetch_years(SITE, [2020, 2021, 2022], ALL)
     assert cache.years("era5", KEY) == [2020, 2022]  # the empty year is never cached
+
+
+HEAD = "valid_time,t2m\n"
+
+
+@pytest.mark.parametrize(
+    "text, match",
+    [
+        ("valid_time,t2m\n2020-01-01 00:00:00,1.0\n", None),
+        ("t2m,valid_time\n1.0\n", "field"),
+        ("t2m,valid_time\n1.0,2020-01-01 00:00:00\n2.0,garbage\n", "valid_time"),
+        ("t2m,u10\n1.0,2.0\n", "lacks columns"),
+        (HEAD + "2021-01-01 00:00:00+02:00,1.0\n", "non-UTC offset"),
+        (HEAD + "2021-01-01T00:00:00-05:00,1.0\n", "non-UTC offset"),
+    ],
+)
+def test_malformed_csv_raises_era5_format_error(text, match):
+    if match is None:  # control: a well-formed file is accepted
+        assert sorted(split_csv_by_year(text)) == [2020]
+        return
+    with pytest.raises(Era5FormatError, match=match):
+        split_csv_by_year(text)
+
+
+def test_short_row_after_a_header_with_valid_time_in_column_two():
+    text = "t2m,valid_time\n1.0,2020-01-01 00:00:00\n2.0\n"
+    with pytest.raises(Era5FormatError, match="1 field"):
+        split_csv_by_year(text)
+
+
+def test_valid_time_in_a_later_column_is_found_by_csv_parsing():
+    text = 't2m,valid_time\n"1,5",2020-12-31 23:00:00\n2.0,2021-01-01 00:00:00\n'
+    assert sorted(split_csv_by_year(text)) == [2020, 2021]
+
+
+def test_bom_header_is_accepted_and_the_piece_parses():
+    full = csv_for({"date": "2020-12-31/2021-01-01"}).decode()
+    parts = split_csv_by_year("\ufeff" + full)
+    assert sorted(parts) == [2020, 2021]
+    frame, _ = era5.parse_csv(parts[2021])
+    assert frame.index.year.unique().tolist() == [2021]
+
+
+@pytest.mark.parametrize(
+    "stamp", ["2021-01-01 00:00:00", "2021-01-01T00:00:00Z", "2021-01-01T00:00:00+00:00"]
+)
+def test_utc_spellings_are_routed_by_year(stamp):
+    assert sorted(split_csv_by_year(f"{HEAD}{stamp},1.0\n")) == [2021]
+
+
+def test_offset_timestamp_is_refused_through_fetch_years(tmp_path):
+    class Offset(BatchClient):
+        def retrieve(self, dataset, request):
+            text = super().retrieve(dataset, request).decode()
+            return text.replace(":00:00,", ":00:00+02:00,").encode()
+
+    cache = RawCache(tmp_path)
+    with pytest.raises(Era5FormatError, match="non-UTC"):
+        _adapter(Offset(), cache).fetch_years(SITE, [2020, 2021], ALL)
+    assert cache.years("era5", KEY) == []
