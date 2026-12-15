@@ -1,0 +1,217 @@
+! Synthetic AC11 case file: invented values, written by the MeteoMan project (PLAN §17.3, §18).
+Site:Location,
+    AC11 North Synthetic Highland,              !- Name
+    39.8,                                       !- Latitude {deg}
+    -104.7,                                     !- Longitude {deg}
+    -7.0,                                       !- Time Zone {hr}
+    1650.0;                                     !- Elevation {m}
+
+SizingPeriod:DesignDay,
+    AC11 North N1 Jul WetBulb Tau,              !- Name
+    7,                                          !- Month
+    21,                                         !- Day of Month
+    SummerDesignDay,                            !- Day Type
+    34.0,                                       !- Maximum Dry-Bulb Temperature {C}
+    15.0,                                       !- Daily Dry-Bulb Temperature Range {deltaC}
+    DefaultMultipliers,                         !- Dry-Bulb Temperature Range Modifier Type
+    ,                                           !- Dry-Bulb Temperature Range Modifier Day Schedule Name
+    WetBulb,                                    !- Humidity Condition Type
+    15.5,                                       !- Wetbulb or DewPoint at Maximum Dry-Bulb {C}
+    ,                                           !- Humidity Condition Day Schedule Name
+    ,                                           !- Humidity Ratio at Maximum Dry-Bulb {kgWater/kgDryAir}
+    ,                                           !- Enthalpy at Maximum Dry-Bulb {J/kg}
+    ,                                           !- Daily Wet-Bulb Temperature Range {deltaC}
+    83400.0,                                    !- Barometric Pressure {Pa}
+    3.5,                                        !- Wind Speed {m/s}
+    180,                                        !- Wind Direction {deg}
+    No,                                         !- Rain Indicator
+    No,                                         !- Snow Indicator
+    No,                                         !- Daylight Saving Time Indicator
+    ASHRAETau,                                  !- Solar Model Indicator
+    ,                                           !- Beam Solar Day Schedule Name
+    ,                                           !- Diffuse Solar Day Schedule Name
+    0.556,                                      !- ASHRAE Clear Sky Optical Depth for Beam Irradiance (taub) {dimensionless}
+    1.779,                                      !- ASHRAE Clear Sky Optical Depth for Diffuse Irradiance (taud) {dimensionless}
+    ,                                           !- Sky Clearness
+    ,                                           !- Maximum Number Warmup Days
+    ;                                           !- Begin Environment Reset Mode
+
+SizingPeriod:DesignDay,
+    AC11 North N2 Jul DewPoint Tau2017,         !- Name
+    7,                                          !- Month
+    21,                                         !- Day of Month
+    SummerDesignDay,                            !- Day Type
+    32.0,                                       !- Maximum Dry-Bulb Temperature {C}
+    14.0,                                       !- Daily Dry-Bulb Temperature Range {deltaC}
+    DefaultMultipliers,                         !- Dry-Bulb Temperature Range Modifier Type
+    ,                                           !- Dry-Bulb Temperature Range Modifier Day Schedule Name
+    DewPoint,                                   !- Humidity Condition Type
+    11.0,                                       !- Wetbulb or DewPoint at Maximum Dry-Bulb {C}
+    ,                                           !- Humidity Condition Day Schedule Name
+    ,                                           !- Humidity Ratio at Maximum Dry-Bulb {kgWater/kgDryAir}
+    ,                                           !- Enthalpy at Maximum Dry-Bulb {J/kg}
+    ,                                           !- Daily Wet-Bulb Temperature Range {deltaC}
+    83400.0,                                    !- Barometric Pressure {Pa}
+    4.0,                                        !- Wind Speed {m/s}
+    200,                                        !- Wind Direction {deg}
+    No,                                         !- Rain Indicator
+    No,                                         !- Snow Indicator
+    No,                                         !- Daylight Saving Time Indicator
+    ASHRAETau2017,                              !- Solar Model Indicator
+    ,                                           !- Beam Solar Day Schedule Name
+    ,                                           !- Diffuse Solar Day Schedule Name
+    0.530,                                      !- ASHRAE Clear Sky Optical Depth for Beam Irradiance (taub) {dimensionless}
+    2.150,                                      !- ASHRAE Clear Sky Optical Depth for Diffuse Irradiance (taud) {dimensionless}
+    ,                                           !- Sky Clearness
+    ,                                           !- Maximum Number Warmup Days
+    ;                                           !- Begin Environment Reset Mode
+
+SizingPeriod:DesignDay,
+    AC11 North N3 Aug Enthalpy ClearSky1,       !- Name
+    8,                                          !- Month
+    21,                                         !- Day of Month
+    SummerDesignDay,                            !- Day Type
+    31.0,                                       !- Maximum Dry-Bulb Temperature {C}
+    13.0,                                       !- Daily Dry-Bulb Temperature Range {deltaC}
+    DefaultMultipliers,                         !- Dry-Bulb Temperature Range Modifier Type
+    ,                                           !- Dry-Bulb Temperature Range Modifier Day Schedule Name
+    Enthalpy,                                   !- Humidity Condition Type
+    ,                                           !- Wetbulb or DewPoint at Maximum Dry-Bulb {C}
+    ,                                           !- Humidity Condition Day Schedule Name
+    ,                                           !- Humidity Ratio at Maximum Dry-Bulb {kgWater/kgDryAir}
+    56000.0,                                    !- Enthalpy at Maximum Dry-Bulb {J/kg}
+    ,                                           !- Daily Wet-Bulb Temperature Range {deltaC}
+    83400.0,                                    !- Barometric Pressure {Pa}
+    3.0,                                        !- Wind Speed {m/s}
+    150,                                        !- Wind Direction {deg}
+    No,                                         !- Rain Indicator
+    No,                                         !- Snow Indicator
+    No,                                         !- Daylight Saving Time Indicator
+    ASHRAEClearSky,                             !- Solar Model Indicator
+    ,                                           !- Beam Solar Day Schedule Name
+    ,                                           !- Diffuse Solar Day Schedule Name
+    ,                                           !- ASHRAE Clear Sky Optical Depth for Beam Irradiance (taub) {dimensionless}
+    ,                                           !- ASHRAE Clear Sky Optical Depth for Diffuse Irradiance (taud) {dimensionless}
+    1.0,                                        !- Sky Clearness
+    ,                                           !- Maximum Number Warmup Days
+    ;                                           !- Begin Environment Reset Mode
+
+SizingPeriod:DesignDay,
+    AC11 North N4 Jan HumidityRatio ClearSky0,  !- Name
+    1,                                          !- Month
+    21,                                         !- Day of Month
+    WinterDesignDay,                            !- Day Type
+    -5.0,                                       !- Maximum Dry-Bulb Temperature {C}
+    12.0,                                       !- Daily Dry-Bulb Temperature Range {deltaC}
+    DefaultMultipliers,                         !- Dry-Bulb Temperature Range Modifier Type
+    ,                                           !- Dry-Bulb Temperature Range Modifier Day Schedule Name
+    HumidityRatio,                              !- Humidity Condition Type
+    ,                                           !- Wetbulb or DewPoint at Maximum Dry-Bulb {C}
+    ,                                           !- Humidity Condition Day Schedule Name
+    0.0006,                                     !- Humidity Ratio at Maximum Dry-Bulb {kgWater/kgDryAir}
+    ,                                           !- Enthalpy at Maximum Dry-Bulb {J/kg}
+    ,                                           !- Daily Wet-Bulb Temperature Range {deltaC}
+    83400.0,                                    !- Barometric Pressure {Pa}
+    5.0,                                        !- Wind Speed {m/s}
+    320,                                        !- Wind Direction {deg}
+    No,                                         !- Rain Indicator
+    No,                                         !- Snow Indicator
+    No,                                         !- Daylight Saving Time Indicator
+    ASHRAEClearSky,                             !- Solar Model Indicator
+    ,                                           !- Beam Solar Day Schedule Name
+    ,                                           !- Diffuse Solar Day Schedule Name
+    ,                                           !- ASHRAE Clear Sky Optical Depth for Beam Irradiance (taub) {dimensionless}
+    ,                                           !- ASHRAE Clear Sky Optical Depth for Diffuse Irradiance (taud) {dimensionless}
+    0,                                          !- Sky Clearness
+    ,                                           !- Maximum Number Warmup Days
+    ;                                           !- Begin Environment Reset Mode
+
+SizingPeriod:DesignDay,
+    AC11 North N5 Jun WetBulb nearDB ClearSky0.9,!- Name
+    6,                                          !- Month
+    21,                                         !- Day of Month
+    SummerDesignDay,                            !- Day Type
+    36.0,                                       !- Maximum Dry-Bulb Temperature {C}
+    20.0,                                       !- Daily Dry-Bulb Temperature Range {deltaC}
+    DefaultMultipliers,                         !- Dry-Bulb Temperature Range Modifier Type
+    ,                                           !- Dry-Bulb Temperature Range Modifier Day Schedule Name
+    WetBulb,                                    !- Humidity Condition Type
+    29.0,                                       !- Wetbulb or DewPoint at Maximum Dry-Bulb {C}
+    ,                                           !- Humidity Condition Day Schedule Name
+    ,                                           !- Humidity Ratio at Maximum Dry-Bulb {kgWater/kgDryAir}
+    ,                                           !- Enthalpy at Maximum Dry-Bulb {J/kg}
+    ,                                           !- Daily Wet-Bulb Temperature Range {deltaC}
+    83400.0,                                    !- Barometric Pressure {Pa}
+    2.5,                                        !- Wind Speed {m/s}
+    170,                                        !- Wind Direction {deg}
+    No,                                         !- Rain Indicator
+    No,                                         !- Snow Indicator
+    No,                                         !- Daylight Saving Time Indicator
+    ASHRAEClearSky,                             !- Solar Model Indicator
+    ,                                           !- Beam Solar Day Schedule Name
+    ,                                           !- Diffuse Solar Day Schedule Name
+    ,                                           !- ASHRAE Clear Sky Optical Depth for Beam Irradiance (taub) {dimensionless}
+    ,                                           !- ASHRAE Clear Sky Optical Depth for Diffuse Irradiance (taud) {dimensionless}
+    0.9,                                        !- Sky Clearness
+    ,                                           !- Maximum Number Warmup Days
+    ;                                           !- Begin Environment Reset Mode
+
+SizingPeriod:DesignDay,
+    AC11 North N6 Apr WetBulb range0 stdP DST,  !- Name
+    4,                                          !- Month
+    21,                                         !- Day of Month
+    SummerDesignDay,                            !- Day Type
+    22.0,                                       !- Maximum Dry-Bulb Temperature {C}
+    0.0,                                        !- Daily Dry-Bulb Temperature Range {deltaC}
+    DefaultMultipliers,                         !- Dry-Bulb Temperature Range Modifier Type
+    ,                                           !- Dry-Bulb Temperature Range Modifier Day Schedule Name
+    WetBulb,                                    !- Humidity Condition Type
+    9.0,                                        !- Wetbulb or DewPoint at Maximum Dry-Bulb {C}
+    ,                                           !- Humidity Condition Day Schedule Name
+    ,                                           !- Humidity Ratio at Maximum Dry-Bulb {kgWater/kgDryAir}
+    ,                                           !- Enthalpy at Maximum Dry-Bulb {J/kg}
+    ,                                           !- Daily Wet-Bulb Temperature Range {deltaC}
+    ,                                           !- Barometric Pressure {Pa}
+    3.0,                                        !- Wind Speed {m/s}
+    90,                                         !- Wind Direction {deg}
+    No,                                         !- Rain Indicator
+    No,                                         !- Snow Indicator
+    Yes,                                        !- Daylight Saving Time Indicator
+    ASHRAETau,                                  !- Solar Model Indicator
+    ,                                           !- Beam Solar Day Schedule Name
+    ,                                           !- Diffuse Solar Day Schedule Name
+    0.360,                                      !- ASHRAE Clear Sky Optical Depth for Beam Irradiance (taub) {dimensionless}
+    2.430,                                      !- ASHRAE Clear Sky Optical Depth for Diffuse Irradiance (taud) {dimensionless}
+    ,                                           !- Sky Clearness
+    ,                                           !- Maximum Number Warmup Days
+    ;                                           !- Begin Environment Reset Mode
+
+SizingPeriod:DesignDay,
+    AC11 North N7 Oct DewPoint Tau2017 highP,   !- Name
+    10,                                         !- Month
+    21,                                         !- Day of Month
+    SummerDesignDay,                            !- Day Type
+    24.0,                                       !- Maximum Dry-Bulb Temperature {C}
+    14.0,                                       !- Daily Dry-Bulb Temperature Range {deltaC}
+    DefaultMultipliers,                         !- Dry-Bulb Temperature Range Modifier Type
+    ,                                           !- Dry-Bulb Temperature Range Modifier Day Schedule Name
+    DewPoint,                                   !- Humidity Condition Type
+    6.0,                                        !- Wetbulb or DewPoint at Maximum Dry-Bulb {C}
+    ,                                           !- Humidity Condition Day Schedule Name
+    ,                                           !- Humidity Ratio at Maximum Dry-Bulb {kgWater/kgDryAir}
+    ,                                           !- Enthalpy at Maximum Dry-Bulb {J/kg}
+    ,                                           !- Daily Wet-Bulb Temperature Range {deltaC}
+    100000.0,                                   !- Barometric Pressure {Pa}
+    3.5,                                        !- Wind Speed {m/s}
+    250,                                        !- Wind Direction {deg}
+    No,                                         !- Rain Indicator
+    No,                                         !- Snow Indicator
+    No,                                         !- Daylight Saving Time Indicator
+    ASHRAETau2017,                              !- Solar Model Indicator
+    ,                                           !- Beam Solar Day Schedule Name
+    ,                                           !- Diffuse Solar Day Schedule Name
+    0.480,                                      !- ASHRAE Clear Sky Optical Depth for Beam Irradiance (taub) {dimensionless}
+    2.240,                                      !- ASHRAE Clear Sky Optical Depth for Diffuse Irradiance (taud) {dimensionless}
+    ,                                           !- Sky Clearness
+    ,                                           !- Maximum Number Warmup Days
+    ;                                           !- Begin Environment Reset Mode
