@@ -200,6 +200,7 @@ The same users as §2: HVAC and energy-modelling engineers, who look at MeteoMan
 - V3. **Which days, and in what order (owner choice 3b):** annual design days first, then monthly design days behind an expander, grouped by month, and within a month by type (cooling DB, cooling enthalpy, heating DB, heating enthalpy) and percentile. MeteoMan's own v1 DDYs contain only monthly days (annual conditions are out of scope, §8), so for them the annual group is empty and is not shown. A day is "annual" when its name or its pairing does not tie it to one month (the plan defines the rule; for example ASHRAE's "Ann Htg 99.6% Condns DB").
 - V4. **Reading third-party files:** the DDY reader is written in-house (§5: no ladybug-tools). It reads `Site:Location` and every `SizingPeriod:DesignDay`, and ignores other objects with a note. Comments and IDF formatting variations that EnergyPlus accepts are accepted. A malformed file gives a clear error naming the line, as for EPW uploads (W3). Days whose options are not supported for the chart (for example a schedule-based profile, or a solar model other than those in V2) still show their parameter table, with the chart replaced by a short note that says why.
 - V5. **No data leaves the machine** beyond today's behaviour: an opened DDY file is processed by the local MeteoMan server like an EPW upload, is not sent to any third party, and follows the same retention rules (W2).
+- V7. **CSV download (owner yes, 2026-12-12):** the viewer offers a CSV download of the 24-hour profiles (hour, dry bulb, wet bulb or dew point, humidity ratio, GHI, DNI, DHI) for one design day and for all charted days in the file. Days that are not charted are listed with the reason and no values.
 - V6. **No new runtime dependency** (Python or npm) without the owner's approval; the chart is drawn in-house (for example plain SVG in React).
 
 ### 10.4 Acceptance criteria
@@ -218,5 +219,4 @@ The same users as §2: HVAC and energy-modelling engineers, who look at MeteoMan
 - ERA5 downloads are batched into one CDS request per job, still cached per year (owner request, 2026-12-12; card t_0aa5ed75). This changes speed only, not outputs.
 
 ### 10.7 Open questions
-1. Should the viewer also offer a CSV download of the 24-hour profiles? (Recommended: yes, it is cheap and helps checking against other tools.)
-
+None. (CSV download of the profiles: owner yes, 2026-12-12, now V7.)
