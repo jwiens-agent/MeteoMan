@@ -919,3 +919,91 @@ def test_error_line_with_crlf_and_cr_endings():
 def test_error_line_after_bom_and_comments():
     text = "\ufeff! one\n! two\n" + day_text(day_type="Nope")
     assert err(text).line == line_of("day_type") + 2
+
+
+# ---- round 1: missing-terminator rules and non-finite numbers ----------------------------------
+
+
+def test_day_named_like_an_object_type_parses():
+    parsed = read_ddy(day_text(name="Training Site:Location"))
+    assert parsed.days[0].name == "Training Site:Location"
+
+
+def test_missing_semicolon_on_ignored_version_before_a_day():
+    text = "Version,26.2\n" + day_text()
+    e = err(text)
+    assert (e.line, e.message) == (1, "Version has no closing ';'")
+
+
+def test_missing_semicolon_on_ignored_version_between_two_days():
+    first = day_text(name="A")
+    n = first.count("\n")
+    e = err(first + "Version,26.2\n" + day_text(name="B"))
+    assert (e.line, e.message) == (n + 1, "Version has no closing ';'")
+
+
+def test_missing_semicolon_on_site_location_before_version():
+    text = "Site:Location,\n  S,\n  1,\n  2,\n  3,\n  4\nVersion,26.2;\n" + day_text()
+    e = err(text)
+    assert (e.line, e.message) == (1, "Site:Location has no closing ';'")
+
+
+def test_missing_semicolon_on_day_before_the_next_day():
+    first = day_text(name="A")
+    assert first.rstrip().endswith(";")
+    broken = first.rstrip()[:-1] + "\n"
+    e = err(broken + day_text(name="B"))
+    assert (e.line, e.message) == (1, "SizingPeriod:DesignDay has no closing ';'")
+
+
+def test_semicolon_typed_as_comma_on_day_before_the_next_day():
+    first = day_text(name="A")
+    broken = first.rstrip()[:-1] + ",\n"
+    e = err(broken + day_text(name="B"))
+    assert (e.line, e.message) == (1, "SizingPeriod:DesignDay has no closing ';'")
+
+
+def test_semicolon_typed_as_comma_before_site_location():
+    first = day_text(name="A")
+    broken = first.rstrip()[:-1] + ",\n"
+    e = err(broken + "  site:location,\n  S, 1, 2, 3, 4;\n")
+    assert (e.line, e.message) == (1, "SizingPeriod:DesignDay has no closing ';'")
+
+
+def test_missing_semicolon_after_comment_still_detected():
+    text = "Version,26.2 ! no semicolon\n" + day_text()
+    assert err(text).line == 1
+
+
+def test_extra_fields_error_kept_for_unknown_object_after_last_comma():
+    text = day_text().rstrip()[:-1] + ",\n  Foo;\n"
+    e = err(text)
+    assert "more fields than the IDD defines" in e.message
+
+
+@pytest.mark.parametrize("month", ["1e999", "-1e999"])
+def test_nonfinite_integer_field_is_a_parse_error(month):
+    e = err(day_text(month=month))
+    assert (e.line, "Month" in e.message, "finite" in e.message) == (line_of("month"), True, True)
+
+
+def test_nonfinite_real_field_is_a_parse_error():
+    e = err(day_text(dry_bulb_range="1e999"))
+    assert e.line == line_of("dry_bulb_range")
+    assert "Daily Dry-Bulb Temperature Range" in e.message and "finite" in e.message
+
+
+def test_nonfinite_real_field_in_site_location():
+    e = err(site_text(lat="1e999"))
+    assert (e.line, "Latitude" in e.message) == (3, True)
+
+
+def test_lossy_integer_month_is_rejected():
+    e = err(day_text(month="7.0000000000000001"))
+    assert e.line == line_of("month")
+    assert "Month" in e.message and "whole number" in e.message
+
+
+@pytest.mark.parametrize("month", ["7.0", "0.7e1", "7", "70e-1", "+7"])
+def test_integral_month_spellings_are_accepted(month):
+    assert read_ddy(day_text(month=month)).days[0].fields["month"].value == 7

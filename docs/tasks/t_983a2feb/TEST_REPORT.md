@@ -6,7 +6,7 @@ Branch `feat/t35-ddy-reader`, PR #55. Developer head 3ca374d. Tests: `tests/unit
 - `uv run pytest -q tests/unit/ddy/test_reader_tester.py` -> 86 passed.
 - `uv run pytest -q tests/unit/ddy` -> 340 passed (developer's 254 + my 86).
 - `uv run ruff check .`, `uv run ruff format --check .`, `uv run python scripts/check_licenses.py` -> clean.
-- `git diff a6951f5 --stat -- model.py writer.py pyproject.toml uv.lock` -> empty (untouched).
+- `git diff a6951f5 --stat -- src/meteoman/ddy/model.py src/meteoman/ddy/writer.py pyproject.toml uv.lock` -> empty (untouched).
 - Full suite: `pytest -n 2 --dist loadfile` in this sandbox: 3171 passed, 8 skipped, then the xdist controller crashed (worker lost, sandbox out of memory; no test failure text). A serial run was killed by the OOM killer (exit 137). I could not get a clean local full-suite count; the CI result below is the full-suite evidence.
 
 ## Cases (all PASS)

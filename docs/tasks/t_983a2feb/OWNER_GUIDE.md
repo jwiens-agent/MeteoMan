@@ -20,7 +20,7 @@ for d in p.days[:3]: print(d.line, d.name, d.fields['max_dry_bulb'].value)
 
 ## Manual checks
 1. The command above prints `14 days; Port Ann Synthetic Ap_NY_USA Design_Conditions`, one note saying 2 other objects were ignored, and three day lines with 24, 52, 56.
-2. Break a file on purpose: copy the synthetic fixture to `~/scratch/x.ddy`, change a `-17.1` on line 29 to `-170`, and read it. Expected: `DdyParseError: line 28: Maximum Dry-Bulb Temperature -170 is below the EnergyPlus minimum of -90 C`.
+2. Break a file on purpose: copy the synthetic fixture to `~/scratch/x.ddy`, change a `-17.1` on line 29 to `-170`, and read it. Expected: `DdyParseError: line 29: Maximum Dry-Bulb Temperature -170 is below the EnergyPlus minimum of -90 C`.
 3. Delete the last `;` of the file: the error names the first line of the last object (`line 187`).
 4. Read `golden_four_days.ddy` (written by MeteoMan): 4 days, no notes.
 5. `git diff main --stat` must not list `ddy/model.py`, `ddy/writer.py`, `pyproject.toml` or `uv.lock`.

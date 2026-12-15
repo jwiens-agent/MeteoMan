@@ -9,10 +9,12 @@ field (rules: docs/PLAN.md §12.3). Written from scratch.
 from __future__ import annotations
 
 import calendar
+import math
 import re
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from decimal import Decimal
 
 from meteoman.core.errors import MeteoManError
 from meteoman.ddy.fields import (
@@ -100,10 +102,7 @@ class _RawObject:
 
 
 _NUMBER = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?")
-# A field that ends with a known object type: that object's ';' is missing and the next began.
-_NEXT_OBJECT = re.compile(
-    rf"(?:^|\s)(?:{re.escape(SITE_LOCATION_TYPE)}|{re.escape(DESIGN_DAY_TYPE)})$", re.IGNORECASE
-)
+_OBJECT_TYPES = {SITE_LOCATION_TYPE.lower(), DESIGN_DAY_TYPE.lower()}
 
 
 def _decode(data: bytes) -> tuple[str, list[str]]:
@@ -125,6 +124,9 @@ def _tokenize(text: str) -> list[_RawObject]:
     in_comment = False
     buf: list[str] = []
     buf_line = 0  # line of the first non-blank character in buf
+    last_delim_line = 0  # line of the previous ',' or ';'
+    joined = False  # buf has non-blank text on both sides of a line break
+    pending_break = False  # buf has a line break after its text
     current: _RawObject | None = None
 
     text = text.replace("\r\n", "\n").replace("\r", "\n")
@@ -134,6 +136,7 @@ def _tokenize(text: str) -> list[_RawObject]:
             in_comment = False
             if buf:
                 buf.append(" ")
+                pending_break = True
             continue
         if in_comment:
             continue
@@ -142,7 +145,15 @@ def _tokenize(text: str) -> list[_RawObject]:
             continue
         if ch in ",;":
             raw = _RawField("".join(buf).strip(), buf_line or line)
+            if current is not None:
+                # (a) the next object's type joined this field across a line break: ';' deleted.
+                # (b) a field alone on a new line that is a known object type: ';' typed as ','.
+                starts_line = bool(buf_line) and buf_line > last_delim_line
+                if joined or (starts_line and raw.text.lower() in _OBJECT_TYPES):
+                    raise DdyParseError(current.line, f"{current.type} has no closing ';'")
             buf, buf_line = [], 0
+            joined = pending_break = False
+            last_delim_line = line
             if current is None:
                 current = _RawObject(raw.text, raw.line, [])
             else:
@@ -154,6 +165,8 @@ def _tokenize(text: str) -> list[_RawObject]:
         if not ch.isspace():
             if not buf_line:
                 buf_line = line
+            if pending_break:
+                joined = True
             buf.append(ch)
         elif buf:
             buf.append(ch)
@@ -189,11 +202,14 @@ def _convert(spec: FieldSpec, raw: _RawField) -> float | int | str:
     if not _NUMBER.fullmatch(text):
         raise DdyParseError(line, f"{name} '{text}' is not a number{_with_units(spec)}")
     num = float(text)
+    if not math.isfinite(num):
+        raise DdyParseError(line, f"{name} {text} is not a finite number{_with_units(spec)}")
     value: float | int = num
     if spec.kind == "integer":
-        if num != int(num):
+        exact = Decimal(text)  # exact: 7.0000000000000001 is not 7
+        if exact != exact.to_integral_value():
             raise DdyParseError(line, f"{name} {text} must be a whole number")
-        value = int(num)
+        value = int(exact)
     unit = _with_units(spec)
     if spec.minimum is not None and num < spec.minimum:
         raise DdyParseError(
@@ -216,9 +232,6 @@ def _convert(spec: FieldSpec, raw: _RawField) -> float | int | str:
 def _build_fields(
     obj: _RawObject, specs: tuple[FieldSpec, ...], type_name: str
 ) -> dict[str, FieldValue]:
-    for f in obj.fields:
-        if _NEXT_OBJECT.search(f.text):  # the next object started: this one has no ';'
-            raise DdyParseError(obj.line, f"{type_name} has no closing ';'")
     if len(obj.fields) > len(specs):
         extra = obj.fields[len(specs)]
         raise DdyParseError(

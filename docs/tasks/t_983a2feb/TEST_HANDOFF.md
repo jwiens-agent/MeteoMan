@@ -74,3 +74,22 @@ Each uses a one-day reference text. Expected: same `value` and `is_default` as t
 
 ## Acceptance map
 Tables equal IDD: A1-A3. Day tables and file order: B4-B7. Same values for variations: C8-C14. Each error class with line and field name: D15-D26. Ignored objects and note: B6. No change to model/writer: git diff.
+
+## Round 1 (fix for the architect's CHANGES on PR #55)
+
+Setup: same as above. Run `uv run pytest -q tests/unit/ddy/test_reader.py -k "semicolon or object_type or nonfinite or lossy or integral or extra_fields"`; expect 20 passed.
+
+Missing `;` rules (tokenizer, every object incl. ignored): (a) a field with non-blank text on both sides of a line break; (b) a field that starts a new line and is exactly `Site:Location` or `SizingPeriod:DesignDay`. Both raise `<type> has no closing ';'` at the unclosed object's first line.
+
+29. A day named `Training Site:Location` parses (name kept).
+30. `Version,26.2` (no `;`) before a day: error line 1 (also between two days: the `Version` line).
+31. `Site:Location` with its `;` deleted before `Version,26.2;`: error at line 1, not at the Elevation field.
+32. Day with `;` deleted, and day with `;` typed as `,`, before the next day (or a `Site:Location`): error at the first day's line 1.
+33. Extra-fields error is unchanged when the last `,` runs into an unknown object type (`Foo;`).
+34. `Month = 1e999` / `-1e999`, `Daily Dry-Bulb Temperature Range = 1e999`, `Latitude = 1e999`: `DdyParseError` with line and IDD field name, message contains "finite"; no `OverflowError`, no `inf`.
+35. `Month = 7.0000000000000001`: `DdyParseError` ("whole number") at the Month line. `7`, `7.0`, `0.7e1`, `70e-1`, `+7` are accepted as Month 7.
+
+Known limit: a day whose name is exactly `SizingPeriod:DesignDay` or `Site:Location` alone on its own line is read as a typed-`,` boundary (architect rule b).
+
+Full suite: `TMPDIR=~/scratch/x uv run pytest -n auto --dist loadfile`.
+Note: in the developer's sandbox the full suite is killed for memory (exit 137 in tests/eplus and tests/unit/products); `tests/unit/ddy` (359 passed) and the other ddy-importing unit files pass. CI is the full-suite check.
