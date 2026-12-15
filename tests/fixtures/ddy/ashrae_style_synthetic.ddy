@@ -1,0 +1,190 @@
+! Synthetic design-day file in the style of ASHRAE-derived DDY files.
+! Written by the MeteoMan project with invented values for a made-up site. It contains no
+! ASHRAE or TMYx data and may be freely redistributed with the project.
+!
+! Covers: annual and monthly days, ASHRAETau and ASHRAEClearSky solar, four humidity types,
+! two days the profile engine cannot chart (MultiplierSchedule, ZhangHuang), ignored objects,
+! and formatting variations (lowercase keys, tabs, several fields on a line, omitted trailing
+! fields, blank fields that take the IDD default).
+
+ Site:Location,
+  Port Ann Synthetic Ap_NY_USA Design_Conditions,     !- Name
+  43.12,      !- Latitude {N+ S-}
+  -77.67,     !- Longitude {W- E+}
+  -5.00,      !- Time Zone {GMT +/-}
+  168.0;      !- Elevation {m}
+
+ RunPeriodControl:DaylightSavingTime,
+  2nd Sunday in March,    !- Start Date
+  1st Sunday in November; !- End Date
+
+ !  Using Design Conditions from "Climate Design Data 2009 ASHRAE Handbook" (invented)
+ !  Port Ann Synthetic Ap Annual Heating Design Conditions Wind Speed=3.5m/s Wind Dir=270
+
+ SizingPeriod:DesignDay,
+  Port Ann Synthetic Ap Ann Htg 99.6% Condns DB,     !- Name
+  1,                         !- Month
+  21,                        !- Day of Month
+  WinterDesignDay,           !- Day Type
+  -17.1,                     !- Maximum Dry-Bulb Temperature {C}
+  0.0,                       !- Daily Dry-Bulb Temperature Range {deltaC}
+  DefaultMultipliers,        !- Dry-Bulb Temperature Range Modifier Type
+  ,                          !- Dry-Bulb Temperature Range Modifier Day Schedule Name
+  WetBulb,                   !- Humidity Condition Type
+  -17.1,                     !- Wetbulb or DewPoint at Maximum Dry-Bulb {C}
+  ,                          !- Humidity Condition Day Schedule Name
+  ,                          !- Humidity Ratio at Maximum Dry-Bulb {kgWater/kgDryAir}
+  ,                          !- Enthalpy at Maximum Dry-Bulb {J/kg}
+  ,                          !- Daily Wet-Bulb Temperature Range {deltaC}
+  99250.,                    !- Barometric Pressure {Pa}
+  4.6,                       !- Wind Speed {m/s}
+  250,                       !- Wind Direction {deg}
+  No,                        !- Rain Indicator
+  No,                        !- Snow Indicator
+  No,                        !- Daylight Saving Time Indicator
+  ASHRAEClearSky,            !- Solar Model Indicator
+  ,                          !- Beam Solar Day Schedule Name
+  ,                          !- Diffuse Solar Day Schedule Name
+  ,                          !- ASHRAE Clear Sky Optical Depth for Beam Irradiance (taub) {dimensionless}
+  ,                          !- ASHRAE Clear Sky Optical Depth for Diffuse Irradiance (taud) {dimensionless}
+  0.00;                      !- Sky Clearness
+
+ SizingPeriod:DesignDay,
+  Port Ann Synthetic Ap Ann Htg 99% Condns DB,     !- Name
+  1,21,WinterDesignDay,-14.2,0.0,DefaultMultipliers,,WetBulb,-14.2,,,,,99250.,4.1,250,No,No,No,ASHRAEClearSky,,,,,0.00;
+
+ SizingPeriod:DesignDay,
+  Port Ann Synthetic Ap Ann Hum_n 99.6% Condns DP=>MCDB,     !- Name
+  1,
+  21,
+  WinterDesignDay,
+  -9.8,
+  0.0,
+  DefaultMultipliers,
+  ,
+  dewpoint,
+  -21.4,
+  ,
+  ,
+  ,
+  ,
+  99250.,
+  3.0,
+  250,
+  No,
+  No,
+  No,
+  ASHRAEClearSky,
+  ,
+  ,
+  ,
+  ,
+  0.00;
+
+ SizingPeriod:DesignDay,
+  Port Ann Synthetic Ap Ann Htg Wind 99.6% Condns WS=>MCDB,     !- Name
+  1, 21, WinterDesignDay,	-10.3, 0.0, DefaultMultipliers, , WetBulb, -10.9, , , , ,
+  99250., 12.4, 290, No, No, No, ASHRAEClearSky, , , , , 0.00;
+
+ !  Using Design Conditions from "Climate Design Data 2009 ASHRAE Handbook" (invented)
+ !  Port Ann Synthetic Ap Annual Cooling Design Conditions
+
+ sizingperiod:designday,
+  Port Ann Synthetic Ap Ann Clg .4% Condns DB=>MWB,     !- Name
+  7,                         !- Month
+  21,                        !- Day of Month
+  SummerDesignDay,           !- Day Type
+  31.9,                      !- Maximum Dry-Bulb Temperature {C}
+  9.6,                       !- Daily Dry-Bulb Temperature Range {deltaC}
+  DefaultMultipliers,        !- Dry-Bulb Temperature Range Modifier Type
+  ,                          !- Dry-Bulb Temperature Range Modifier Day Schedule Name
+  WetBulb,                   !- Humidity Condition Type
+  22.4,                      !- Wetbulb or DewPoint at Maximum Dry-Bulb {C}
+  ,                          !- Humidity Condition Day Schedule Name
+  ,                          !- Humidity Ratio at Maximum Dry-Bulb {kgWater/kgDryAir}
+  ,                          !- Enthalpy at Maximum Dry-Bulb {J/kg}
+  ,                          !- Daily Wet-Bulb Temperature Range {deltaC}
+  99250.,                    !- Barometric Pressure {Pa}
+  4.9,                       !- Wind Speed {m/s}
+  230,                       !- Wind Direction {deg}
+  No,                        !- Rain Indicator
+  No,                        !- Snow Indicator
+  No,                        !- Daylight Saving Time Indicator
+  ASHRAETau,                 !- Solar Model Indicator
+  ,                          !- Beam Solar Day Schedule Name
+  ,                          !- Diffuse Solar Day Schedule Name
+  0.355,                     !- ASHRAE Clear Sky Optical Depth for Beam Irradiance (taub) {dimensionless}
+  2.213;                     !- ASHRAE Clear Sky Optical Depth for Diffuse Irradiance (taud) {dimensionless}
+
+ SizingPeriod:DesignDay,
+  Port Ann Synthetic Ap Ann Clg 1% Condns DB=>MWB,     !- Name
+  7, 21, SummerDesignDay, 29.8, 8.9, DefaultMultipliers, , WetBulb, 21.6, , , , , 99250., 4.5, 230, No, No, No, ASHRAETau, , , 0.360, 2.190;
+
+ SizingPeriod:DesignDay,
+  Port Ann Synthetic Ap Ann Clg .4% Condns WB=>MDB,     !- Name
+  7,21,SummerDesignDay,29.6,8.2,DefaultMultipliers,,WetBulb,24.1,,,,,99250.,4.9,230,No,No,No,ASHRAETau,,,0.355,2.213;
+
+ SizingPeriod:DesignDay,
+  Port Ann Synthetic Ap Ann Clg .4% Condns DP=>MDB,     !- Name
+  7,                         !- Month
+  21,                        !- Day of Month
+  SummerDesignDay,           !- Day Type
+  28.7,                      !- Maximum Dry-Bulb Temperature {C}
+  7.9,                       !- Daily Dry-Bulb Temperature Range {deltaC}
+  ,                          !- Dry-Bulb Temperature Range Modifier Type (blank: default)
+  ,                          !- Dry-Bulb Temperature Range Modifier Day Schedule Name
+  DewPoint,                  !- Humidity Condition Type
+  22.8,                      !- Wetbulb or DewPoint at Maximum Dry-Bulb {C}
+  ,                          !- Humidity Condition Day Schedule Name
+  ,                          !- Humidity Ratio at Maximum Dry-Bulb {kgWater/kgDryAir}
+  ,                          !- Enthalpy at Maximum Dry-Bulb {J/kg}
+  ,                          !- Daily Wet-Bulb Temperature Range {deltaC}
+  99250.,                    !- Barometric Pressure {Pa}
+  4.9,                       !- Wind Speed {m/s}
+  230,                       !- Wind Direction {deg}
+  No,                        !- Rain Indicator
+  No,                        !- Snow Indicator
+  No,                        !- Daylight Saving Time Indicator
+  ASHRAETau,                 !- Solar Model Indicator
+  ,                          !- Beam Solar Day Schedule Name
+  ,                          !- Diffuse Solar Day Schedule Name
+  0.355,                     !- ASHRAE Clear Sky Optical Depth for Beam Irradiance (taub) {dimensionless}
+  2.213;                     !- ASHRAE Clear Sky Optical Depth for Diffuse Irradiance (taud) {dimensionless}
+
+ SizingPeriod:DesignDay,
+  Port Ann Synthetic Ap Ann Clg .4% Condns Enth=>MDB,     !- Name
+  7,21,SummerDesignDay,30.2,8.5,DefaultMultipliers,,Enthalpy,,,,
+  71500.,,99250.,4.9,230,No,No,No,ASHRAETau,,,0.355,2.213;
+
+ Schedule:Day:Hourly,
+  Synthetic Hourly Fractions,   !- Name
+  Fraction,                     !- Schedule Type Limits Name
+  0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.0,
+  1.0, 1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0.0;
+
+ !  Monthly design days (invented)
+
+ SizingPeriod:DesignDay,
+  Port Ann Synthetic Ap Jan .4% Condns DB=>MCWB,     !- Name
+  1, 21, WinterDesignDay, -11.6, 6.1, DefaultMultipliers, , WetBulb, -13.2, , , , ,
+  99250., 6.2, 260, No, No, No, ASHRAEClearSky, , , , , 0.00;
+
+ SizingPeriod:DesignDay,
+  Port Ann Synthetic Ap Jul .4% Condns DB=>MCWB,     !- Name
+  7, 21, SummerDesignDay, 31.9, 9.6, DefaultMultipliers, , WetBulb, 22.4, , , , ,
+  99250., 4.9, 230, No, No, No, ASHRAETau, , , 0.355, 2.213;
+
+ SizingPeriod:DesignDay,
+  Port Ann Synthetic Ap Jul 2% Condns DB=>MCWB,     !- Name
+  7, 21, SummerDesignDay, 28.4, 8.0, MultiplierSchedule, Synthetic Hourly Fractions,
+  WetBulb, 21.0, , , , , 99250., 4.1, 230, No, No, No, ASHRAETau, , , 0.355, 2.213;
+
+ SizingPeriod:DesignDay,
+  Port Ann Synthetic Ap Jul .4% Condns WB=>MCDB,     !- Name
+  7, 21, SummerDesignDay, 29.9, 8.2, DefaultMultipliers, , HumidityRatio, , ,
+  0.0161, , , 99250., 4.9, 230, No, No, No, ASHRAETau, , , 0.355, 2.213;
+
+ SizingPeriod:DesignDay,
+  Port Ann Synthetic Ap Aug .4% Condns DB=>MCWB (ZhangHuang),     !- Name
+  8, 21, SummerDesignDay, 30.5, 9.0, DefaultMultipliers, , WetBulb, 22.0, , , , ,
+  99250., 4.4, 220, No, No, No, ZhangHuang, , , , , 0.85;
