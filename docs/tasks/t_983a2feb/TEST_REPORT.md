@@ -51,3 +51,21 @@ Full suite: `uv run pytest -n auto --dist loadfile` is killed for memory in my s
 Round 1 doc fixes verified in the diff: OWNER_GUIDE says `line 29`; this report uses full model.py/writer.py paths. `model.py`, `writer.py` unchanged in the round 1 diff.
 Notes: handoff was clear. The known limit (a day named exactly `SizingPeriod:DesignDay` alone on a line) follows rule (b) as written.
 CI: see the card summary.
+
+## Round 2
+
+Tests: `tests/unit/ddy/test_reader_tester_r2.py` (49 cases), all through `read_ddy`.
+
+| Case | Result |
+|---|---|
+| R2-1/R2-2 Month `1e-9999999999999999999`, `0e9999999999999999999`: exactly `DdyParseError`, Month line, field `Month` | PASS |
+| R2-3 Month and Day of Month, 19 extreme values each (`1e999`, `-1e999`, `1e-999`, `inf`, `nan`, `1e+9999999999999999999`, `1E999999999999`, 400-digit integer, negative 400-digit, 400 digits + `.5`, `0.` + 400 zeros + `1`, ...): exactly `DdyParseError` (type checked with `is`), right line, right field name; never `OverflowError` or `InvalidOperation` | PASS |
+| R2-5 `7.5`, `7.0000001`, `1e-3`: "whole number", Month line | PASS |
+| `7`, `7.0`, `0.7e1`, `70e-1`, `+7`, `7.0000000000000001` read as `int` 7 | PASS |
+| Golden file with Month replaced by the extremes: error on the Month line | PASS |
+| reader.py has no `Decimal` | PASS |
+| R2-7 OWNER_GUIDE line 39 states rules (a), (b) and the two known limits (read) | PASS |
+
+Commands: `uv run pytest -q tests/unit/ddy` -> 434 passed; `ruff check .` and `ruff format --check .` clean.
+Full suite: `-n auto` crashes workers in my sandbox (INTERNALERROR KeyError WorkerController), as in round 1; CI is the full-suite check.
+Uncovered criteria: none. Handoff was clear.
