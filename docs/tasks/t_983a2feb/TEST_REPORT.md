@@ -25,3 +25,29 @@ Every criterion in PLAN §20 T35 is covered: tables equal IDD; file order and ha
 
 ## CI
 See the card summary for the check names, run id and head sha.
+
+## Round 1 (fix for the architect's CHANGES, developer head 244fdcc)
+
+Independent tests: `tests/unit/ddy/test_reader_tester_r1.py` (23 cases, all PASS).
+
+| Case | Result |
+|---|---|
+| Day named `Training Site:Location` / `My SizingPeriod:DesignDay` parses, name kept | PASS |
+| `Version,26.2` missing `;` before the first object: error line 1; between two days: the `Version` line | PASS |
+| Unknown ignored object `Foo,` missing `;`: error at its line | PASS |
+| `Site:Location` missing `;` before `Version,26.2;`: error line 1, "Site:Location has no closing" | PASS |
+| Day `;` deleted before next day: error at first day's line | PASS |
+| Day `;` typed as `,` before next day, and before a `Site:Location`: first day's line | PASS |
+| Name `Site:Location Day` on one line is not flagged | PASS |
+| Last `,` running into unknown `Foo;` keeps the extra-fields error | PASS |
+| Month `1e999`, `-1e999`, `inf`, `nan`, `Infinity`: DdyParseError with Month line and field name | PASS |
+| Daily Dry-Bulb Temperature Range `1e999`: line, field name, "finite" | PASS |
+| Latitude `1e999`: line 3, field name | PASS |
+| Month `7.0000000000000001`, Day of Month `21.0000000000000001`: DdyParseError with line and field | PASS |
+| Month `7`, `7.0`, `0.7e1`, `70e-1`, `+7` accepted as 7; `7.5` rejected | PASS |
+
+Commands: `uv run pytest -q tests/unit/ddy` -> 382 passed; `ruff check`, `ruff format --check .` clean.
+Full suite: `uv run pytest -n auto --dist loadfile` is killed for memory in my sandbox (the workers die; same as the developer reported), so CI is the full-suite check. The rest outside tests/eplus and tests/unit/products was also cut off in the sandbox.
+Round 1 doc fixes verified in the diff: OWNER_GUIDE says `line 29`; this report uses full model.py/writer.py paths. `model.py`, `writer.py` unchanged in the round 1 diff.
+Notes: handoff was clear. The known limit (a day named exactly `SizingPeriod:DesignDay` alone on a line) follows rule (b) as written.
+CI: see the card summary.
