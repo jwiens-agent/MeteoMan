@@ -132,9 +132,7 @@ def test_missing_variables_and_rdd_parsing(tmp_path):
         "Program Version,EnergyPlus, Version 26.2, YMD=2026.01.01",
         "Var Type (reported time step),Var Report Type,Variable Name [Units]",
     ]
-    lines += [
-        f"Output:Variable,*,{n},hourly; !- Zone Average [x]" for n, _ in dpc.VARIABLES.values()
-    ]
+    lines += [f"Zone,Average,{n} [x]" for n, _ in dpc.VARIABLES.values()]
     rdd.write_text("\n".join(lines) + "\n", encoding="utf-8")
     names = dpc.read_rdd_variables(rdd)
     assert dpc.missing_variables(names) == []
@@ -166,3 +164,25 @@ def test_script_exits_2_without_an_install(monkeypatch, capsys):
     monkeypatch.delenv(dpc.chk.ENV_VAR, raising=False)
     assert dpc.main(["--capture-refs", "x"]) == 2
     assert dpc.chk.ENV_VAR in capsys.readouterr().err
+
+
+def test_committed_references_exist_with_24_hours_per_case_day():
+    for name in _manifest()["references"]:
+        path = dpc.REFERENCE_DIR / name
+        assert path.is_file(), name
+        committed = dpc.read_reference_csv(path)
+        case = dpc.CASE_DIR / (name.split("_ts")[0] + ".ddy")
+        days = dpc.design_day_names(case.read_text(encoding="utf-8"))
+        assert sorted(committed) == sorted(d.lower() for d in days)
+        for day in committed.values():
+            assert all(len(v) == 24 for v in day.values())
+
+
+def test_committed_references_are_physically_plausible():
+    for name in _manifest()["references"]:
+        for day in dpc.read_reference_csv(dpc.REFERENCE_DIR / name).values():
+            assert all(-30.0 < t < 45.0 for t in day["dry_bulb"])
+            assert all(0.0 <= w < 0.04 for w in day["humidity_ratio"])
+            assert all(60000.0 < p < 105000.0 for p in day["pressure"])
+            assert all(0.0 <= x < 1400.0 for x in day["dni"] + day["dhi"])
+            assert all(-90.0 <= a <= 90.0 for a in day["altitude"])

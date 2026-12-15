@@ -138,7 +138,7 @@ def read_rdd_variables(rdd: Path) -> list[str]:
         return []
     names = []
     for line in rdd.read_text(encoding="utf-8", errors="replace").splitlines():
-        m = re.match(r"\s*Output:Variable,\s*[^,]*,\s*([^,;]+?)\s*,", line, re.I)
+        m = re.match(r"\s*(?:Zone|HVAC),\s*\w+,\s*(.+?)\s*\[[^\]]*\]\s*$", line)
         if m:
             names.append(m.group(1).strip())
     return names

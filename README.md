@@ -108,6 +108,13 @@ uv run python scripts/eplus_check.py my.epw my.ddy     # the same check on any t
 `eplusout.err` for both runs. Exit status: 0 clean, 1 severe or fatal error or incomplete run,
 2 bad usage or no EnergyPlus install. `--work-dir DIR` keeps the EnergyPlus output folders.
 
+**AC11 references (design-day profiles).** `tests/fixtures/ddy/eplus_reference/` holds hourly
+EnergyPlus results for the synthetic case files in `tests/fixtures/ddy/ac11/` (11 design days,
+timesteps 1 and 4), with `manifest.json` (EnergyPlus version, sha256 of each input). They are
+captured in CI, since EnergyPlus ships x86-64 builds only. When a case file or the EnergyPlus
+version changes, the eplus test fails and the CI artifact `eplus-references` holds the fresh files
+to commit. On an x86-64 machine: `uv run python scripts/ddy_profile_check.py --capture-refs DIR`.
+
 ## Run
 
 ### Locally
