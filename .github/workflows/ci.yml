@@ -69,7 +69,17 @@ jobs:
           tar -xzf /tmp/energyplus.tar.gz -C ~/energyplus --strip-components=1
           rm /tmp/energyplus.tar.gz
       - name: EnergyPlus check
+        env:
+          METEOMAN_EPLUS_REF_OUT: ${{ runner.temp }}/eplus-references
         run: |
           export ENERGYPLUS_DIR="$HOME/energyplus"
           "$ENERGYPLUS_DIR/energyplus" --version
           uv run pytest -m eplus -rA
+      - name: Upload fresh EnergyPlus references
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eplus-references
+          path: ${{ runner.temp }}/eplus-references
+          retention-days: 3
+          if-no-files-found: ignore
