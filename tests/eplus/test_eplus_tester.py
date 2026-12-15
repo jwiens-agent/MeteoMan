@@ -109,6 +109,17 @@ def test_ci_yaml_wiring():
     assert "steps.eplus-cache.outputs.cache-hit != 'true'" in ci
     assert "ENERGYPLUS_DIR" in ci and "pytest -m eplus" in ci
     assert re.search(r"timeout-minutes:\s*15\b", ci)
+    # PLAN §17.4 refresh route: EnergyPlus steps still run after a failed Tests step
+    keep = "if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}"
+    steps = ci.split("\n      - ")
+    by_name = {s.split("\n")[0].removeprefix("name: "): s for s in steps}
+    assert "id: tests" in by_name["Tests"]
+    assert keep in by_name["Cache EnergyPlus"]
+    assert keep in by_name["EnergyPlus check"]
+    dl = by_name["Download EnergyPlus"]
+    assert "!cancelled() && steps.tests.outcome != 'skipped'" in dl
+    assert "steps.eplus-cache.outputs.cache-hit != 'true'" in dl
+    assert "if: failure()" in by_name["Upload fresh EnergyPlus references"]
 
 
 def test_readme_documents_local_check():

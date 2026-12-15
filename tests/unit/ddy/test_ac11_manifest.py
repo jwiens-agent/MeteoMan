@@ -186,3 +186,123 @@ def test_committed_references_are_physically_plausible():
             assert all(60000.0 < p < 105000.0 for p in day["pressure"])
             assert all(0.0 <= x < 1400.0 for x in day["dni"] + day["dhi"])
             assert all(-90.0 <= a <= 90.0 for a in day["altitude"])
+
+
+# ---- round 1: hour labels, absolute integrity gate ---------------------------------------------
+
+
+def _write_ref(tmp_path, mutate=None):
+    """Copy north_ts1.csv rows, optionally mutated by ``mutate(rows)``."""
+    import csv
+
+    src = dpc.REFERENCE_DIR / "north_ts1.csv"
+    with src.open(newline="", encoding="utf-8") as fh:
+        rows = list(csv.reader(fh))
+    if mutate:
+        mutate(rows)
+    out = tmp_path / "north_ts1.csv"
+    with out.open("w", newline="", encoding="utf-8") as fh:
+        csv.writer(fh, lineterminator="\n").writerows(rows)
+    return out
+
+
+def test_reader_accepts_the_committed_references():
+    for name in [f"{s}_ts{t}.csv" for s in ("north", "south") for t in (1, 4)]:
+        days = dpc.read_reference_csv(dpc.REFERENCE_DIR / name)
+        assert all(len(v) == 24 for d in days.values() for v in d.values())
+
+
+def test_reader_rejects_swapped_hour_labels(tmp_path):
+    def swap(rows):  # rows[0] header; rows[1], rows[2] are hours 1 and 2 of the first day
+        rows[1][1], rows[2][1] = rows[2][1], rows[1][1]
+
+    with pytest.raises(ValueError, match=r"north_ts1\.csv.*row 2.*hour label '2'"):
+        dpc.read_reference_csv(_write_ref(tmp_path, swap))
+
+
+def test_reader_rejects_rows_reordered_with_their_labels(tmp_path):
+    def reorder(rows):
+        rows[1], rows[2] = rows[2], rows[1]
+
+    with pytest.raises(ValueError, match="row 2"):
+        dpc.read_reference_csv(_write_ref(tmp_path, reorder))
+
+
+def test_reader_rejects_a_duplicated_hour(tmp_path):
+    def dup(rows):
+        rows[3][1] = "2"
+
+    with pytest.raises(ValueError, match=r"row 4.*expected 3"):
+        dpc.read_reference_csv(_write_ref(tmp_path, dup))
+
+
+def test_reader_rejects_a_missing_hour(tmp_path):
+    def drop(rows):
+        del rows[5]  # hour 5 of the first day
+
+    with pytest.raises(ValueError, match=r"north_ts1\.csv.*hour label '6', expected 5"):
+        dpc.read_reference_csv(_write_ref(tmp_path, drop))
+
+
+def test_reader_rejects_a_short_final_day(tmp_path):
+    def cut(rows):
+        del rows[-1]
+
+    with pytest.raises(ValueError, match="23 rows, expected 24"):
+        dpc.read_reference_csv(_write_ref(tmp_path, cut))
+
+
+def test_reader_rejects_a_split_environment_block(tmp_path):
+    def split(rows):
+        # move hours 13..24 of the first day to the end of the file
+        moved = rows[13:25]
+        del rows[13:25]
+        rows.extend(moved)
+
+    with pytest.raises(ValueError, match=r"north_ts1\.csv.*row 158.*not contiguous"):
+        dpc.read_reference_csv(_write_ref(tmp_path, split))
+
+
+def test_reader_names_the_environment_in_the_error(tmp_path):
+    def swap(rows):
+        rows[1][1], rows[2][1] = rows[2][1], rows[1][1]
+
+    first_env = dpc.design_day_names((dpc.CASE_DIR / "north.ddy").read_text(encoding="utf-8"))[0]
+    with pytest.raises(ValueError) as exc:
+        dpc.read_reference_csv(_write_ref(tmp_path, swap))
+    assert repr(first_env) in str(exc.value)
+
+
+def _days():
+    return dpc.read_reference_csv(dpc.REFERENCE_DIR / "north_ts1.csv")
+
+
+def test_gate_passes_identical_data():
+    assert dpc.compare_days(_days(), _days(), "x") == []
+
+
+def test_gate_is_absolute_1e9_and_fails_a_5e5_pressure_edit():
+    committed, fresh = _days(), _days()
+    env = next(iter(fresh))
+    assert 80000 < fresh[env]["pressure"][0] < 90000 or fresh[env]["pressure"][0] > 1000
+    fresh[env]["pressure"][0] += 5e-5
+    problems = dpc.compare_days(committed, fresh, "north_ts1.csv")
+    assert len(problems) == 1 and "pressure hour 1" in problems[0]
+
+
+def test_gate_accepts_a_change_within_1e9_and_rejects_one_above():
+    committed, fresh = _days(), _days()
+    env = next(iter(fresh))
+    fresh[env]["dry_bulb"][3] += 5e-10
+    assert dpc.compare_days(committed, fresh, "x") == []
+    fresh[env]["dry_bulb"][3] += 2e-9
+    assert len(dpc.compare_days(committed, fresh, "x")) == 1
+
+
+def test_gate_reports_missing_days_and_nan():
+    committed, fresh = _days(), _days()
+    env = next(iter(fresh))
+    fresh[env]["dni"][0] = float("nan")
+    assert any("dni hour 1" in p for p in dpc.compare_days(committed, fresh, "x"))
+    del fresh[env]
+    assert any("days differ" in p for p in dpc.compare_days(committed, fresh, "x"))

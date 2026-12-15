@@ -50,7 +50,7 @@ def test_references_24_hours_per_day_and_finite():
         assert len(per_env) == (7 if name.startswith("north") else 4)
         for env, c in per_env.items():
             assert c == 24, (name, env)
-            hours = sorted(int(r["hour"]) for r in rows if r["environment"] == env)
+            hours = [int(r["hour"]) for r in rows if r["environment"] == env]
             assert hours == list(range(1, 25))
         for r in rows:
             for c in COLS[2:]:

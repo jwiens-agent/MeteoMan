@@ -7,7 +7,7 @@ Runs ``tests/fixtures/ddy/ac11/{north,south}.ddy`` at 1 and 4 timesteps per hour
 * every design day is an environment with 24 hourly values of every PLAN §17.2 variable, and every
   variable is listed in ``eplusout.rdd``;
 * the committed references (``tests/fixtures/ddy/eplus_reference/``) equal the fresh capture to
-  within 1e-9, and the version in ``manifest.json`` is the installed one.
+  within an absolute 1e-9, and the version in ``manifest.json`` is the installed one.
 
 When ``$METEOMAN_EPLUS_REF_OUT`` is set, the fresh references and manifest are written there
 (CI uploads that folder when the step fails). The test also lists the ``WeatherData/*.ddy`` files
@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import math
 import os
 import sys
 import time
@@ -36,7 +35,6 @@ _spec.loader.exec_module(dpc)
 chk = dpc.chk
 
 pytestmark = pytest.mark.eplus
-TOLERANCE = 1e-9
 
 
 @pytest.fixture(scope="module")
@@ -113,18 +111,12 @@ def test_committed_references_equal_fresh_capture(captures, eplus_dir):
     for cap in captures:
         path = ref_dir / cap.reference_name
         assert path.is_file(), f"missing {path.name}; {hint}"
-        committed = dpc.read_reference_csv(path)
-        names = dpc.design_day_names(cap.ddy.read_text(encoding="utf-8"))
-        assert sorted(committed) == sorted(n.lower() for n in names), f"{path.name}: days differ"
-        for name in names:
-            for key in dpc.VARIABLES:
-                ref, now = committed[name.lower()][key], cap.days[name.lower()][key]
-                assert len(ref) == len(now) == 24, f"{path.name} / {name} / {key}"
-                for h, (a, b) in enumerate(zip(ref, now, strict=True), start=1):
-                    assert math.isclose(a, b, rel_tol=TOLERANCE, abs_tol=TOLERANCE), (
-                        f"{path.name} / {name} / {key} hour {h}: "
-                        f"committed {a!r}, fresh {b!r}; {hint}"
-                    )
+        fresh = {
+            n.lower(): cap.days[n.lower()]
+            for n in dpc.design_day_names(cap.ddy.read_text(encoding="utf-8"))
+        }
+        problems = dpc.compare_days(dpc.read_reference_csv(path), fresh, path.name)
+        assert not problems, "\n".join(problems[:10]) + f"\n{hint}"
 
 
 def test_lists_weatherdata_ddy_files_of_the_install(eplus_dir):

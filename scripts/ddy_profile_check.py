@@ -237,6 +237,9 @@ def check_capture(cap: CaseCapture) -> list[str]:
     return problems
 
 
+INTEGRITY_TOLERANCE = 1e-9  # absolute, in the unit of each variable
+
+
 def _fmt(x: float) -> str:
     return repr(float(x))
 
@@ -260,14 +263,67 @@ def write_reference_csv(cap: CaseCapture, path: Path) -> None:
 
 
 def read_reference_csv(path: Path) -> dict[str, dict[str, list[float]]]:
-    """``{environment name lowercase: {key: 24 values}}`` from a reference CSV."""
+    """``{environment name lowercase: {key: 24 values}}`` from a reference CSV.
+
+    Values are read by their declared ``hour`` column. Each environment must be one contiguous
+    block of rows whose hour labels are exactly 1..24 in order; otherwise ``ValueError`` names
+    the file, the environment and the row.
+    """
     out: dict[str, dict[str, list[float]]] = {}
+    closed: set[str] = set()
+    current: str | None = None
     with Path(path).open(newline="", encoding="utf-8") as fh:
-        for row in csv.DictReader(fh):
-            day = out.setdefault(row["environment"].lower(), {k: [] for k in VARIABLES})
+        for rownum, row in enumerate(csv.DictReader(fh), start=2):
+            env = row["environment"].lower()
+            where = f"{Path(path).name}, environment {row['environment']!r}, row {rownum}"
+            if env != current:
+                if current is not None:
+                    closed.add(current)
+                if env in closed:
+                    raise ValueError(f"{where}: rows of this environment are not contiguous")
+                current = env
+            day = out.setdefault(env, {k: [] for k in VARIABLES})
+            expected = len(day["dry_bulb"]) + 1
+            if expected > 24 or row["hour"].strip() != str(expected):
+                raise ValueError(
+                    f"{where}: hour label {row['hour']!r}, expected {expected} "
+                    "(hours must be 1..24 in order)"
+                )
             for k in VARIABLES:
                 day[k].append(float(row[k]))
+    for env, day in out.items():
+        if len(day["dry_bulb"]) != 24:
+            raise ValueError(
+                f"{Path(path).name}, environment {env!r}: {len(day['dry_bulb'])} rows, expected 24"
+            )
     return out
+
+
+def compare_days(
+    committed: dict[str, dict[str, list[float]]],
+    fresh: dict[str, dict[str, list[float]]],
+    label: str,
+    tolerance: float = INTEGRITY_TOLERANCE,
+) -> list[str]:
+    """Problems where ``committed`` differs from ``fresh`` by more than ``tolerance`` (absolute)."""
+    problems = []
+    if sorted(committed) != sorted(fresh):
+        problems.append(f"{label}: days differ: {sorted(committed)} != {sorted(fresh)}")
+    for env in sorted(set(committed) & set(fresh)):
+        for key in VARIABLES:
+            ref, now = committed[env].get(key, []), fresh[env].get(key, [])
+            if len(ref) != 24 or len(now) != 24:
+                problems.append(
+                    f"{label} / {env} / {key}: {len(ref)} and {len(now)} values, not 24"
+                )
+                continue
+            for h, (a, b) in enumerate(zip(ref, now, strict=True), start=1):
+                if not abs(a - b) <= tolerance:
+                    problems.append(
+                        f"{label} / {env} / {key} hour {h}: committed {a!r}, fresh {b!r}, "
+                        f"difference {abs(a - b):.3g} > {tolerance:g}"
+                    )
+    return problems
 
 
 def build_manifest(version: str, ddys: list[Path], references: list[str]) -> dict:

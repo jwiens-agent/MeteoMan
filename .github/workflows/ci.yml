@@ -53,15 +53,17 @@ jobs:
           npm run build
           npm run check:licenses
       - name: Tests
+        id: tests
         run: uv run pytest -n auto --dist loadfile --durations=15
       - name: Cache EnergyPlus
         id: eplus-cache
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
         uses: actions/cache@v4
         with:
           path: ~/energyplus
           key: energyplus-${{ env.ENERGYPLUS_VERSION }}-linux-x86_64
       - name: Download EnergyPlus
-        if: steps.eplus-cache.outputs.cache-hit != 'true'
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' && steps.eplus-cache.outputs.cache-hit != 'true' }}
         run: |
           mkdir -p ~/energyplus
           curl -fsSL --retry 3 -o /tmp/energyplus.tar.gz \
@@ -69,6 +71,7 @@ jobs:
           tar -xzf /tmp/energyplus.tar.gz -C ~/energyplus --strip-components=1
           rm /tmp/energyplus.tar.gz
       - name: EnergyPlus check
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
         env:
           METEOMAN_EPLUS_REF_OUT: ${{ runner.temp }}/eplus-references
         run: |
