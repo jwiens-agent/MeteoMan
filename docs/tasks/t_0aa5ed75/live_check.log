@@ -1,0 +1,16 @@
+   Building meteoman @ file:///Users/jwiens/hermes-workspace/repos/MeteoMan/.worktrees/t_0aa5ed75
+      Built meteoman @ file:///Users/jwiens/hermes-workspace/repos/MeteoMan/.worktrees/t_0aa5ed75
+Uninstalled 1 package in 1ms
+warning: Failed to hardlink files; falling back to full copy. This may lead to degraded performance.
+         If the cache and target directories are on different filesystems, hardlinking may not be supported.
+         If this is intentional, set `export UV_LINK_MODE=copy` or use `--link-mode=copy` to suppress this warning.
+Installed 1 package in 91ms
+INFO ERA5 request: dataset=reanalysis-era5-single-levels-timeseries point=+50.03,+8.54 dates=2019-01-01/2021-12-31 (3 year(s))
+INFO Downloading https://object-store.os-api.cci2.ecmwf.int:443/cci2-prod-cache-2/2026-12-14/768819597a751d8036a9e95c310ae135.zip
+retrieve calls: [('2019-01-01/2021-12-31', 83.2)] wall s: 83.9
+2019 frame identical to per-year entry: (8760, 9) elev 207.6 207.6
+2019 sidecar keys: ['dataset', 'end', 'grid_lat', 'grid_lon', 'request', 'retrieved_utc', 'sha256', 'size_bytes', 'url'] True
+2020 frame identical to per-year entry: (8784, 9) elev 207.5 207.5
+2020 sidecar keys: ['dataset', 'end', 'grid_lat', 'grid_lon', 'request', 'retrieved_utc', 'sha256', 'size_bytes', 'url'] True
+2021 frame identical to per-year entry: (8760, 9) elev 207.4 207.4
+2021 sidecar keys: ['dataset', 'end', 'grid_lat', 'grid_lon', 'request', 'retrieved_utc', 'sha256', 'size_bytes', 'url'] True

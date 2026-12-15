@@ -17,19 +17,27 @@ Unpublished dates (R2): ERA5T lags real time by about 5 days, so nothing later t
 :func:`latest_available_date` (UTC date of now minus 7 days) is ever requested. A fully
 unpublished range sends no request and yields an empty frame plus a warning.
 
+:meth:`Era5Adapter.fetch_years` is the batched form: one request per contiguous run of
+uncached years, split afterwards into the same per-year cache entries ``fetch_year`` writes
+(so each reader understands the other's entries). A request the CDS rejects as too large, or
+for cost or limit reasons, is retried as two half runs, down to single years.
+
 Credentials come from the environment only (``CDSAPI_URL``, ``CDSAPI_KEY``) and are never
 logged, stored in ``meta`` or echoed in an error message.
 """
 
 from __future__ import annotations
 
+import csv
 import datetime as dt
 import io
 import logging
 import os
+import re
 import tempfile
 import threading
 import zipfile
+import zlib
 from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol, runtime_checkable
@@ -108,6 +116,13 @@ class CdsRequestError(SourceUnavailable):
     """The CDS request failed. The message never contains the key."""
 
 
+class CdsTransportError(CdsRequestError):
+    """The request never got a CDS answer (connection failure, timeout).
+
+    A smaller request does not help, so :func:`is_size_error` is always ``False`` for it.
+    """
+
+
 class Era5FormatError(SourceUnavailable, ValueError):
     """The CDS reply is not the CSV this adapter expects."""
 
@@ -154,6 +169,22 @@ def _redact(text: str, key: str, raw_key: str) -> str:
     return text
 
 
+def _is_transport_failure(exc: BaseException) -> bool:
+    """True for everything that is not a provider rejection.
+
+    Every ``OSError`` except ``requests.HTTPError`` counts: all Requests exceptions
+    (connection, timeout, chunked or content decoding), the builtin connection and timeout
+    errors and local file errors. Only an HTTP error status or a CDS processing failure is a
+    rejection a smaller request can fix; :func:`is_size_error` judges those by message.
+    """
+    if not isinstance(exc, OSError):
+        return False
+    return not any(
+        c.__module__.startswith("requests.") and c.__name__ == "HTTPError"
+        for c in type(exc).__mro__
+    )
+
+
 class CdsApiClient:
     """:class:`CdsClient` backed by ``cdsapi``; credentials from the environment only.
 
@@ -194,8 +225,11 @@ class CdsApiClient:
                     return Path(target).read_bytes()
             except Exception as exc:
                 msg = _redact(str(exc), key, raw_key)
+                # Classified by exception type, never by message text: a Requests
+                # connection error also says "Max retries exceeded".
+                kind = CdsTransportError if _is_transport_failure(exc) else CdsRequestError
                 # The first lines carry the CDS reason (licence, quota, bad request).
-                raise CdsRequestError(
+                raise kind(
                     f"CDS request for {dataset} failed ({type(exc).__name__}): {msg[:600]}"
                 ) from None
 
@@ -252,14 +286,110 @@ def estimate_elevation_m(sp_pa, msl_pa, t2m_c=15.0) -> float:
     return z
 
 
+_SIZE_ERROR = re.compile(r"too large|cost|limits? exceeded", re.IGNORECASE)
+_NOT_SIZE_ERROR = re.compile(r"rate.?limit|too many requests", re.IGNORECASE)
+_VALID_TIME = re.compile(
+    r"(\d{4})-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?\s*(Z|[+-]\d{2}(?::?\d{2})?)?"
+)
+
+#: Called by :meth:`Era5Adapter.fetch_years` as ``(years_done, years_total, note)``.
+#: ``years_done`` counts half a year for every year of a request in flight; ``note`` is a
+#: short text while a CDS request is waiting, else ``None``.
+BatchProgress = Callable[[float, int, "str | None"], None]
+
+
+def is_size_error(exc: BaseException) -> bool:
+    """True when ``exc`` is a CDS rejection that splitting the request can fix.
+
+    That is a too-large, cost or limit error. Rate limits (a smaller request does not help)
+    and errors that are not :class:`CdsRequestError` do not count.
+    """
+    if not isinstance(exc, CdsRequestError) or isinstance(exc, CdsTransportError):
+        return False
+    msg = str(exc)
+    return bool(_SIZE_ERROR.search(msg)) and not _NOT_SIZE_ERROR.search(msg)
+
+
+def split_csv_by_year(text: str) -> dict[int, bytes]:
+    """Split a CDS CSV into one CSV (header plus its rows, text unchanged) per UTC year.
+
+    The year is the UTC year of ``valid_time`` (no offset, ``Z`` or ``+00:00``; any other
+    offset raises :class:`Era5FormatError`). Malformed rows raise it too. Lines are kept
+    verbatim, so each
+    piece parses to exactly the values the one-year request would have returned.
+    """
+    lines = text.lstrip("\ufeff").splitlines(keepends=True)  # a BOM is accepted, as parse_csv
+    if not lines:
+        raise Era5FormatError("CDS CSV has no rows")
+    header = lines[0]
+    cols = [c.strip() for c in _csv_fields(header)]
+    if "valid_time" not in cols:
+        raise Era5FormatError(f"CDS CSV lacks columns ['valid_time']; has {cols}")
+    idx = cols.index("valid_time")
+    head = header if header.endswith("\n") else header + "\n"
+    rows: dict[int, list[str]] = {}
+    for row_no, line in enumerate(lines[1:], start=2):
+        if not line.strip():
+            continue
+        fields = _csv_fields(line)
+        if len(fields) != len(cols):
+            raise Era5FormatError(
+                f"CDS CSV row {row_no} has {len(fields)} field(s), the header has "
+                f"{len(cols)}: {line.strip()[:80]!r}"
+            )
+        year = _utc_year(fields[idx])
+        rows.setdefault(year, []).append(line if line.endswith("\n") else line + "\n")
+    return {year: (head + "".join(body)).encode("utf-8") for year, body in rows.items()}
+
+
+def _csv_fields(line: str) -> list[str]:
+    try:
+        return next(csv.reader([line.rstrip("\r\n")]), [])
+    except csv.Error as exc:
+        raise Era5FormatError(f"cannot read a CDS CSV line: {exc}") from None
+
+
+def _utc_year(value: str) -> int:
+    """UTC year of a ``valid_time``: no offset, ``Z`` or a zero offset; any other is refused."""
+    m = _VALID_TIME.fullmatch(value.strip())
+    if m is None:
+        raise Era5FormatError(f"cannot read a year from valid_time {value.strip()!r}")
+    offset = m.group(2)
+    if offset is not None and offset != "Z" and offset[1:].replace(":", "").strip("0"):
+        raise Era5FormatError(
+            f"valid_time {value.strip()!r} has a non-UTC offset; ERA5 times must be UTC"
+        )
+    return int(m.group(1))
+
+
+def _contiguous_runs(years: list[int]) -> list[list[int]]:
+    """Group sorted ``years`` into runs of consecutive years."""
+    runs: list[list[int]] = []
+    for year in years:
+        if runs and runs[-1][-1] == year - 1:
+            runs[-1].append(year)
+        else:
+            runs.append([year])
+    return runs
+
+
+def _span_label(run: list[int]) -> str:
+    return f"{run[0]}" if len(run) == 1 else f"{run[0]}-{run[-1]}"
+
+
 def _unzip_csv(payload: bytes) -> str:
-    if payload[:2] == b"PK":
-        with zipfile.ZipFile(io.BytesIO(payload)) as zf:
-            names = [n for n in zf.namelist() if n.lower().endswith(".csv")]
-            if len(names) != 1:
-                raise Era5FormatError(f"expected one CSV in the CDS archive, found {names}")
-            return zf.read(names[0]).decode("utf-8")
-    return payload.decode("utf-8")
+    try:
+        if payload[:2] == b"PK":
+            with zipfile.ZipFile(io.BytesIO(payload)) as zf:
+                names = [n for n in zf.namelist() if n.lower().endswith(".csv")]
+                if len(names) != 1:
+                    raise Era5FormatError(f"expected one CSV in the CDS archive, found {names}")
+                return zf.read(names[0]).decode("utf-8")
+        return payload.decode("utf-8")
+    except zipfile.BadZipFile as exc:
+        raise Era5FormatError(f"the CDS reply is a corrupt zip archive: {exc}") from None
+    except (UnicodeDecodeError, EOFError, zlib.error) as exc:
+        raise Era5FormatError(f"cannot decode the CDS reply: {exc}") from None
 
 
 def parse_csv(payload: bytes) -> tuple[pd.DataFrame, dict]:
@@ -280,9 +410,25 @@ def parse_csv(payload: bytes) -> tuple[pd.DataFrame, dict]:
     if raw.empty:
         raise Era5FormatError("CDS CSV has no rows")
 
-    index = pd.DatetimeIndex(pd.to_datetime(raw["valid_time"], utc=True), name="valid_time")
-    u = raw["u10"].to_numpy(float)
-    v = raw["v10"].to_numpy(float)
+    try:
+        index = pd.DatetimeIndex(
+            pd.to_datetime(raw["valid_time"], utc=True, format="ISO8601"), name="valid_time"
+        )
+    except (ValueError, TypeError, OverflowError) as exc:
+        raise Era5FormatError(f"CDS CSV has an unreadable valid_time: {exc}") from None
+    if index.isna().any():
+        raise Era5FormatError("CDS CSV has an empty valid_time")
+    numbers: dict[str, np.ndarray] = {}
+    for col in (*_CSV_COLUMNS, "latitude", "longitude"):
+        try:
+            values = raw[col].to_numpy(float)
+        except (ValueError, TypeError) as exc:
+            raise Era5FormatError(f"CDS CSV column {col} is not numeric: {exc}") from None
+        if not np.isfinite(values).all():
+            raise Era5FormatError(f"CDS CSV column {col} has an empty or non-finite value")
+        numbers[col] = values
+    u = numbers["u10"]
+    v = numbers["v10"]
     speed = np.hypot(u, v)
     # Meteorological direction: where the wind comes FROM, clockwise from north.
     direction = np.mod(270.0 - np.degrees(np.arctan2(v, u)), 360.0)
@@ -290,23 +436,23 @@ def parse_csv(payload: bytes) -> tuple[pd.DataFrame, dict]:
     # Rounding noise can leave a tiny negative accumulation.
     frame = pd.DataFrame(
         {
-            V.DRY_BULB: raw["t2m"].to_numpy(float) - 273.15,
-            V.DEW_POINT: raw["d2m"].to_numpy(float) - 273.15,
-            V.PRESSURE: raw["sp"].to_numpy(float),
+            V.DRY_BULB: numbers["t2m"] - 273.15,
+            V.DEW_POINT: numbers["d2m"] - 273.15,
+            V.PRESSURE: numbers["sp"],
             V.WIND_SPEED: speed,
             V.WIND_DIR: direction,
-            V.TOTAL_SKY: np.clip(raw["tcc"].to_numpy(float), 0.0, 1.0) * 10.0,
-            V.PRECIP: np.maximum(raw["tp"].to_numpy(float), 0.0) * 1000.0,
-            V.GHI: np.maximum(raw["ssrd"].to_numpy(float), 0.0) / 3600.0,
-            V.HORIZ_IR: np.maximum(raw["strd"].to_numpy(float), 0.0) / 3600.0,
+            V.TOTAL_SKY: np.clip(numbers["tcc"], 0.0, 1.0) * 10.0,
+            V.PRECIP: np.maximum(numbers["tp"], 0.0) * 1000.0,
+            V.GHI: np.maximum(numbers["ssrd"], 0.0) / 3600.0,
+            V.HORIZ_IR: np.maximum(numbers["strd"], 0.0) / 3600.0,
         },
         index=index,
     )
     frame = frame[~frame.index.duplicated(keep="first")].sort_index()
     raw_by_time = raw.assign(_t=index).drop_duplicates("_t").set_index("_t").sort_index()
     info = {
-        "grid_lat": float(raw["latitude"].iloc[0]),
-        "grid_lon": float(raw["longitude"].iloc[0]),
+        "grid_lat": float(numbers["latitude"][0]),
+        "grid_lon": float(numbers["longitude"][0]),
         "sp_pa": raw_by_time["sp"].to_numpy(float),
         "msl_pa": raw_by_time["msl"].to_numpy(float),
         "t2m_c": raw_by_time["t2m"].to_numpy(float) - 273.15,
@@ -397,6 +543,174 @@ class Era5Adapter:
                     url=side.get("url"),
                 )
         return self._fetch(site, start, end, variables, cache_year=year)
+
+    def fetch_years(
+        self,
+        site: Site,
+        years: list[int] | range,
+        variables: frozenset[str],
+        progress: BatchProgress | None = None,
+    ) -> dict[int, SourceData]:
+        """Several UTC years with one CDS request per contiguous run of uncached years.
+
+        Each year is first looked up in the raw cache exactly as :meth:`fetch_year` does.
+        The missing years are grouped into contiguous runs; each run is one ``retrieve`` (end
+        date clamped to :meth:`latest_available_date`) whose CSV is split by UTC calendar
+        year into SourceData and the same per-year cache entries ``fetch_year`` writes.
+        Years with nothing published come back empty, send no request and are not cached.
+        A request the CDS rejects as too large (or for cost or limit reasons) is split in
+        half and retried, down to single years; a single year that fails is raised.
+
+        Returns ``{year: SourceData}`` for every requested year.
+        """
+        ys = sorted(set(years))
+        for year in ys:
+            self._check_year(year)
+        self._check_variables(variables)
+        now = self._now()
+        latest = self.latest_available_date(now)
+        total = len(ys)
+        results: dict[int, SourceData] = {}
+        ends: dict[int, dt.date] = {}
+        missing: list[int] = []
+        for year in ys:
+            start = dt.date(year, 1, 1)
+            end = min(dt.date(year, 12, 31), latest)
+            ends[year] = end
+            if end < start:
+                results[year] = self._empty(site, start, end, variables)
+                continue
+            hit = self._cached_year(site, year, start, end, variables, now)
+            if hit is not None:
+                results[year] = hit
+            else:
+                missing.append(year)
+        done = float(len(results))
+        if progress is not None:
+            progress(done, total, None)
+        for run in _contiguous_runs(missing):
+            done = self._fetch_run(site, run, variables, ends, results, progress, done, total)
+        return {y: results[y] for y in ys}
+
+    def _cached_year(
+        self,
+        site: Site,
+        year: int,
+        start: dt.date,
+        end: dt.date,
+        variables: frozenset[str],
+        now: dt.datetime,
+    ) -> SourceData | None:
+        """The cache hit :meth:`fetch_year` would return for this year, else ``None``."""
+        cache = self._cache
+        if cache is None:
+            return None
+        key = location_key(site.lat, site.lon)
+        side = cache.sidecar("era5", key, year)
+        retrieved = entry_retrieved(side, now, year, LATENCY_DAYS, end=end)
+        payload = cache.get("era5", key, year, None) if retrieved is not None else None
+        if payload is None or side is None or retrieved is None:
+            return None
+        return self._build(
+            site,
+            payload,
+            start,
+            end,
+            variables,
+            build_request(site.lat, site.lon, start, end),
+            retrieved=retrieved.isoformat(timespec="seconds"),
+            cache_hit=True,
+            url=side.get("url"),
+        )
+
+    def _fetch_run(
+        self,
+        site: Site,
+        run: list[int],
+        variables: frozenset[str],
+        ends: dict[int, dt.date],
+        results: dict[int, SourceData],
+        progress: BatchProgress | None,
+        done: float,
+        total: int,
+    ) -> float:
+        """One request for the contiguous ``run``; on a size error two half requests."""
+        first, last = run[0], run[-1]
+        request = build_request(site.lat, site.lon, dt.date(first, 1, 1), ends[last])
+        label = _span_label(run)
+        log.info(
+            "ERA5 request: dataset=%s point=%s dates=%s (%d year(s))",
+            DATASET_ID,
+            location_key(site.lat, site.lon),
+            request["date"],
+            len(run),
+        )
+        if progress is not None:
+            progress(done + len(run) / 2, total, f"waiting for the CDS to deliver ERA5 {label}")
+        try:
+            payload = self._client.retrieve(DATASET_ID, request)
+        except CdsRequestError as exc:
+            if len(run) == 1 or not is_size_error(exc):
+                raise
+            mid = len(run) // 2
+            log.warning(
+                "ERA5: CDS rejected the request for %s as too large or over a limit; "
+                "splitting into %s and %s",
+                label,
+                _span_label(run[:mid]),
+                _span_label(run[mid:]),
+            )
+            done = self._fetch_run(site, run[:mid], variables, ends, results, progress, done, total)
+            return self._fetch_run(site, run[mid:], variables, ends, results, progress, done, total)
+        retrieved = self._now().astimezone(dt.UTC).isoformat(timespec="seconds")
+        chunks = split_csv_by_year(_unzip_csv(payload))
+        url = self._url()
+        problem: Exception | None = None
+        for year in run:
+            start, end = dt.date(year, 1, 1), ends[year]
+            chunk = chunks.get(year)
+            try:
+                if chunk is None:
+                    raise Era5FormatError(f"CDS reply holds no rows between {start} and {end}")
+                data = self._build(
+                    site,
+                    chunk,
+                    start,
+                    end,
+                    variables,
+                    request,
+                    retrieved=retrieved,
+                    cache_hit=False,
+                    url=url,
+                )
+            except Era5FormatError as exc:
+                problem = problem or exc
+                continue
+            results[year] = data
+            if self._cache is not None:
+                # the same entry fetch_year writes: no credentials, only url, dataset,
+                # request, grid point, retrieval time and the clamped end date
+                self._cache.put(
+                    "era5",
+                    location_key(site.lat, site.lon),
+                    year,
+                    chunk,
+                    {
+                        "url": data.meta["url"],
+                        "dataset": DATASET_ID,
+                        "request": request,
+                        "grid_lat": data.meta["grid_lat"],
+                        "grid_lon": data.meta["grid_lon"],
+                        "retrieved_utc": retrieved,
+                        "end": end.isoformat(),
+                    },
+                )
+        if problem is not None:
+            raise problem
+        done += len(run)
+        if progress is not None:
+            progress(done, total, None)
+        return done
 
     def fetch_range(
         self, site: Site, start: dt.date, end: dt.date, variables: frozenset[str]
